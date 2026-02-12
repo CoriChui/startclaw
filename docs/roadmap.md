@@ -28,24 +28,24 @@ graph TD
 
 ## Phase 1: Foundation & Monorepo Setup
 
-- [ ] pnpm workspaces monorepo (services/api, apps/web, packages/shared)
-- [ ] tsconfig.base.json + per-package TypeScript configs
-- [ ] ESLint + Prettier + lint-staged
-- [ ] docker-compose.yml (Postgres 16 + Nginx)
-- [ ] .env.example with all required variables
-- [ ] Prisma schema: users, deployments, api_keys, subscriptions
-- [ ] Initial migration + seed script
-- [ ] NestJS scaffold (app module, config, validation pipe)
-- [ ] Next.js scaffold (app router, Tailwind, shadcn/ui)
-- [ ] Shared package with Zod contracts
+- [x] pnpm workspaces monorepo (services/api, apps/web, packages/shared)
+- [x] tsconfig.base.json + per-package TypeScript configs
+- [x] ESLint + Prettier + lint-staged
+- [x] docker-compose.yml (Postgres 16 + Nginx)
+- [x] .env.example with all required variables
+- [x] Prisma schema: users, deployments, api_keys, subscriptions
+- [x] Initial migration + seed script
+- [x] NestJS scaffold (app module, config, validation pipe)
+- [x] Next.js scaffold (app router, Tailwind, shadcn/ui)
+- [x] Shared package with Zod contracts
 
 ## Phase 2: Auth
 
-- [ ] Google OAuth integration (Clerk or Better Auth)
-- [ ] JWT session management (7-day expiry)
-- [ ] Auth guard for protected routes
-- [ ] User creation on first login
-- [ ] Frontend sign-in/sign-out flow
+- [x] Google OAuth integration (google-auth-library)
+- [x] JWT session management (7-day expiry)
+- [x] Auth guard for protected routes (@nestjs/passport + passport-jwt)
+- [x] User creation on first login
+- [x] Frontend sign-in/sign-out flow (@react-oauth/google + TanStack Query)
 
 ## Phase 3: Stripe Billing
 

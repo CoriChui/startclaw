@@ -69,11 +69,13 @@ erDiagram
 | email               | VARCHAR(255) | unique, not null                   |
 | name                | VARCHAR(255) | nullable                           |
 | avatar_url          | TEXT         | nullable, from Google profile      |
-| google_id           | VARCHAR(255) | unique, not null                   |
+| google_id           | VARCHAR(255) | unique, not null, from Google OAuth|
 | plan                | ENUM         | FREE, PRO, ENTERPRISE (default FREE)|
 | stripe_customer_id  | VARCHAR(255) | nullable, set on first checkout    |
 | created_at          | TIMESTAMPTZ  | not null, default now()            |
 | updated_at          | TIMESTAMPTZ  | not null, auto-updated             |
+
+**Auth Implementation:** Users are created automatically on first sign-in via Google OAuth. The `google_id` is obtained from Google's token payload and used for uniqueness. JWT tokens (7-day expiry) are issued after successful authentication and contain the user's `id` for session management.
 
 ### deployments
 
