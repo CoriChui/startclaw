@@ -18,6 +18,7 @@ export const EnvSchema = z.object({
     .transform((val) => parseInt(val, 10)),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   NEXT_PUBLIC_API_URL: z.string().url().default('http://localhost:3000/api'),
+  NEXT_PUBLIC_GOOGLE_CLIENT_ID: z.string().min(1),
 });
 
 export type Env = z.infer<typeof EnvSchema>;
