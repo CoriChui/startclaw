@@ -61,7 +61,8 @@ export async function apiClient<T>(
     throw new ApiClientError(response.status, errorBody);
   }
 
-  return (await response.json()) as T;
+  const json = (await response.json()) as { data: T };
+  return json.data;
 }
 
 export const authApi = {
