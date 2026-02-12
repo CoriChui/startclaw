@@ -13,4 +13,13 @@ export { Plan, PlanSchema, DeploymentStatus, DeploymentStatusSchema } from './ty
 
 export type { User, Deployment, ApiKey, Subscription } from './types/models.js';
 
+export type { JwtPayload, AuthUser } from './types/auth.js';
+
+export {
+  GoogleAuthRequestSchema,
+  AuthUserSchema,
+  AuthResponseSchema,
+} from './schemas/auth.js';
+export type { GoogleAuthRequest, AuthResponse } from './schemas/auth.js';
+
 export { ErrorCodes } from './errors/codes.js';
