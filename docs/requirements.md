@@ -100,8 +100,8 @@ graph LR
 | ID | Requirement | Domain | Feature | Status |
 | --- | --- | --- | --- | --- |
 | REQ-011 | REST API with 7 endpoints: POST /auth/google, POST /deploy, GET /deployments, DELETE /deployments/:id, GET /status/:id, POST /stripe/checkout, POST /stripe/webhook | API | — | **Superseded** → notes/REQ-001 |
-| REQ-012 | Authentication via Google OAuth using google-auth-library + @react-oauth/google | Auth | 02 | ✅ Implemented |
-| REQ-013 | Single JWT with 7-day expiry for session management (stateless, no Redis) | Auth | 02 | ✅ Implemented |
+| REQ-012 | Authentication via Google OAuth using Clerk or Better Auth (drop-in, 10k MAU free) | Auth | 02 | Covered |
+| REQ-013 | Single JWT with 7-day expiry for session management (stateless, no Redis) | Auth | 02 | Covered |
 | REQ-014 | Rate limiting via express-rate-limit (in-memory, no Redis) | API | — | Uncovered (infra concern) |
 | REQ-015 | Model registry: hardcoded JSON config array of 3 models | API | — | Uncovered (minor config) |
 

@@ -47,12 +47,7 @@ start-claw-ai/
     api/                  NestJS 11 backend (port 3000)
       src/
         auth/             Google OAuth + JWT
-          strategies/     JWT strategy for Passport
-          guards/         JWT auth guard
-          decorators/     @CurrentUser decorator
-          dto/            Auth DTOs (GoogleAuthDto, AuthResponseDto)
         users/            User management
-          users.service   Create/find users
         deployments/      Bot deployment engine
         billing/          Stripe integration
         docker/           Docker container management
@@ -80,7 +75,7 @@ start-claw-ai/
 | -------- | --------------------------------------------- |
 | Frontend | Next.js + Tailwind + shadcn/ui (dark theme)   |
 | Backend  | NestJS 11 + Prisma + PostgreSQL 16            |
-| Auth     | Google OAuth (google-auth-library + @react-oauth/google) + JWT (@nestjs/jwt + passport-jwt) |
+| Auth     | Google OAuth (Clerk or Better Auth) + JWT      |
 | Payments | Stripe Checkout + Webhooks + Customer Portal   |
 | Bots     | Docker containers (shared image, env var config)|
 | Infra    | DO Droplet + Docker Compose + Nginx + SSL      |
@@ -133,17 +128,6 @@ graph LR
 - Error format: `{ errors: [{ code, message, field? }] }`
 - Error codes: domain-prefixed (e.g., `AUTH.INVALID_TOKEN`)
 - Swagger docs: /api/docs (dev only)
-- Health check: GET /api/health (returns uptime, Postgres status, memory usage)
-
-### Auth Endpoints
-
-- `POST /api/auth/google` - Sign in with Google OAuth token
-  - Request: `{ credential: string }` (Google OAuth credential)
-  - Response: `{ accessToken: string, user: { id, email, name, avatarUrl, plan } }`
-  - Creates user on first sign-in
-- `GET /api/auth/me` - Get current authenticated user
-  - Requires: Authorization header with JWT
-  - Response: `{ id, email, name, avatarUrl, plan, createdAt }`
 
 ## Key Flows
 
@@ -228,26 +212,20 @@ sequenceDiagram
     participant DB as PostgreSQL
 
     User->>FE: Click "Sign in with Google"
-    FE->>Google: OAuth redirect (react-oauth/google)
+    FE->>Google: OAuth redirect
     User->>Google: Authorize
-    Google-->>FE: Auth credential token
+    Google-->>FE: Auth code / token
     FE->>API: POST /api/auth/google
-    API->>Google: Verify token (google-auth-library)
+    API->>Google: Verify token
     Google-->>API: User profile
 
     alt New user
-        API->>DB: INSERT user (email, name, avatar_url, google_id)
+        API->>DB: INSERT user
     end
 
-    API->>API: Sign JWT (7-day expiry, @nestjs/jwt)
-    API-->>FE: { accessToken, user }
-    FE->>FE: Store JWT in localStorage
-
-    Note over FE,API: Protected requests
-    FE->>API: GET /api/auth/me<br/>Authorization: Bearer {token}
-    API->>API: Validate JWT (@nestjs/passport)
-    API->>DB: Find user by ID
-    API-->>FE: { user }
+    API->>API: Sign JWT (7-day expiry)
+    API-->>FE: { token, user }
+    FE->>FE: Store JWT
 ```
 
 ## Analytics & Tracking
