@@ -11,6 +11,7 @@ export type Plan = (typeof Plan)[keyof typeof Plan];
 export const PlanSchema = z.enum(['FREE', 'PRO', 'ENTERPRISE']);
 
 export const DeploymentStatus = {
+  DEPLOYING: 'DEPLOYING',
   RUNNING: 'RUNNING',
   STOPPED: 'STOPPED',
   FAILED: 'FAILED',
@@ -18,4 +19,4 @@ export const DeploymentStatus = {
 
 export type DeploymentStatus = (typeof DeploymentStatus)[keyof typeof DeploymentStatus];
 
-export const DeploymentStatusSchema = z.enum(['RUNNING', 'STOPPED', 'FAILED']);
+export const DeploymentStatusSchema = z.enum(['DEPLOYING', 'RUNNING', 'STOPPED', 'FAILED']);
