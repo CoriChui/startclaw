@@ -61,7 +61,7 @@ export class DeploymentsService {
         name: `bot_${deployment.id.slice(0, 8)}`,
       });
       containerId = result.containerId;
-    } catch (error) {
+    } catch {
       // Container creation failed — mark as FAILED
       await this.prisma.deployment.update({
         where: { id: deployment.id },
