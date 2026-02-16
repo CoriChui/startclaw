@@ -20,6 +20,9 @@ export interface AppConfig {
   };
   encryptionKey: string;
   telegramWebhookBaseUrl: string;
+  openclaw: {
+    botImage: string;
+  };
 }
 
 export const configuration = (): AppConfig => ({
@@ -44,4 +47,7 @@ export const configuration = (): AppConfig => ({
   },
   encryptionKey: process.env.ENCRYPTION_KEY ?? '',
   telegramWebhookBaseUrl: process.env.TELEGRAM_WEBHOOK_BASE_URL ?? '',
+  openclaw: {
+    botImage: process.env.OPENCLAW_BOT_IMAGE ?? 'openclaw-bot:latest',
+  },
 });
