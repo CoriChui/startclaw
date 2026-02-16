@@ -1,0 +1,90 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Plan {
+  FREE
+  PRO
+  ENTERPRISE
+}
+
+enum DeploymentStatus {
+  DEPLOYING
+  RUNNING
+  STOPPED
+  FAILED
+}
+
+model User {
+  id               String         @id @default(uuid()) @map("id")
+  email            String         @unique @map("email")
+  name             String?        @map("name")
+  avatarUrl        String?        @map("avatar_url")
+  googleId         String         @unique @map("google_id")
+  plan             Plan           @default(FREE) @map("plan")
+  stripeCustomerId String?        @map("stripe_customer_id")
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+
+  deployments  Deployment[]
+  apiKeys      ApiKey[]
+  subscription Subscription?
+
+  @@map("users")
+}
+
+model Deployment {
+  id            String           @id @default(uuid()) @map("id")
+  userId        String           @map("user_id")
+  containerId   String?          @map("container_id")
+  botName       String           @map("bot_name")
+  telegramToken String           @map("telegram_token")
+  model         String           @map("model")
+  systemPrompt  String?          @map("system_prompt")
+  status        DeploymentStatus @map("status")
+  webhookUrl    String?          @map("webhook_url")
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([status])
+  @@map("deployments")
+}
+
+model ApiKey {
+  id           String   @id @default(uuid()) @map("id")
+  userId       String   @map("user_id")
+  provider     String   @map("provider")
+  encryptedKey String   @map("encrypted_key")
+  label        String?  @map("label")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("api_keys")
+}
+
+model Subscription {
+  id                    String   @id @default(uuid()) @map("id")
+  userId                String   @unique @map("user_id")
+  stripeSubscriptionId  String   @unique @map("stripe_subscription_id")
+  stripePriceId         String   @map("stripe_price_id")
+  status                String   @map("status")
+  currentPeriodStart    DateTime @map("current_period_start") @db.Timestamptz
+  currentPeriodEnd      DateTime @map("current_period_end") @db.Timestamptz
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("subscriptions")
+}
