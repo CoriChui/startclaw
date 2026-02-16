@@ -63,10 +63,10 @@ export class BillingService {
       mode: 'subscription',
       line_items: [{ price: priceId, quantity: 1 }],
       success_url:
-        (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001') +
+        (process.env.FRONTEND_URL ?? 'http://localhost:3001') +
         '/billing/success?session_id={CHECKOUT_SESSION_ID}',
       cancel_url:
-        (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001') +
+        (process.env.FRONTEND_URL ?? 'http://localhost:3001') +
         '/billing/cancel',
       metadata: { userId },
     });
@@ -92,7 +92,7 @@ export class BillingService {
     const session = await this.getStripe().billingPortal.sessions.create({
       customer: user.stripeCustomerId,
       return_url:
-        (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001') +
+        (process.env.FRONTEND_URL ?? 'http://localhost:3001') +
         '/billing',
     });
 
