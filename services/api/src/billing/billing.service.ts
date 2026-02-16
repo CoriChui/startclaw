@@ -11,16 +11,27 @@ import { AppConfig } from '../config/configuration.js';
 
 @Injectable()
 export class BillingService {
-  private readonly stripe: Stripe;
+  private readonly stripe: Stripe | null;
   private readonly logger = new Logger(BillingService.name);
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService<AppConfig, true>,
   ) {
-    this.stripe = new Stripe(
-      this.configService.get('stripe.secretKey', { infer: true }),
-    );
+    const secretKey = this.configService.get('stripe.secretKey', {
+      infer: true,
+    });
+    this.stripe = secretKey ? new Stripe(secretKey) : null;
+    if (!this.stripe) {
+      this.logger.warn('Stripe secret key not configured — billing disabled');
+    }
+  }
+
+  private getStripe(): Stripe {
+    if (!this.stripe) {
+      throw new BadRequestException('BILLING.STRIPE_ERROR');
+    }
+    return this.stripe;
   }
 
   /** Create a Stripe Checkout session for a subscription. */
@@ -36,7 +47,7 @@ export class BillingService {
     let customerId = user.stripeCustomerId;
 
     if (!customerId) {
-      const customer = await this.stripe.customers.create({
+      const customer = await this.getStripe().customers.create({
         email: user.email,
         metadata: { userId: user.id },
       });
@@ -47,7 +58,7 @@ export class BillingService {
       });
     }
 
-    const session = await this.stripe.checkout.sessions.create({
+    const session = await this.getStripe().checkout.sessions.create({
       customer: customerId,
       mode: 'subscription',
       line_items: [{ price: priceId, quantity: 1 }],
@@ -78,7 +89,7 @@ export class BillingService {
       throw new BadRequestException('BILLING.STRIPE_ERROR');
     }
 
-    const session = await this.stripe.billingPortal.sessions.create({
+    const session = await this.getStripe().billingPortal.sessions.create({
       customer: user.stripeCustomerId,
       return_url:
         (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001') +
@@ -99,7 +110,7 @@ export class BillingService {
 
     let event: Stripe.Event;
     try {
-      event = this.stripe.webhooks.constructEvent(
+      event = this.getStripe().webhooks.constructEvent(
         rawBody,
         signature,
         webhookSecret,
@@ -112,7 +123,7 @@ export class BillingService {
       case 'checkout.session.completed': {
         const session = event.data.object as Stripe.Checkout.Session;
         if (session.subscription) {
-          const subscription = await this.stripe.subscriptions.retrieve(
+          const subscription = await this.getStripe().subscriptions.retrieve(
             session.subscription as string,
           );
           await this.upsertSubscription(subscription);
