@@ -1,4 +1,17 @@
-import type { ApiError, AuthResponse, AuthUser } from '@startclaw/shared';
+import type { ApiError, AuthResponse, AuthUser, Deployment } from '@startclaw/shared';
+
+export interface ModelInfo {
+  id: string;
+  name: string;
+  provider: string;
+}
+
+export interface CreateDeploymentInput {
+  botName: string;
+  telegramToken: string;
+  model: string;
+  systemPrompt?: string;
+}
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api';
@@ -75,5 +88,32 @@ export const authApi = {
 
   getMe(): Promise<AuthUser> {
     return apiClient<AuthUser>('/auth/me');
+  },
+};
+
+export const deploymentsApi = {
+  list(offset = 0, limit = 50): Promise<Deployment[]> {
+    return apiClient<Deployment[]>(`/deployments?offset=${offset}&limit=${limit}`);
+  },
+  create(input: CreateDeploymentInput): Promise<Deployment> {
+    return apiClient<Deployment>('/deployments', { method: 'POST', body: input });
+  },
+  restart(id: string): Promise<Deployment> {
+    return apiClient<Deployment>(`/deployments/${id}/restart`, { method: 'POST' });
+  },
+  remove(id: string): Promise<Deployment> {
+    return apiClient<Deployment>(`/deployments/${id}`, { method: 'DELETE' });
+  },
+};
+
+export const modelsApi = {
+  list(): Promise<ModelInfo[]> {
+    return apiClient<ModelInfo[]>('/models');
+  },
+};
+
+export const billingApi = {
+  createPortalSession(): Promise<{ url: string }> {
+    return apiClient<{ url: string }>('/billing/portal', { method: 'POST' });
   },
 };
