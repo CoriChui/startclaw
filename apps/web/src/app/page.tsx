@@ -1,8 +1,13 @@
+import { Hero } from '@/components/hero';
+import { ModelComparison } from '@/components/model-comparison';
+import { Footer } from '@/components/footer';
+
 export default function Home() {
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center">
-      <h1 className="text-4xl font-bold tracking-tight">StartClaw.ai</h1>
-      <p className="mt-4 text-lg text-muted-foreground">Coming soon</p>
-    </main>
+    <>
+      <Hero />
+      <ModelComparison />
+      <Footer />
+    </>
   );
 }
