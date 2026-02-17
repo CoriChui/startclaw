@@ -27,7 +27,7 @@ export function useCreateDeployment() {
   return useMutation({
     mutationFn: deploymentsApi.create,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: DEPLOYMENTS_KEY });
+      void queryClient.invalidateQueries({ queryKey: DEPLOYMENTS_KEY });
     },
   });
 }
@@ -37,7 +37,7 @@ export function useRestartDeployment() {
   return useMutation({
     mutationFn: (id: string) => deploymentsApi.restart(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: DEPLOYMENTS_KEY });
+      void queryClient.invalidateQueries({ queryKey: DEPLOYMENTS_KEY });
     },
   });
 }
@@ -47,7 +47,7 @@ export function useDeleteDeployment() {
   return useMutation({
     mutationFn: (id: string) => deploymentsApi.remove(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: DEPLOYMENTS_KEY });
+      void queryClient.invalidateQueries({ queryKey: DEPLOYMENTS_KEY });
     },
   });
 }
