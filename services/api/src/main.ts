@@ -3,6 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
 import { AppModule } from './app.module.js';
 
 async function bootstrap() {
@@ -26,6 +27,24 @@ async function bootstrap() {
   app.enableCors({
     origin: isProduction ? 'https://startclaw.ai' : '*',
   });
+
+  // Rate limiting
+  const authLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 10,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+  });
+
+  const deployLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 5,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+  });
+
+  app.use('/api/auth', authLimiter);
+  app.use('/api/deployments', deployLimiter);
 
   if (!isProduction) {
     const config = new DocumentBuilder()
