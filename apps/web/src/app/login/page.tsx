@@ -12,7 +12,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (!isLoading && isAuthenticated) {
-      router.replace('/');
+      router.replace('/dashboard');
     }
   }, [isAuthenticated, isLoading, router]);
 
@@ -26,7 +26,7 @@ export default function LoginPage() {
     try {
       setError(null);
       await login(idToken);
-      router.replace('/');
+      router.replace('/dashboard');
     } catch {
       setError('Failed to sign in. Please try again.');
     }
