@@ -8,10 +8,15 @@ export class CreateDeploymentDto {
   @MaxLength(64)
   botName!: string;
 
+  @ApiProperty({ enum: ['telegram', 'discord'] })
+  @IsString()
+  @IsIn(['telegram', 'discord'])
+  platform!: string;
+
   @ApiProperty()
   @IsString()
   @IsNotEmpty()
-  telegramToken!: string;
+  platformToken!: string;
 
   @ApiProperty({ enum: ['claude', 'gpt', 'gemini'] })
   @IsString()

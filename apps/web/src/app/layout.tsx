@@ -1,32 +1,29 @@
-import type { Metadata } from "next";
-import { Inter } from "next/font/google";
-import Script from "next/script";
-import { AuthProvider } from "@/lib/auth-context";
-import "./globals.css";
+import type { Metadata } from 'next';
+import { Inter } from 'next/font/google';
+import Script from 'next/script';
+import { AuthProvider } from '@/lib/auth-context';
+import { CrispChat } from '@/components/crisp-chat';
+import './globals.css';
 
-const inter = Inter({ subsets: ["latin"] });
+const inter = Inter({ subsets: ['latin'] });
 
 export const metadata: Metadata = {
-  title: "StartClaw.ai",
-  description: "Deploy AI-powered Telegram bots in one click. Choose Claude, GPT, or Gemini.",
+  title: 'StartClaw.ai',
+  description: 'Deploy AI-powered Telegram bots in one click. Choose Claude, GPT, or Gemini.',
   openGraph: {
-    title: "StartClaw.ai",
-    description: "Deploy AI-powered Telegram bots in one click. Choose Claude, GPT, or Gemini.",
-    type: "website",
-    siteName: "StartClaw.ai",
+    title: 'StartClaw.ai',
+    description: 'Deploy AI-powered Telegram bots in one click. Choose Claude, GPT, or Gemini.',
+    type: 'website',
+    siteName: 'StartClaw.ai',
   },
   twitter: {
-    card: "summary_large_image",
-    title: "StartClaw.ai",
-    description: "Deploy AI-powered Telegram bots in one click. Choose Claude, GPT, or Gemini.",
+    card: 'summary_large_image',
+    title: 'StartClaw.ai',
+    description: 'Deploy AI-powered Telegram bots in one click. Choose Claude, GPT, or Gemini.',
   },
 };
 
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className="dark">
       <head>
@@ -73,7 +70,10 @@ export default function RootLayout({
         </noscript>
       </head>
       <body className={`${inter.className} min-h-screen bg-background text-foreground`}>
-        <AuthProvider>{children}</AuthProvider>
+        <AuthProvider>
+          {children}
+          <CrispChat />
+        </AuthProvider>
       </body>
     </html>
   );

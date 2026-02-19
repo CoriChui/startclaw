@@ -11,21 +11,25 @@ export class TelegramService {
 
   /** Register a Telegram webhook for a bot. */
   async setWebhook(botToken: string, webhookUrl: string): Promise<void> {
-    const response = await fetch(
-      `https://api.telegram.org/bot${botToken}/setWebhook`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: webhookUrl }),
-      },
-    );
+    const response = await fetch(`https://api.telegram.org/bot${botToken}/setWebhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: webhookUrl }),
+    });
 
-    const result = await response.json() as { ok: boolean; description?: string };
+    const result = (await response.json()) as { ok: boolean; description?: string };
 
     if (!result.ok) {
       this.logger.error(`Telegram setWebhook failed: ${result.description}`);
       throw new HttpException(
-        { errors: [{ code: ErrorCodes.DEPLOY.WEBHOOK_FAILED, message: result.description ?? 'Webhook registration failed' }] },
+        {
+          errors: [
+            {
+              code: ErrorCodes.DEPLOY.WEBHOOK_FAILED,
+              message: result.description ?? 'Webhook registration failed',
+            },
+          ],
+        },
         HttpStatus.BAD_GATEWAY,
       );
     }
@@ -36,12 +40,11 @@ export class TelegramService {
   /** Delete a Telegram webhook. Best-effort — errors are swallowed. */
   async deleteWebhook(botToken: string): Promise<void> {
     try {
-      await fetch(
-        `https://api.telegram.org/bot${botToken}/deleteWebhook`,
-        { method: 'POST' },
-      );
+      await fetch(`https://api.telegram.org/bot${botToken}/deleteWebhook`, { method: 'POST' });
     } catch (error) {
-      this.logger.warn(`Failed to delete webhook: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.warn(
+        `Failed to delete webhook: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 

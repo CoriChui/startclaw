@@ -7,12 +7,6 @@ generator client {
   provider = "prisma-client-js"
 }
 
-enum Plan {
-  FREE
-  PRO
-  ENTERPRISE
-}
-
 enum DeploymentStatus {
   DEPLOYING
   RUNNING
@@ -20,20 +14,25 @@ enum DeploymentStatus {
   FAILED
 }
 
+enum Platform {
+  TELEGRAM
+  DISCORD
+}
+
 model User {
   id               String         @id @default(uuid()) @map("id")
   email            String         @unique @map("email")
   name             String?        @map("name")
   avatarUrl        String?        @map("avatar_url")
-  googleId         String         @unique @map("google_id")
-  plan             Plan           @default(FREE) @map("plan")
+  passwordHash     String?        @map("password_hash")
+  googleId         String?        @unique @map("google_id")
   stripeCustomerId String?        @map("stripe_customer_id")
   createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz
 
-  deployments  Deployment[]
-  apiKeys      ApiKey[]
-  subscription Subscription?
+  deployments   Deployment[]
+  apiKeys       ApiKey[]
+  subscriptions Subscription[]
 
   @@map("users")
 }
@@ -43,15 +42,20 @@ model Deployment {
   userId        String           @map("user_id")
   containerId   String?          @map("container_id")
   botName       String           @map("bot_name")
-  telegramToken String           @map("telegram_token")
-  model         String           @map("model")
-  systemPrompt  String?          @map("system_prompt")
-  status        DeploymentStatus @map("status")
+  platform      Platform         @default(TELEGRAM) @map("platform")
+  platformToken String           @map("platform_token")
+  model              String           @map("model")
+  systemPrompt       String?          @map("system_prompt")
+  status             DeploymentStatus @map("status")
   webhookUrl    String?          @map("webhook_url")
+  volumePath    String?          @map("volume_path")
   createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
-  user User @relation(fields: [userId], references: [id])
+  user         User              @relation(fields: [userId], references: [id])
+  subscription Subscription?
+  usageRecords UsageRecord[]
+  events       DeploymentEvent[]
 
   @@index([userId])
   @@index([status])
@@ -75,16 +79,83 @@ model ApiKey {
 
 model Subscription {
   id                    String   @id @default(uuid()) @map("id")
-  userId                String   @unique @map("user_id")
+  userId                String   @map("user_id")
+  deploymentId          String   @unique @map("deployment_id")
   stripeSubscriptionId  String   @unique @map("stripe_subscription_id")
   stripePriceId         String   @map("stripe_price_id")
   status                String   @map("status")
+  bonusLimitUsd         Float     @default(0) @map("bonus_limit_usd")
+  cancelAtPeriodEnd     Boolean   @default(false) @map("cancel_at_period_end")
+  cancelAt              DateTime? @map("cancel_at") @db.Timestamptz
   currentPeriodStart    DateTime @map("current_period_start") @db.Timestamptz
   currentPeriodEnd      DateTime @map("current_period_end") @db.Timestamptz
   createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  user User @relation(fields: [userId], references: [id])
+  user       User       @relation(fields: [userId], references: [id])
+  deployment Deployment @relation(fields: [deploymentId], references: [id])
 
+  @@index([userId])
   @@map("subscriptions")
+}
+
+model UsageRecord {
+  id               String   @id @default(uuid()) @map("id")
+  deploymentId     String   @map("deployment_id")
+  inputTokens      Int      @default(0) @map("input_tokens")
+  outputTokens     Int      @default(0) @map("output_tokens")
+  estimatedCostUsd Float    @default(0) @map("estimated_cost_usd")
+  model            String   @map("model")
+  collectedAt      DateTime @default(now()) @map("collected_at") @db.Timestamptz
+
+  deployment Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+
+  @@index([deploymentId])
+  @@index([collectedAt])
+  @@map("usage_records")
+}
+
+model DeploymentEvent {
+  id           String   @id @default(uuid()) @map("id")
+  deploymentId String   @map("deployment_id")
+  type         String   @map("type")
+  message      String   @map("message")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  deployment Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+
+  @@index([deploymentId])
+  @@index([createdAt])
+  @@map("deployment_events")
+}
+
+model PromptTemplate {
+  id          String   @id @default(uuid()) @map("id")
+  name        String   @map("name")
+  description String   @map("description")
+  content     String   @map("content")
+  category    String   @map("category")
+  sortOrder   Int      @default(0) @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("prompt_templates")
+}
+
+model StripeEvent {
+  id          String   @id @map("id")
+  processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz
+
+  @@map("stripe_events")
+}
+
+model ModelPrice {
+  id          String   @id @map("id")
+  name        String   @map("name")
+  provider    String   @map("provider")
+  inputPer1M  Float    @map("input_per_1m")
+  outputPer1M Float    @map("output_per_1m")
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("model_prices")
 }

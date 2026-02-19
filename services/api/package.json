@@ -7,9 +7,13 @@
     "dev": "nest start --watch",
     "start": "node dist/main.js",
     "start:debug": "nest start --debug --watch",
+    "lint": "eslint src",
+    "check-types": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
-    "prisma:seed": "prisma db seed"
+    "prisma:seed": "prisma db seed",
+    "stripe:seed": "ts-node prisma/seed-stripe.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"
@@ -21,8 +25,10 @@
     "@nestjs/jwt": "^11.0.2",
     "@nestjs/passport": "^11.0.5",
     "@nestjs/platform-express": "^11.0.20",
+    "@nestjs/schedule": "^6.1.1",
     "@nestjs/swagger": "^11.2.0",
     "@prisma/client": "^6.4.1",
+    "bcrypt": "^6.0.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
     "dockerode": "^4.0.9",
@@ -39,6 +45,7 @@
     "@nestjs/cli": "^11.0.5",
     "@nestjs/schematics": "^11.0.0",
     "@startclaw/shared": "workspace:*",
+    "@types/bcrypt": "^6.0.0",
     "@types/dockerode": "^4.0.1",
     "@types/express": "^5.0.0",
     "@types/passport-jwt": "^4.0.1",

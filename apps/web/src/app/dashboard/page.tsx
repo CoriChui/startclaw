@@ -1,89 +1,56 @@
 'use client';
 
-import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-import { CreditCard, LogOut, Loader2 } from 'lucide-react';
-import { useAuth } from '@/lib/auth-context';
-import { useCreatePortalSession } from '@/lib/hooks/use-deployments';
-import { Button } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
-import { DeployForm } from '@/components/dashboard/deploy-form';
+import { Loader2 } from 'lucide-react';
+
+import { DashboardHeader } from '@/components/dashboard/dashboard-header';
+import { DeployDialog } from '@/components/dashboard/deploy-dialog';
 import DeploymentList from '@/components/dashboard/deployment-list';
+import { OnboardingModal } from '@/components/dashboard/onboarding-modal';
+import { useOnboarding } from '@/lib/hooks/use-onboarding';
+import { useCreateCheckoutSession, useDeployments } from '@/lib/hooks/use-deployments';
+import { deploymentsApi } from '@/lib/api-client';
+import type { DeployFormValues } from '@/components/dashboard/deploy-form';
 
-export default function DashboardPage() {
-  const { user, isLoading, isAuthenticated, logout } = useAuth();
-  const router = useRouter();
-  const portalMutation = useCreatePortalSession();
+const PRO_PRICE_ID = process.env.NEXT_PUBLIC_STRIPE_PRO_PRICE_ID ?? '';
 
-  useEffect(() => {
-    if (!isLoading && !isAuthenticated) {
-      router.replace('/login');
-    }
-  }, [isAuthenticated, isLoading, router]);
+export default function BotsPage() {
+  const { showOnboarding, isLoading, clearOnboarding } = useOnboarding();
 
-  async function handleManageSubscription() {
-    const result = await portalMutation.mutateAsync();
+  const checkoutMutation = useCreateCheckoutSession();
+  const { data: deployments } = useDeployments();
+
+  async function handleOnboardingSubmit(values: DeployFormValues) {
+    // 1. Register deployment record (no container yet)
+    const deployment = await deploymentsApi.register(values);
+
+    // 2. Redirect to Stripe checkout with deploymentId
+    const result = await checkoutMutation.mutateAsync({
+      priceId: PRO_PRICE_ID,
+      deploymentId: deployment.id,
+    });
     window.location.href = result.url;
   }
 
-  function handleSignOut() {
-    logout();
-    router.replace('/login');
-  }
-
-  if (isLoading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      </main>
-    );
-  }
-
-  if (!isAuthenticated) {
-    return null;
-  }
-
   return (
-    <main className="mx-auto max-w-4xl px-4 py-8">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Dashboard</h1>
-          <p className="text-muted-foreground">
-            Welcome, {user?.name || user?.email}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleManageSubscription}
-            disabled={portalMutation.isPending}
-          >
-            {portalMutation.isPending ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <CreditCard className="h-4 w-4" />
+    <>
+      <DashboardHeader title="Bots" />
+      <div className="p-6">
+        <div className="mb-6 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl font-bold tracking-tight md:text-3xl">Bots</h1>
+            {deployments && deployments.length > 0 && (
+              <span className="rounded-full bg-muted px-2.5 py-0.5 text-sm font-medium text-muted-foreground">
+                {deployments.length}
+              </span>
             )}
-            Manage Subscription
-          </Button>
-          <Button variant="ghost" size="sm" onClick={handleSignOut}>
-            <LogOut className="h-4 w-4" />
-            Sign Out
-          </Button>
+          </div>
+          <DeployDialog />
         </div>
+
+        <DeploymentList />
       </div>
 
-      <Separator className="my-6" />
-
-      <DeployForm />
-
-      <Separator className="my-6" />
-
-      <div className="mb-4">
-        <h2 className="text-xl font-semibold tracking-tight">Your Bots</h2>
-      </div>
-
-      <DeploymentList />
-    </main>
+      {!isLoading && showOnboarding && <OnboardingModal onSubmit={handleOnboardingSubmit} />}
+    </>
   );
 }

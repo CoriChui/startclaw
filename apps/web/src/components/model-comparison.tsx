@@ -51,7 +51,7 @@ export function ModelComparison() {
           {models.map((model) => (
             <div
               key={model.name}
-              className="rounded-xl border border-border bg-card p-8 transition-colors hover:border-primary/50"
+              className="rounded-xl border border-border bg-card p-8 transition-all hover:border-primary/50 hover:shadow-lg hover:shadow-primary/5"
             >
               <div className="mb-4 flex items-center gap-3">
                 <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
@@ -65,7 +65,10 @@ export function ModelComparison() {
 
               <ul className="space-y-3">
                 {model.strengths.map((strength) => (
-                  <li key={strength} className="flex items-start gap-2 text-sm text-muted-foreground">
+                  <li
+                    key={strength}
+                    className="flex items-start gap-2 text-sm text-muted-foreground"
+                  >
                     <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
                     {strength}
                   </li>

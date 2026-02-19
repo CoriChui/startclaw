@@ -1,4 +1,4 @@
-import type { Plan, DeploymentStatus } from './enums.js';
+import type { DeploymentStatus, DeploymentEventType, Platform } from './enums.js';
 
 export interface User {
   id: string;
@@ -6,7 +6,6 @@ export interface User {
   name: string | null;
   avatarUrl: string | null;
   googleId: string;
-  plan: Plan;
   stripeCustomerId: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -17,11 +16,13 @@ export interface Deployment {
   userId: string;
   containerId: string | null;
   botName: string;
-  telegramToken: string;
+  platform: Platform;
+  platformToken: string;
   model: string;
   systemPrompt: string | null;
   status: DeploymentStatus;
   webhookUrl: string | null;
+  volumePath: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -39,11 +40,42 @@ export interface ApiKey {
 export interface Subscription {
   id: string;
   userId: string;
+  deploymentId: string;
   stripeSubscriptionId: string;
   stripePriceId: string;
   status: string;
+  bonusLimitUsd: number;
   currentPeriodStart: Date;
   currentPeriodEnd: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface UsageRecord {
+  id: string;
+  deploymentId: string;
+  inputTokens: number;
+  outputTokens: number;
+  estimatedCostUsd: number;
+  model: string;
+  collectedAt: Date;
+}
+
+export interface DeploymentEvent {
+  id: string;
+  deploymentId: string;
+  type: DeploymentEventType;
+  message: string;
+  createdAt: Date;
+}
+
+export interface PromptTemplate {
+  id: string;
+  name: string;
+  description: string;
+  content: string;
+  category: string;
+  sortOrder: number;
   createdAt: Date;
   updatedAt: Date;
 }

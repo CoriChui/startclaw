@@ -1,15 +1,5 @@
 import { z } from 'zod';
 
-export const Plan = {
-  FREE: 'FREE',
-  PRO: 'PRO',
-  ENTERPRISE: 'ENTERPRISE',
-} as const;
-
-export type Plan = (typeof Plan)[keyof typeof Plan];
-
-export const PlanSchema = z.enum(['FREE', 'PRO', 'ENTERPRISE']);
-
 export const DeploymentStatus = {
   DEPLOYING: 'DEPLOYING',
   RUNNING: 'RUNNING',
@@ -20,3 +10,25 @@ export const DeploymentStatus = {
 export type DeploymentStatus = (typeof DeploymentStatus)[keyof typeof DeploymentStatus];
 
 export const DeploymentStatusSchema = z.enum(['DEPLOYING', 'RUNNING', 'STOPPED', 'FAILED']);
+
+export const Platform = {
+  TELEGRAM: 'TELEGRAM',
+  DISCORD: 'DISCORD',
+} as const;
+
+export type Platform = (typeof Platform)[keyof typeof Platform];
+
+export const PlatformSchema = z.enum(['TELEGRAM', 'DISCORD']);
+
+export const DeploymentEventType = {
+  DEPLOYED: 'DEPLOYED',
+  RESTARTED: 'RESTARTED',
+  STOPPED: 'STOPPED',
+  FAILED: 'FAILED',
+  UPDATED: 'UPDATED',
+  TOPUP: 'TOPUP',
+  USAGE_WARNING: 'USAGE_WARNING',
+  USAGE_LIMIT: 'USAGE_LIMIT',
+} as const;
+
+export type DeploymentEventType = (typeof DeploymentEventType)[keyof typeof DeploymentEventType];

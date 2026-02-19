@@ -1,11 +1,13 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { OAuth2Client } from 'google-auth-library';
+import * as bcrypt from 'bcrypt';
 import type { User } from '@prisma/client';
-import type { JwtPayload } from '@startclaw/shared';
+import type { AuthUserSubscription, JwtPayload } from '@startclaw/shared';
 import { ErrorCodes } from '@startclaw/shared';
 import type { AppConfig } from '../config/configuration.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 import { UsersService } from '../users/users.service.js';
 
 interface AuthResult {
@@ -15,9 +17,12 @@ interface AuthResult {
     email: string;
     name: string | null;
     avatarUrl: string | null;
-    plan: User['plan'];
+    activeSubscriptionCount: number;
+    subscriptions: AuthUserSubscription[];
   };
 }
+
+const BCRYPT_ROUNDS = 12;
 
 @Injectable()
 export class AuthService {
@@ -27,20 +32,55 @@ export class AuthService {
     private readonly usersService: UsersService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService<AppConfig, true>,
+    private readonly prisma: PrismaService,
   ) {
     this.googleClient = new OAuth2Client(
       this.configService.get('google.clientId', { infer: true }),
     );
   }
 
+  /** Register a new user with email and password. */
+  async register(email: string, password: string, name?: string): Promise<AuthResult> {
+    const existing = await this.usersService.findByEmail(email);
+    if (existing) {
+      throw new ConflictException(ErrorCodes.AUTH.EMAIL_ALREADY_EXISTS);
+    }
+
+    const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+    const user = await this.usersService.createWithPassword({
+      email,
+      name: name ?? null,
+      passwordHash,
+    });
+
+    return this.buildAuthResult(user);
+  }
+
+  /** Authenticate a user with email and password. */
+  async loginWithEmail(email: string, password: string): Promise<AuthResult> {
+    const user = await this.usersService.findByEmail(email);
+    if (!user?.passwordHash) {
+      throw new UnauthorizedException(ErrorCodes.AUTH.INVALID_CREDENTIALS);
+    }
+
+    const isValid = await bcrypt.compare(password, user.passwordHash);
+    if (!isValid) {
+      throw new UnauthorizedException(ErrorCodes.AUTH.INVALID_CREDENTIALS);
+    }
+
+    return this.buildAuthResult(user);
+  }
+
   /** Verify a Google ID token, find or create the user, and return a JWT. */
   async validateGoogleToken(idToken: string): Promise<AuthResult> {
-    const ticket = await this.googleClient.verifyIdToken({
-      idToken,
-      audience: this.configService.get('google.clientId', { infer: true }),
-    }).catch(() => {
-      throw new UnauthorizedException(ErrorCodes.AUTH.GOOGLE_AUTH_FAILED);
-    });
+    const ticket = await this.googleClient
+      .verifyIdToken({
+        idToken,
+        audience: this.configService.get('google.clientId', { infer: true }),
+      })
+      .catch(() => {
+        throw new UnauthorizedException(ErrorCodes.AUTH.GOOGLE_AUTH_FAILED);
+      });
 
     const payload = ticket.getPayload();
     if (!payload?.sub || !payload.email) {
@@ -58,8 +98,25 @@ export class AuthService {
       });
     }
 
+    return this.buildAuthResult(user);
+  }
+
+  /** Validate a JWT payload by looking up the user. */
+  async validateJwtUser(payload: JwtPayload): Promise<User | null> {
+    return this.usersService.findById(payload.sub);
+  }
+
+  private async buildAuthResult(user: User): Promise<AuthResult> {
     const jwtPayload: JwtPayload = { sub: user.id, email: user.email };
     const token = await this.jwtService.signAsync(jwtPayload);
+
+    const subscriptions = await this.prisma.subscription.findMany({
+      where: { userId: user.id },
+    });
+
+    const activeSubscriptions = subscriptions.filter(
+      (s) => !['canceled', 'unpaid'].includes(s.status),
+    );
 
     return {
       token,
@@ -68,13 +125,16 @@ export class AuthService {
         email: user.email,
         name: user.name,
         avatarUrl: user.avatarUrl,
-        plan: user.plan,
+        activeSubscriptionCount: activeSubscriptions.length,
+        subscriptions: subscriptions.map((s) => ({
+          id: s.id,
+          deploymentId: s.deploymentId,
+          cancelAtPeriodEnd: s.cancelAtPeriodEnd,
+          currentPeriodEnd: s.currentPeriodEnd.toISOString(),
+          cancelAt: s.cancelAt?.toISOString() ?? null,
+          status: s.status,
+        })),
       },
     };
-  }
-
-  /** Validate a JWT payload by looking up the user. */
-  async validateJwtUser(payload: JwtPayload): Promise<User | null> {
-    return this.usersService.findById(payload.sub);
   }
 }

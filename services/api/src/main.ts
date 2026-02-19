@@ -36,15 +36,16 @@ async function bootstrap() {
     legacyHeaders: false,
   });
 
-  const deployLimiter = rateLimit({
+  const deployMutateLimiter = rateLimit({
     windowMs: 60 * 1000,
-    limit: 5,
+    limit: 10,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
+    skip: (req) => req.method === 'GET',
   });
 
   app.use('/api/auth', authLimiter);
-  app.use('/api/deployments', deployLimiter);
+  app.use('/api/deployments', deployMutateLimiter);
 
   if (!isProduction) {
     const config = new DocumentBuilder()

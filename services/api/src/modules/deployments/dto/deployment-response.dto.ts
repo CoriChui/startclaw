@@ -8,6 +8,9 @@ export class DeploymentResponseDto {
   @ApiProperty()
   botName!: string;
 
+  @ApiProperty({ enum: ['TELEGRAM', 'DISCORD'] })
+  platform!: string;
+
   @ApiProperty()
   model!: string;
 
@@ -23,15 +26,20 @@ export class DeploymentResponseDto {
   @ApiProperty()
   updatedAt!: Date;
 
+  @ApiPropertyOptional()
+  systemPrompt!: string | null;
+
   static fromEntity(deployment: Deployment): DeploymentResponseDto {
     const dto = new DeploymentResponseDto();
     dto.id = deployment.id;
     dto.botName = deployment.botName;
+    dto.platform = deployment.platform;
     dto.model = deployment.model;
     dto.status = deployment.status;
     dto.webhookUrl = deployment.webhookUrl;
     dto.createdAt = deployment.createdAt;
     dto.updatedAt = deployment.updatedAt;
+    dto.systemPrompt = deployment.systemPrompt;
     return dto;
   }
 }

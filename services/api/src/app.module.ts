@@ -7,6 +7,8 @@ import { AuthModule } from './auth/auth.module.js';
 import { DeploymentsModule } from './modules/deployments/deployments.module.js';
 import { ModelsModule } from './modules/models/models.module.js';
 import { BillingModule } from './billing/billing.module.js';
+import { UsageModule } from './modules/usage/usage.module.js';
+import { TemplatesModule } from './modules/templates/templates.module.js';
 import { configuration } from './config/configuration.js';
 
 @Module({
@@ -22,6 +24,8 @@ import { configuration } from './config/configuration.js';
     DeploymentsModule,
     ModelsModule,
     BillingModule,
+    UsageModule,
+    TemplatesModule,
   ],
 })
 export class AppModule {}

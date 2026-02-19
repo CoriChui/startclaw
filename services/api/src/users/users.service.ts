@@ -11,6 +11,11 @@ export class UsersService {
     return this.prisma.user.findUnique({ where: { id } });
   }
 
+  /** Find a user by email address. */
+  async findByEmail(email: string): Promise<User | null> {
+    return this.prisma.user.findUnique({ where: { email } });
+  }
+
   /** Find a user by their Google account ID. */
   async findByGoogleId(googleId: string): Promise<User | null> {
     return this.prisma.user.findUnique({ where: { googleId } });
@@ -22,6 +27,15 @@ export class UsersService {
     name: string | null;
     avatarUrl: string | null;
     googleId: string;
+  }): Promise<User> {
+    return this.prisma.user.create({ data });
+  }
+
+  /** Create a new user with email and password. */
+  async createWithPassword(data: {
+    email: string;
+    name: string | null;
+    passwordHash: string;
   }): Promise<User> {
     return this.prisma.user.create({ data });
   }

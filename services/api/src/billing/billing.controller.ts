@@ -1,16 +1,5 @@
-import {
-  Body,
-  Controller,
-  Post,
-  Req,
-  UseGuards,
-} from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiOperation,
-  ApiResponse,
-  ApiTags,
-} from '@nestjs/swagger';
+import { Body, Controller, Post, Req, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { RawBodyRequest } from '@nestjs/common';
 import type { Request } from 'express';
 import type { User } from '@prisma/client';
@@ -19,17 +8,18 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { ApiResponseDto } from '../common/dto/api-response.dto.js';
 import { BillingService } from './billing.service.js';
 import { CreateCheckoutDto } from './dto/create-checkout.dto.js';
+import { CreateTopupDto } from './dto/create-topup.dto.js';
 import { CheckoutResponseDto } from './dto/checkout-response.dto.js';
 import { PortalResponseDto } from './dto/portal-response.dto.js';
 
 @ApiTags('billing')
-@ApiBearerAuth()
 @Controller('billing')
 export class BillingController {
   constructor(private readonly billingService: BillingService) {}
 
   @Post('checkout')
   @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @ApiOperation({ summary: 'Create Stripe checkout session' })
   @ApiResponse({ status: 201, type: CheckoutResponseDto })
   @ApiResponse({ status: 400 })
@@ -41,19 +31,38 @@ export class BillingController {
     const url = await this.billingService.createCheckoutSession(
       user.id,
       dto.priceId,
+      dto.deploymentId,
+    );
+    return ApiResponseDto.ok(CheckoutResponseDto.fromUrl(url));
+  }
+
+  @Post('topup')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Create top-up credit checkout session' })
+  @ApiResponse({ status: 201, type: CheckoutResponseDto })
+  @ApiResponse({ status: 400 })
+  @ApiResponse({ status: 401 })
+  async createTopup(
+    @Body() dto: CreateTopupDto,
+    @CurrentUser() user: User,
+  ): Promise<ApiResponseDto<CheckoutResponseDto>> {
+    const url = await this.billingService.createTopupCheckoutSession(
+      user.id,
+      dto.amount,
+      dto.deploymentId,
     );
     return ApiResponseDto.ok(CheckoutResponseDto.fromUrl(url));
   }
 
   @Post('portal')
   @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @ApiOperation({ summary: 'Create Stripe customer portal session' })
   @ApiResponse({ status: 201, type: PortalResponseDto })
   @ApiResponse({ status: 400 })
   @ApiResponse({ status: 401 })
-  async createPortal(
-    @CurrentUser() user: User,
-  ): Promise<ApiResponseDto<PortalResponseDto>> {
+  async createPortal(@CurrentUser() user: User): Promise<ApiResponseDto<PortalResponseDto>> {
     const url = await this.billingService.createPortalSession(user.id);
     return ApiResponseDto.ok(PortalResponseDto.fromUrl(url));
   }

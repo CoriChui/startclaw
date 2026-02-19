@@ -1,13 +1,6 @@
 'use client';
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-} from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { GoogleOAuthProvider } from '@react-oauth/google';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { AuthUser } from '@startclaw/shared';
@@ -17,7 +10,10 @@ interface AuthContextValue {
   user: AuthUser | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: (idToken: string) => Promise<void>;
+  loginWithGoogle: (idToken: string) => Promise<void>;
+  loginWithEmail: (email: string, password: string) => Promise<void>;
+  register: (email: string, password: string, name?: string) => Promise<void>;
+  refreshUser: () => Promise<void>;
   logout: () => void;
 }
 
@@ -47,10 +43,33 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
       });
   }, []);
 
-  const login = useCallback(async (idToken: string) => {
+  const loginWithGoogle = useCallback(async (idToken: string) => {
     const response = await authApi.loginWithGoogle(idToken);
     setToken(response.token);
     setUser(response.user);
+  }, []);
+
+  const loginWithEmail = useCallback(async (email: string, password: string) => {
+    const response = await authApi.login(email, password);
+    setToken(response.token);
+    setUser(response.user);
+  }, []);
+
+  const register = useCallback(async (email: string, password: string, name?: string) => {
+    const response = await authApi.register(email, password, name);
+    setToken(response.token);
+    setUser(response.user);
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    const token = getToken();
+    if (!token) return;
+    try {
+      const me = await authApi.getMe();
+      setUser(me);
+    } catch {
+      // ignore — user state stays as-is
+    }
   }, []);
 
   const logout = useCallback(() => {
@@ -63,10 +82,13 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
       user,
       isLoading,
       isAuthenticated: user !== null,
-      login,
+      loginWithGoogle,
+      loginWithEmail,
+      register,
+      refreshUser,
       logout,
     }),
-    [user, isLoading, login, logout],
+    [user, isLoading, loginWithGoogle, loginWithEmail, register, refreshUser, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

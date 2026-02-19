@@ -1,5 +1,3 @@
-import type { Plan } from './enums.js';
-
 export interface JwtPayload {
   sub: string;
   email: string;
@@ -7,10 +5,20 @@ export interface JwtPayload {
   exp?: number;
 }
 
+export interface AuthUserSubscription {
+  id: string;
+  deploymentId: string;
+  cancelAtPeriodEnd: boolean;
+  currentPeriodEnd: string;
+  cancelAt: string | null;
+  status: string;
+}
+
 export interface AuthUser {
   id: string;
   email: string;
   name: string | null;
   avatarUrl: string | null;
-  plan: Plan;
+  activeSubscriptionCount: number;
+  subscriptions: AuthUserSubscription[];
 }

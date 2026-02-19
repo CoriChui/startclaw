@@ -11,7 +11,6 @@ Thumbs.db
 
 # Dependencies
 node_modules/
-pnpm-lock.yaml
 yarn.lock
 package-lock.json
 
@@ -76,3 +75,5 @@ tmp/
 .turbo/
 dist/
 coverage/
+data/
+services/api/data/

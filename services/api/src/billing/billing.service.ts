@@ -1,13 +1,10 @@
-import {
-  BadRequestException,
-  Injectable,
-  Logger,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Stripe from 'stripe';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AppConfig } from '../config/configuration.js';
+import { DeploymentsService } from '../modules/deployments/deployments.service.js';
+import { ActivityService } from '../modules/deployments/activity.service.js';
 
 @Injectable()
 export class BillingService {
@@ -17,6 +14,8 @@ export class BillingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService<AppConfig, true>,
+    private readonly deploymentsService: DeploymentsService,
+    private readonly activityService: ActivityService,
   ) {
     const secretKey = this.configService.get('stripe.secretKey', {
       infer: true,
@@ -34,11 +33,62 @@ export class BillingService {
     return this.stripe;
   }
 
-  /** Create a Stripe Checkout session for a subscription. */
+  private get frontendUrl(): string {
+    return this.configService.get('frontendUrl', { infer: true });
+  }
+
+  /** Create a Stripe Checkout session for a new bot subscription. */
   async createCheckoutSession(
     userId: string,
     priceId: string,
+    deploymentId?: string,
   ): Promise<string> {
+    this.validatePriceId(priceId);
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    let customerId = user.stripeCustomerId;
+
+    if (!customerId) {
+      const customer = await this.getStripe().customers.create({
+        email: user.email,
+        metadata: { userId: user.id },
+      });
+      customerId = customer.id;
+      await this.prisma.user.update({
+        where: { id: userId },
+        data: { stripeCustomerId: customerId },
+      });
+    }
+
+    const metadata: Record<string, string> = { userId };
+    if (deploymentId) {
+      metadata.deploymentId = deploymentId;
+    }
+
+    const session = await this.getStripe().checkout.sessions.create({
+      customer: customerId,
+      mode: 'subscription',
+      line_items: [{ price: priceId, quantity: 1 }],
+      success_url: `${this.frontendUrl}/dashboard`,
+      cancel_url: `${this.frontendUrl}/dashboard`,
+      metadata,
+    });
+
+    if (!session.url) {
+      throw new BadRequestException('BILLING.STRIPE_ERROR');
+    }
+
+    return session.url;
+  }
+
+  /** Create a Stripe Customer Portal session. */
+  async createPortalSession(userId: string): Promise<string> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) {
       throw new NotFoundException('User not found');
@@ -58,92 +108,151 @@ export class BillingService {
       });
     }
 
-    const session = await this.getStripe().checkout.sessions.create({
-      customer: customerId,
-      mode: 'subscription',
-      line_items: [{ price: priceId, quantity: 1 }],
-      success_url:
-        (process.env.FRONTEND_URL ?? 'http://localhost:3001') +
-        '/billing/success?session_id={CHECKOUT_SESSION_ID}',
-      cancel_url:
-        (process.env.FRONTEND_URL ?? 'http://localhost:3001') +
-        '/billing/cancel',
-      metadata: { userId },
-    });
-
-    if (!session.url) {
-      throw new BadRequestException('BILLING.STRIPE_ERROR');
-    }
-
-    return session.url;
-  }
-
-  /** Create a Stripe Customer Portal session. */
-  async createPortalSession(userId: string): Promise<string> {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) {
-      throw new NotFoundException('User not found');
-    }
-
-    if (!user.stripeCustomerId) {
-      throw new BadRequestException('BILLING.STRIPE_ERROR');
-    }
-
     const session = await this.getStripe().billingPortal.sessions.create({
-      customer: user.stripeCustomerId,
-      return_url:
-        (process.env.FRONTEND_URL ?? 'http://localhost:3001') +
-        '/billing',
+      customer: customerId,
+      return_url: `${this.frontendUrl}/dashboard/subscription`,
     });
 
     return session.url;
   }
 
   /** Verify and handle a Stripe webhook event. */
-  async handleWebhookEvent(
-    rawBody: Buffer,
-    signature: string,
-  ): Promise<void> {
+  async handleWebhookEvent(rawBody: Buffer, signature: string): Promise<void> {
     const webhookSecret = this.configService.get('stripe.webhookSecret', {
       infer: true,
     });
 
     let event: Stripe.Event;
     try {
-      event = this.getStripe().webhooks.constructEvent(
-        rawBody,
-        signature,
-        webhookSecret,
-      );
+      event = this.getStripe().webhooks.constructEvent(rawBody, signature, webhookSecret);
     } catch {
       throw new BadRequestException('BILLING.WEBHOOK_VERIFICATION_FAILED');
     }
 
+    // Idempotency: skip already-processed events
+    const existing = await this.prisma.stripeEvent.findUnique({
+      where: { id: event.id },
+    });
+    if (existing) {
+      this.logger.log(`Skipping already-processed event ${event.id}`);
+      return;
+    }
+
     switch (event.type) {
       case 'checkout.session.completed': {
-        const session = event.data.object as Stripe.Checkout.Session;
-        if (session.subscription) {
-          const subscription = await this.getStripe().subscriptions.retrieve(
-            session.subscription as string,
+        const session = event.data.object;
+
+        // Route top-up payments separately
+        if (session.metadata?.type === 'topup') {
+          this.logger.log(
+            `Top-up checkout completed: amount=$${session.metadata.amount}, deployment=${session.metadata.deploymentId}`,
           );
-          await this.upsertSubscription(subscription);
+          await this.handleTopupCompleted(session);
+          break;
+        }
+
+        const subscriptionRef = session.subscription;
+        this.logger.log(
+          `Checkout completed: subscription=${typeof subscriptionRef === 'string' ? subscriptionRef : (subscriptionRef?.id ?? 'none')}, metadata=${JSON.stringify(session.metadata)}`,
+        );
+        if (subscriptionRef) {
+          const subscriptionId =
+            typeof subscriptionRef === 'string' ? subscriptionRef : subscriptionRef.id;
+          const subscription = await this.getStripe().subscriptions.retrieve(subscriptionId);
+          const deploymentId = session.metadata?.deploymentId ?? undefined;
+          const checkoutUserId = session.metadata?.userId ?? undefined;
+          await this.upsertSubscription(subscription, deploymentId, checkoutUserId);
+
+          // Auto-start container for new deployments after successful checkout
+          if (deploymentId) {
+            const deployment = await this.prisma.deployment.findUnique({
+              where: { id: deploymentId },
+            });
+            if (deployment?.status === 'DEPLOYING' && !deployment.containerId) {
+              try {
+                await this.deploymentsService.restart(deployment.userId, deploymentId);
+                this.logger.log(
+                  `Auto-started container for deployment ${deploymentId} after checkout`,
+                );
+                await this.activityService.logEvent(
+                  deploymentId,
+                  'STARTED',
+                  'Container auto-started after payment',
+                );
+              } catch (error) {
+                this.logger.error(
+                  `Failed to auto-start deployment ${deploymentId}: ${error instanceof Error ? error.message : String(error)}`,
+                );
+              }
+            }
+          }
         }
         break;
       }
       case 'customer.subscription.updated':
       case 'customer.subscription.deleted': {
-        const subscription = event.data.object as Stripe.Subscription;
-        await this.upsertSubscription(subscription);
+        const subscription = event.data.object;
+        // Only update if we already have this subscription (created via checkout.session.completed)
+        const existing = await this.prisma.subscription.findUnique({
+          where: { stripeSubscriptionId: subscription.id },
+        });
+        if (existing) {
+          await this.upsertSubscription(subscription);
+        } else {
+          this.logger.log(
+            `Skipping ${event.type} for ${subscription.id} — not yet created via checkout`,
+          );
+        }
+        break;
+      }
+      case 'invoice.paid': {
+        const invoice = event.data.object;
+        const subscriptionId = this.extractSubscriptionIdFromInvoice(invoice);
+        if (subscriptionId) {
+          // Only update if subscription already exists in our DB
+          const existing = await this.prisma.subscription.findUnique({
+            where: { stripeSubscriptionId: subscriptionId },
+          });
+          if (existing) {
+            const subscription = await this.getStripe().subscriptions.retrieve(subscriptionId);
+            await this.upsertSubscription(subscription);
+
+            // Reset bonus credits on new billing period
+            if (existing.bonusLimitUsd > 0) {
+              await this.prisma.subscription.update({
+                where: { id: existing.id },
+                data: { bonusLimitUsd: 0 },
+              });
+              this.logger.log(
+                `Reset bonus credits for subscription ${existing.id} (was $${existing.bonusLimitUsd})`,
+              );
+            }
+          }
+        }
+        break;
+      }
+      case 'invoice.payment_failed': {
+        const invoice = event.data.object;
+        const customerId =
+          typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id;
+        if (customerId) {
+          this.logger.warn(`Payment failed for customer ${customerId}, invoice ${invoice.id}`);
+        }
         break;
       }
       default:
         this.logger.log(`Unhandled event type: ${event.type}`);
     }
+
+    // Mark event as processed
+    await this.prisma.stripeEvent.create({ data: { id: event.id } });
   }
 
-  /** Upsert subscription and update user plan in a transaction. */
+  /** Upsert subscription linked to a specific deployment. */
   private async upsertSubscription(
     stripeSubscription: Stripe.Subscription,
+    deploymentId?: string,
+    checkoutUserId?: string,
   ): Promise<void> {
     const customerId =
       typeof stripeSubscription.customer === 'string'
@@ -155,69 +264,251 @@ export class BillingService {
     });
 
     if (!user) {
-      this.logger.warn(
-        `No user found for Stripe customer ${customerId}`,
-      );
+      this.logger.warn(`No user found for Stripe customer ${customerId}`);
       return;
     }
 
     const firstItem = stripeSubscription.items.data[0];
     const priceId = firstItem?.price.id ?? '';
-    const plan = this.mapPriceIdToPlan(priceId, stripeSubscription.status);
 
-    const periodStart = firstItem
-      ? new Date(firstItem.current_period_start * 1000)
-      : new Date();
-    const periodEnd = firstItem
-      ? new Date(firstItem.current_period_end * 1000)
-      : new Date();
+    // Period fields may live on subscription or item depending on Stripe API version
+    const sub = stripeSubscription as unknown as Record<string, unknown>;
+    const item = firstItem as unknown as Record<string, unknown> | undefined;
+    const periodStartRaw = (item?.['current_period_start'] ?? sub['current_period_start']) as
+      | number
+      | undefined;
+    const periodEndRaw = (item?.['current_period_end'] ?? sub['current_period_end']) as
+      | number
+      | undefined;
+    const periodStart = periodStartRaw ? new Date(periodStartRaw * 1000) : new Date();
+    const periodEnd = periodEndRaw ? new Date(periodEndRaw * 1000) : new Date();
 
-    await this.prisma.$transaction(async (tx) => {
-      await tx.subscription.upsert({
-        where: {
-          stripeSubscriptionId: stripeSubscription.id,
-        },
-        create: {
-          userId: user.id,
-          stripeSubscriptionId: stripeSubscription.id,
-          stripePriceId: priceId,
-          status: stripeSubscription.status,
-          currentPeriodStart: periodStart,
-          currentPeriodEnd: periodEnd,
-        },
-        update: {
-          stripePriceId: priceId,
-          status: stripeSubscription.status,
-          currentPeriodStart: periodStart,
-          currentPeriodEnd: periodEnd,
-        },
-      });
+    // Newer Stripe API versions use cancel_at (timestamp) instead of cancel_at_period_end (boolean)
+    const cancelAt = stripeSubscription.cancel_at
+      ? new Date(stripeSubscription.cancel_at * 1000)
+      : null;
+    const isCanceling = stripeSubscription.cancel_at_period_end || cancelAt !== null;
 
-      await tx.user.update({
-        where: { id: user.id },
-        data: { plan },
-      });
+    // Try to find existing subscription by stripeSubscriptionId
+    const existingSub = await this.prisma.subscription.findUnique({
+      where: { stripeSubscriptionId: stripeSubscription.id },
     });
+
+    if (existingSub) {
+      // Update existing subscription
+      await this.prisma.subscription.update({
+        where: { stripeSubscriptionId: stripeSubscription.id },
+        data: {
+          stripePriceId: priceId,
+          status: stripeSubscription.status,
+          cancelAtPeriodEnd: isCanceling,
+          cancelAt,
+          currentPeriodStart: periodStart,
+          currentPeriodEnd: periodEnd,
+        },
+      });
+
+      // Subscription canceled → remove only the linked deployment
+      if (stripeSubscription.status === 'canceled' || stripeSubscription.status === 'unpaid') {
+        this.logger.log(
+          `Subscription canceled for deployment ${existingSub.deploymentId} — removing deployment`,
+        );
+        try {
+          await this.deploymentsService.remove(user.id, existingSub.deploymentId);
+        } catch {
+          this.logger.warn(
+            `Failed to remove deployment ${existingSub.deploymentId} on cancellation`,
+          );
+        }
+        // Delete the subscription record
+        await this.prisma.subscription.delete({
+          where: { id: existingSub.id },
+        });
+      }
+    } else if (deploymentId) {
+      // New subscription — link to deployment from checkout metadata
+      await this.prisma.subscription.create({
+        data: {
+          userId: user.id,
+          deploymentId,
+          stripeSubscriptionId: stripeSubscription.id,
+          stripePriceId: priceId,
+          status: stripeSubscription.status,
+          cancelAtPeriodEnd: isCanceling,
+          cancelAt,
+          currentPeriodStart: periodStart,
+          currentPeriodEnd: periodEnd,
+        },
+      });
+
+      // Delete existing usage data for this deployment (fresh subscription period)
+      await this.prisma.usageRecord.deleteMany({
+        where: { deploymentId },
+      });
+    } else if (checkoutUserId) {
+      // Fallback: link to most recent deployment without a subscription
+      const unlinkedDeployment = await this.prisma.deployment.findFirst({
+        where: {
+          userId: checkoutUserId,
+          subscription: null,
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+
+      if (unlinkedDeployment) {
+        await this.prisma.subscription.create({
+          data: {
+            userId: user.id,
+            deploymentId: unlinkedDeployment.id,
+            stripeSubscriptionId: stripeSubscription.id,
+            stripePriceId: priceId,
+            status: stripeSubscription.status,
+            cancelAtPeriodEnd: isCanceling,
+            cancelAt,
+            currentPeriodStart: periodStart,
+            currentPeriodEnd: periodEnd,
+          },
+        });
+      } else {
+        this.logger.warn(
+          `No deployment found to link subscription ${stripeSubscription.id} for user ${user.id}`,
+        );
+      }
+    } else {
+      this.logger.warn(
+        `Cannot create subscription ${stripeSubscription.id}: no deploymentId and no existing record`,
+      );
+    }
   }
 
-  private mapPriceIdToPlan(
-    priceId: string,
-    status: string,
-  ): 'FREE' | 'PRO' | 'ENTERPRISE' {
-    if (status === 'canceled' || status === 'unpaid') {
-      return 'FREE';
+  /** Extract subscription ID from an invoice (Stripe SDK v20+ uses parent.subscription_details). */
+  private extractSubscriptionIdFromInvoice(invoice: Stripe.Invoice): string | null {
+    const subRef = invoice.parent?.subscription_details?.subscription;
+    if (!subRef) return null;
+    return typeof subRef === 'string' ? subRef : subRef.id;
+  }
+
+  /** Create a Stripe Checkout session for a one-time top-up credit purchase. */
+  async createTopupCheckoutSession(
+    userId: string,
+    amount: 5 | 10 | 20,
+    deploymentId: string,
+  ): Promise<string> {
+    // Validate deployment has active subscription
+    const subscription = await this.prisma.subscription.findUnique({
+      where: { deploymentId },
+    });
+    if (!subscription || subscription.userId !== userId) {
+      throw new BadRequestException('BILLING.NO_ACTIVE_SUBSCRIPTION');
+    }
+    if (subscription.status !== 'active') {
+      throw new BadRequestException('BILLING.SUBSCRIPTION_NOT_ACTIVE');
     }
 
-    const proPriceId = this.configService.get('stripe.proPriceId', {
-      infer: true,
+    const priceId = this.getTopupPriceId(amount);
+
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    let customerId = user.stripeCustomerId;
+    if (!customerId) {
+      const customer = await this.getStripe().customers.create({
+        email: user.email,
+        metadata: { userId: user.id },
+      });
+      customerId = customer.id;
+      await this.prisma.user.update({
+        where: { id: userId },
+        data: { stripeCustomerId: customerId },
+      });
+    }
+
+    const session = await this.getStripe().checkout.sessions.create({
+      customer: customerId,
+      mode: 'payment',
+      line_items: [{ price: priceId, quantity: 1 }],
+      success_url: `${this.frontendUrl}/dashboard`,
+      cancel_url: `${this.frontendUrl}/dashboard`,
+      metadata: {
+        type: 'topup',
+        userId,
+        deploymentId,
+        amount: String(amount),
+      },
     });
-    const enterprisePriceId = this.configService.get(
-      'stripe.enterprisePriceId',
-      { infer: true },
+
+    if (!session.url) {
+      throw new BadRequestException('BILLING.STRIPE_ERROR');
+    }
+
+    return session.url;
+  }
+
+  /** Handle completed top-up payment — increment bonus limit and auto-restart stopped bot. */
+  private async handleTopupCompleted(session: Stripe.Checkout.Session): Promise<void> {
+    const { deploymentId, amount, userId } = session.metadata ?? {};
+    if (!deploymentId || !amount || !userId) {
+      this.logger.warn('Top-up session missing metadata');
+      return;
+    }
+
+    const numericAmount = parseFloat(amount);
+
+    await this.prisma.subscription.update({
+      where: { deploymentId },
+      data: { bonusLimitUsd: { increment: numericAmount } },
+    });
+
+    this.logger.log(`Top-up $${numericAmount} applied to deployment ${deploymentId}`);
+    await this.activityService.logEvent(
+      deploymentId,
+      'TOPUP',
+      `$${numericAmount} top-up credits added`,
     );
 
-    if (priceId === proPriceId) return 'PRO';
-    if (priceId === enterprisePriceId) return 'ENTERPRISE';
-    return 'FREE';
+    // Auto-restart bot if it was stopped due to usage limit
+    const deployment = await this.prisma.deployment.findUnique({
+      where: { id: deploymentId },
+    });
+    if (deployment?.status === 'STOPPED') {
+      try {
+        await this.deploymentsService.restart(userId, deploymentId);
+        this.logger.log(`Auto-restarted deployment ${deploymentId} after top-up`);
+      } catch (error) {
+        this.logger.warn(
+          `Failed to auto-restart deployment ${deploymentId}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+  }
+
+  /** Get the Stripe price ID for a given top-up amount. */
+  private getTopupPriceId(amount: 5 | 10 | 20): string {
+    const priceMap: Record<number, string> = {
+      5: this.configService.get('stripe.topup5PriceId', { infer: true }),
+      10: this.configService.get('stripe.topup10PriceId', { infer: true }),
+      20: this.configService.get('stripe.topup20PriceId', { infer: true }),
+    };
+    const priceId = priceMap[amount];
+    if (!priceId) {
+      throw new BadRequestException('BILLING.INVALID_TOPUP_AMOUNT');
+    }
+    return priceId;
+  }
+
+  /** Validate that the price ID matches a known plan. */
+  private validatePriceId(priceId: string): void {
+    const proPriceId = this.configService.get('stripe.proPriceId', { infer: true });
+    const enterprisePriceId = this.configService.get('stripe.enterprisePriceId', { infer: true });
+    const allowedPriceIds = [proPriceId, enterprisePriceId].filter(Boolean);
+
+    if (!allowedPriceIds.includes(priceId)) {
+      this.logger.error(
+        `Invalid priceId: received="${priceId}", allowed=${JSON.stringify(allowedPriceIds)}`,
+      );
+      throw new BadRequestException('BILLING.INVALID_PLAN');
+    }
   }
 }

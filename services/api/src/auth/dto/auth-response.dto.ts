@@ -1,5 +1,24 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import type { Plan } from '@startclaw/shared';
+
+export class AuthUserSubscriptionDto {
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty()
+  deploymentId!: string;
+
+  @ApiProperty()
+  cancelAtPeriodEnd!: boolean;
+
+  @ApiProperty()
+  currentPeriodEnd!: string;
+
+  @ApiPropertyOptional()
+  cancelAt!: string | null;
+
+  @ApiProperty()
+  status!: string;
+}
 
 export class AuthUserDto {
   @ApiProperty()
@@ -14,8 +33,11 @@ export class AuthUserDto {
   @ApiPropertyOptional()
   avatarUrl!: string | null;
 
-  @ApiProperty({ enum: ['FREE', 'PRO', 'ENTERPRISE'] })
-  plan!: Plan;
+  @ApiProperty()
+  activeSubscriptionCount!: number;
+
+  @ApiProperty({ type: [AuthUserSubscriptionDto] })
+  subscriptions!: AuthUserSubscriptionDto[];
 }
 
 export class AuthResponseDto {

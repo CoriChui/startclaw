@@ -1,110 +1,91 @@
 'use client';
-import { RotateCcw, Trash2, Loader2 } from 'lucide-react';
-import { DeploymentStatus } from '@startclaw/shared';
+
+import Link from 'next/link';
+import { Loader2, MessageCircle, Hash, DollarSign } from 'lucide-react';
+import { DeploymentStatus, Platform } from '@startclaw/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from '@/components/ui/alert-dialog';
-import { useDeployments, useRestartDeployment, useDeleteDeployment } from '@/lib/hooks/use-deployments';
+import { useDeployments, useDeploymentUsage } from '@/lib/hooks/use-deployments';
 
 function StatusBadge({ status }: { status: DeploymentStatus }) {
   if (status === DeploymentStatus.DEPLOYING) {
     return (
-      <Badge className="bg-yellow-500/10 text-yellow-500 border-yellow-500/20">
-        Deploying
-      </Badge>
+      <Badge className="bg-yellow-500/10 text-yellow-500 border-yellow-500/20">Deploying</Badge>
     );
   }
   if (status === DeploymentStatus.RUNNING) {
-    return (
-      <Badge className="bg-green-500/10 text-green-500 border-green-500/20">
-        Running
-      </Badge>
-    );
+    return <Badge className="bg-green-500/10 text-green-500 border-green-500/20">Running</Badge>;
   }
   if (status === DeploymentStatus.STOPPED) {
-    return (
-      <Badge className="bg-muted text-muted-foreground">
-        Stopped
-      </Badge>
-    );
+    return <Badge className="bg-muted text-muted-foreground">Stopped</Badge>;
   }
   if (status === DeploymentStatus.FAILED) {
-    return (
-      <Badge className="bg-red-500/10 text-red-500 border-red-500/20">
-        Failed
-      </Badge>
-    );
+    return <Badge className="bg-red-500/10 text-red-500 border-red-500/20">Failed</Badge>;
   }
   return <Badge>{status}</Badge>;
 }
 
-function DeploymentCard({ deployment }: { deployment: ReturnType<typeof useDeployments>['data'] extends (infer T)[] | undefined ? T : never }) {
-  const { mutate: restart, isPending: isRestarting } = useRestartDeployment();
-  const { mutate: remove, isPending: isDeleting } = useDeleteDeployment();
+function PlatformBadge({ platform }: { platform?: string }) {
+  if (platform === Platform.DISCORD) {
+    return (
+      <Badge variant="outline" className="gap-1">
+        <Hash className="h-3 w-3" />
+        Discord
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant="outline" className="gap-1">
+      <MessageCircle className="h-3 w-3" />
+      Telegram
+    </Badge>
+  );
+}
 
-  const canRestart =
-    deployment.status === DeploymentStatus.STOPPED ||
-    deployment.status === DeploymentStatus.FAILED;
+function UsageBadge({ deploymentId }: { deploymentId: string }) {
+  const { data: usage } = useDeploymentUsage(deploymentId);
+
+  if (!usage) return null;
+
+  const isWarning = usage.usagePercent >= 80;
+  const isExceeded = usage.usagePercent >= 100;
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-        <CardTitle className="text-base font-semibold">{deployment.botName}</CardTitle>
-        <StatusBadge status={deployment.status} />
-      </CardHeader>
-      <CardContent>
-        <div className="text-sm text-muted-foreground mb-4 space-y-1">
-          <p>Model: {deployment.model}</p>
-          <p>Created: {new Date(deployment.createdAt).toLocaleDateString()}</p>
-        </div>
-        <div className="flex gap-2">
-          {canRestart && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={isRestarting}
-              onClick={() => restart(deployment.id)}
-            >
-              <RotateCcw className="h-4 w-4 mr-1" />
-              Restart
-            </Button>
-          )}
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button variant="destructive" size="sm" disabled={isDeleting}>
-                <Trash2 className="h-4 w-4 mr-1" />
-                Delete
-              </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Delete Bot</AlertDialogTitle>
-                <AlertDialogDescription>
-                  Are you sure? This will stop and permanently remove the bot. This action cannot be undone.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction onClick={() => remove(deployment.id)}>
-                  Delete
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        </div>
-      </CardContent>
-    </Card>
+    <div
+      className={`flex items-center gap-1 text-xs ${
+        isExceeded ? 'text-red-500' : isWarning ? 'text-yellow-500' : 'text-muted-foreground'
+      }`}
+    >
+      <DollarSign className="h-3 w-3" />${usage.estimatedCostUsd.toFixed(2)} / ${usage.limitUsd}
+      <span className="ml-1">({usage.usagePercent.toFixed(0)}%)</span>
+    </div>
+  );
+}
+
+function DeploymentCard({
+  deployment,
+}: {
+  deployment: ReturnType<typeof useDeployments>['data'] extends (infer T)[] | undefined ? T : never;
+}) {
+  return (
+    <Link href={`/dashboard/bots/${deployment.id}`}>
+      <Card className="transition-colors hover:border-primary/40 cursor-pointer">
+        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+          <CardTitle className="text-base font-semibold">{deployment.botName}</CardTitle>
+          <div className="flex items-center gap-2">
+            <PlatformBadge platform={deployment.platform} />
+            <StatusBadge status={deployment.status} />
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="text-sm text-muted-foreground space-y-1">
+            <p>Model: {deployment.model}</p>
+            <p>Created: {new Date(deployment.createdAt).toLocaleDateString()}</p>
+            <UsageBadge deploymentId={deployment.id} />
+          </div>
+        </CardContent>
+      </Card>
+    </Link>
   );
 }
 
