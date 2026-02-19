@@ -1,0 +1,179 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Logger } from '@nestjs/common';
+
+const logger = new Logger('SessionParser');
+
+interface SessionTokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+}
+
+interface SessionEntry {
+  inputTokens?: number;
+  outputTokens?: number;
+}
+
+export interface ConversationStats {
+  totalMessages: number;
+  userMessages: number;
+  assistantMessages: number;
+  uniqueUsers: number;
+  sessions: number;
+  lastActiveAt: string | null;
+}
+
+interface SessionIndexEntry {
+  sessionId?: string;
+  [key: string]: unknown;
+}
+
+interface ContentBlock {
+  type?: string;
+  text?: string;
+}
+
+interface JournalEntry {
+  type?: string;
+  timestamp?: string;
+  message?: {
+    role?: string;
+    content?: string | ContentBlock[];
+  };
+}
+
+/** Extract plain text from message content (string or array of content blocks). */
+function extractText(content: string | ContentBlock[] | undefined): string {
+  if (!content) return '';
+  if (typeof content === 'string') return content;
+  return content
+    .filter((b) => b.type === 'text' && b.text)
+    .map((b) => b.text!)
+    .join('\n');
+}
+
+/** Parse OpenClaw session JSONL files to extract conversation statistics. */
+export function parseConversationStats(volumePath: string): ConversationStats | null {
+  const sessionsDir = join(volumePath, 'agents', 'main', 'sessions');
+  const sessionsPath = join(sessionsDir, 'sessions.json');
+
+  try {
+    const raw = readFileSync(sessionsPath, 'utf-8');
+    const data = JSON.parse(raw) as Record<string, SessionIndexEntry>;
+
+    // Extract unique session IDs from the index entries
+    const sessionIds = new Set<string>();
+    for (const entry of Object.values(data)) {
+      if (entry.sessionId) {
+        sessionIds.add(entry.sessionId);
+      }
+    }
+
+    if (sessionIds.size === 0) {
+      return {
+        totalMessages: 0,
+        userMessages: 0,
+        assistantMessages: 0,
+        uniqueUsers: 0,
+        sessions: 0,
+        lastActiveAt: null,
+      };
+    }
+
+    let totalMessages = 0;
+    let userMessages = 0;
+    let assistantMessages = 0;
+    const senders = new Set<string>();
+    let lastActiveAt: string | null = null;
+
+    const senderRegex = /"sender"\s*:\s*"([^"]+)"/;
+    const labelRegex = /"label"\s*:\s*"([^"]+)"/;
+
+    for (const sessionId of sessionIds) {
+      const jsonlPath = join(sessionsDir, `${sessionId}.jsonl`);
+      let lines: string[];
+      try {
+        lines = readFileSync(jsonlPath, 'utf-8').split('\n').filter(Boolean);
+      } catch {
+        continue;
+      }
+
+      for (const line of lines) {
+        let entry: JournalEntry;
+        try {
+          entry = JSON.parse(line) as JournalEntry;
+        } catch {
+          continue;
+        }
+
+        if (entry.timestamp) {
+          if (!lastActiveAt || entry.timestamp > lastActiveAt) {
+            lastActiveAt = entry.timestamp;
+          }
+        }
+
+        if (entry.type !== 'message' || !entry.message?.role) continue;
+
+        totalMessages++;
+
+        if (entry.message.role === 'user') {
+          userMessages++;
+          const text = extractText(entry.message.content);
+          // Try to extract sender label (human-readable name) first, fall back to sender ID
+          const labelMatch = labelRegex.exec(text);
+          if (labelMatch) {
+            senders.add(labelMatch[1]);
+          } else {
+            const senderMatch = senderRegex.exec(text);
+            if (senderMatch) {
+              senders.add(senderMatch[1]);
+            }
+          }
+        } else if (entry.message.role === 'assistant') {
+          assistantMessages++;
+        }
+      }
+    }
+
+    return {
+      totalMessages,
+      userMessages,
+      assistantMessages,
+      uniqueUsers: senders.size,
+      sessions: sessionIds.size,
+      lastActiveAt,
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!message.includes('ENOENT')) {
+      logger.warn(`Failed to parse conversation stats at ${sessionsPath}: ${message}`);
+    }
+    return null;
+  }
+}
+
+/** Parse OpenClaw sessions.json to extract total token usage. */
+export function parseSessionsFile(volumePath: string): SessionTokenUsage | null {
+  const sessionsPath = join(volumePath, 'agents', 'main', 'sessions', 'sessions.json');
+
+  try {
+    const raw = readFileSync(sessionsPath, 'utf-8');
+    const data = JSON.parse(raw) as Record<string, SessionEntry>;
+
+    let totalInput = 0;
+    let totalOutput = 0;
+
+    for (const session of Object.values(data)) {
+      totalInput += session.inputTokens ?? 0;
+      totalOutput += session.outputTokens ?? 0;
+    }
+
+    return { inputTokens: totalInput, outputTokens: totalOutput };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!message.includes('ENOENT')) {
+      logger.warn(`Failed to parse sessions file at ${sessionsPath}: ${message}`);
+    }
+    return null;
+  }
+}
