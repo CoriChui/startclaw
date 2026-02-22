@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import type { ConversationStats } from '@startclaw/shared';
 
-export class ConversationStatsDto {
+export class ConversationStatsDto implements ConversationStats {
   @ApiProperty()
   totalMessages!: number;
 

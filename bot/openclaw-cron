@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Restricted wrapper: only allows "openclaw cron" subcommands.
+# Approved in exec-approvals.json instead of the real openclaw binary
+# to prevent config tampering, session hijacking, etc.
+set -euo pipefail
+
+case "${1:-}" in
+  add|list|remove|run|status|runs|edit)
+    exec /usr/local/bin/openclaw cron "$@"
+    ;;
+  *)
+    echo "Error: only cron subcommands (add, list, remove, run, status, runs, edit) are allowed." >&2
+    exit 1
+    ;;
+esac

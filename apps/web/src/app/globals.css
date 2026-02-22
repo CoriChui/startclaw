@@ -15,7 +15,7 @@ html {
     --card-foreground: 200 15% 8%;
     --popover: 0 0% 100%;
     --popover-foreground: 200 15% 8%;
-    --primary: 174 62% 38%;
+    --primary: 221 83% 53%;
     --primary-foreground: 0 0% 100%;
     --secondary: 180 8% 93%;
     --secondary-foreground: 200 15% 8%;
@@ -27,7 +27,7 @@ html {
     --destructive-foreground: 0 0% 100%;
     --border: 180 8% 88%;
     --input: 180 8% 88%;
-    --ring: 174 62% 38%;
+    --ring: 221 83% 53%;
     --radius: 0.5rem;
   }
 
@@ -38,8 +38,8 @@ html {
     --card-foreground: 180 5% 92%;
     --popover: 200 12% 8.5%;
     --popover-foreground: 180 5% 92%;
-    --primary: 174 58% 42%;
-    --primary-foreground: 200 14% 6%;
+    --primary: 217 91% 60%;
+    --primary-foreground: 0 0% 100%;
     --secondary: 200 10% 13%;
     --secondary-foreground: 180 5% 92%;
     --muted: 200 10% 13%;
@@ -50,7 +50,7 @@ html {
     --destructive-foreground: 0 0% 98%;
     --border: 200 10% 14%;
     --input: 200 10% 14%;
-    --ring: 174 58% 42%;
+    --ring: 217 91% 60%;
   }
 }
 

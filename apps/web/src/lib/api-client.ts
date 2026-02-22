@@ -1,24 +1,40 @@
-import type { ApiError, AuthResponse, AuthUser, Deployment } from '@startclaw/shared';
+import type {
+  ApiError,
+  AuthResponse,
+  AuthUser,
+  Deployment,
+  CreateDeploymentRequest,
+  UpdateDeploymentRequest,
+  WorkspaceFiles,
+  ActivityEvent,
+  CronJob,
+  CronJobSchedule,
+  WhatsAppQrResponse,
+  WhatsAppStatusResponse,
+  WhatsAppLinkedResponse,
+  UsageInfo,
+  ConversationStats,
+  UsageHistoryItem,
+  ModelInfo,
+  PromptTemplateResponse,
+} from '@startclaw/shared';
 
-export interface ModelInfo {
-  id: string;
-  name: string;
-  provider: string;
-}
-
-export interface CreateDeploymentInput {
-  botName: string;
-  platform: string;
-  platformToken: string;
-  model: string;
-  systemPrompt?: string;
-}
-
-export interface UpdateDeploymentInput {
-  botName?: string;
-  model?: string;
-  systemPrompt?: string | null;
-}
+export type {
+  CreateDeploymentRequest,
+  UpdateDeploymentRequest,
+  WorkspaceFiles,
+  ActivityEvent,
+  CronJob,
+  CronJobSchedule,
+  WhatsAppQrResponse,
+  WhatsAppStatusResponse,
+  WhatsAppLinkedResponse,
+  UsageInfo,
+  ConversationStats,
+  UsageHistoryItem,
+  ModelInfo,
+  PromptTemplateResponse,
+};
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api';
 
@@ -115,47 +131,51 @@ export const authApi = {
   },
 };
 
-export interface DeploymentEvent {
-  id: string;
-  deploymentId: string;
-  type: string;
-  message: string;
-  createdAt: string;
-}
-
-export interface PromptTemplate {
-  id: string;
-  name: string;
-  description: string;
-  content: string;
-  category: string;
-  sortOrder: number;
-}
-
 export const deploymentsApi = {
   list(offset = 0, limit = 50): Promise<Deployment[]> {
     return apiClient<Deployment[]>(`/deployments?offset=${offset}&limit=${limit}`);
   },
-  create(input: CreateDeploymentInput): Promise<Deployment> {
+  create(input: CreateDeploymentRequest): Promise<Deployment> {
     return apiClient<Deployment>('/deployments', { method: 'POST', body: input });
   },
-  register(input: CreateDeploymentInput): Promise<Deployment> {
+  register(input: CreateDeploymentRequest): Promise<Deployment> {
     return apiClient<Deployment>('/deployments/register', { method: 'POST', body: input });
   },
   restart(id: string): Promise<Deployment> {
     return apiClient<Deployment>(`/deployments/${id}/restart`, { method: 'POST' });
   },
-  update(id: string, input: UpdateDeploymentInput): Promise<Deployment> {
+  update(id: string, input: UpdateDeploymentRequest): Promise<Deployment> {
     return apiClient<Deployment>(`/deployments/${id}`, { method: 'PATCH', body: input });
   },
-  getActivity(id: string): Promise<DeploymentEvent[]> {
-    return apiClient<DeploymentEvent[]>(`/deployments/${id}/activity`);
+  getActivity(id: string): Promise<ActivityEvent[]> {
+    return apiClient<ActivityEvent[]>(`/deployments/${id}/activity`);
+  },
+  getWorkspaceFiles(id: string): Promise<WorkspaceFiles> {
+    return apiClient<WorkspaceFiles>(`/deployments/${id}/workspace-files`);
+  },
+  getCronJobs(id: string): Promise<CronJob[]> {
+    return apiClient<CronJob[]>(`/deployments/${id}/cron-jobs`);
+  },
+  updateCronJobs(id: string, jobs: CronJob[]): Promise<CronJob[]> {
+    return apiClient<CronJob[]>(`/deployments/${id}/cron-jobs`, {
+      method: 'PUT',
+      body: { jobs },
+    });
+  },
+  startWhatsAppQr(id: string): Promise<WhatsAppQrResponse> {
+    return apiClient<WhatsAppQrResponse>(`/deployments/${id}/whatsapp/qr`, { method: 'POST' });
+  },
+  getWhatsAppStatus(id: string): Promise<WhatsAppStatusResponse> {
+    return apiClient<WhatsAppStatusResponse>(`/deployments/${id}/whatsapp/status`);
+  },
+  getWhatsAppLinked(id: string): Promise<WhatsAppLinkedResponse> {
+    return apiClient<WhatsAppLinkedResponse>(`/deployments/${id}/whatsapp/linked`);
   },
 };
 
 export const templatesApi = {
-  list(): Promise<PromptTemplate[]> {
-    return apiClient<PromptTemplate[]>('/templates');
+  list(): Promise<PromptTemplateResponse[]> {
+    return apiClient<PromptTemplateResponse[]>('/templates');
   },
 };
 
@@ -164,16 +184,6 @@ export const modelsApi = {
     return apiClient<ModelInfo[]>('/models');
   },
 };
-
-export interface UsageInfo {
-  deploymentId: string;
-  inputTokens: number;
-  outputTokens: number;
-  estimatedCostUsd: number;
-  limitUsd: number;
-  bonusLimitUsd: number;
-  usagePercent: number;
-}
 
 export const billingApi = {
   createCheckoutSession(priceId: string, deploymentId?: string): Promise<{ url: string }> {
@@ -192,20 +202,6 @@ export const billingApi = {
     });
   },
 };
-
-export interface ConversationStats {
-  totalMessages: number;
-  userMessages: number;
-  assistantMessages: number;
-  uniqueUsers: number;
-  sessions: number;
-  lastActiveAt: string | null;
-}
-
-export interface UsageHistoryItem {
-  date: string;
-  cost: number;
-}
 
 export const usageApi = {
   getDeploymentUsage(deploymentId: string): Promise<UsageInfo> {

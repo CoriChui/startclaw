@@ -2,7 +2,16 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { deploymentsApi, modelsApi, billingApi, usageApi, templatesApi } from '@/lib/api-client';
-import type { UpdateDeploymentInput, UsageHistoryItem, ConversationStats } from '@/lib/api-client';
+import type {
+  UpdateDeploymentRequest,
+  UsageHistoryItem,
+  ConversationStats,
+  WorkspaceFiles,
+  CronJob,
+  WhatsAppQrResponse,
+  WhatsAppStatusResponse,
+  WhatsAppLinkedResponse,
+} from '@startclaw/shared';
 
 const DEPLOYMENTS_KEY = ['deployments'] as const;
 const MODELS_KEY = ['models'] as const;
@@ -47,7 +56,7 @@ export function useRestartDeployment() {
 export function useUpdateDeployment() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, input }: { id: string; input: UpdateDeploymentInput }) =>
+    mutationFn: ({ id, input }: { id: string; input: UpdateDeploymentRequest }) =>
       deploymentsApi.update(id, input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: DEPLOYMENTS_KEY });
@@ -102,12 +111,63 @@ export function useConversationStats(deploymentId: string | undefined) {
   });
 }
 
+export function useWorkspaceFiles(deploymentId: string | undefined) {
+  return useQuery<WorkspaceFiles>({
+    queryKey: ['workspace-files', deploymentId],
+    queryFn: () => deploymentsApi.getWorkspaceFiles(deploymentId!),
+    enabled: !!deploymentId,
+  });
+}
+
+export function useCronJobs(deploymentId: string | undefined) {
+  return useQuery<CronJob[]>({
+    queryKey: ['cron-jobs', deploymentId],
+    queryFn: () => deploymentsApi.getCronJobs(deploymentId!),
+    enabled: !!deploymentId,
+  });
+}
+
+export function useUpdateCronJobs() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, jobs }: { id: string; jobs: CronJob[] }) =>
+      deploymentsApi.updateCronJobs(id, jobs),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ['cron-jobs', variables.id] });
+    },
+  });
+}
+
 export function useDeploymentActivity(deploymentId: string | undefined) {
   return useQuery({
     queryKey: ['activity', deploymentId],
     queryFn: () => deploymentsApi.getActivity(deploymentId!),
     enabled: !!deploymentId,
     refetchInterval: POLL_INTERVAL,
+  });
+}
+
+export function useWhatsAppQr() {
+  return useMutation<WhatsAppQrResponse, Error, string>({
+    mutationFn: (id: string) => deploymentsApi.startWhatsAppQr(id),
+  });
+}
+
+export function useWhatsAppStatus(id: string | undefined, enabled: boolean) {
+  return useQuery<WhatsAppStatusResponse>({
+    queryKey: ['whatsapp-status', id],
+    queryFn: () => deploymentsApi.getWhatsAppStatus(id!),
+    enabled: !!id && enabled,
+    refetchInterval: 5_000,
+  });
+}
+
+export function useWhatsAppLinked(id: string | undefined, enabled: boolean) {
+  return useQuery<WhatsAppLinkedResponse>({
+    queryKey: ['whatsapp-linked', id],
+    queryFn: () => deploymentsApi.getWhatsAppLinked(id!),
+    enabled: !!id && enabled,
+    refetchInterval: 15_000,
   });
 }
 

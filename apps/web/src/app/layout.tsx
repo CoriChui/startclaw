@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
 import Script from 'next/script';
+import { ThemeProvider } from '@/components/theme-provider';
 import { AuthProvider } from '@/lib/auth-context';
 import { CrispChat } from '@/components/crisp-chat';
 import './globals.css';
@@ -8,24 +9,34 @@ import './globals.css';
 const inter = Inter({ subsets: ['latin'] });
 
 export const metadata: Metadata = {
-  title: 'StartClaw.ai',
-  description: 'Deploy AI-powered Telegram bots in one click. Choose Claude, GPT, or Gemini.',
+  title: 'StartClaw',
+  description:
+    'Deploy AI-powered Telegram bots in one click. Choose from Claude, GPT, or Gemini — no coding required.',
+  icons: {
+    icon: [
+      { url: '/favicon-32x32.png', sizes: '32x32', type: 'image/png' },
+      { url: '/favicon-16x16.png', sizes: '16x16', type: 'image/png' },
+    ],
+    apple: '/apple-touch-icon.png',
+  },
   openGraph: {
-    title: 'StartClaw.ai',
-    description: 'Deploy AI-powered Telegram bots in one click. Choose Claude, GPT, or Gemini.',
+    title: 'StartClaw',
+    description:
+      'Deploy AI-powered Telegram bots in one click. Choose from Claude, GPT, or Gemini — no coding required.',
     type: 'website',
-    siteName: 'StartClaw.ai',
+    siteName: 'StartClaw',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'StartClaw.ai',
-    description: 'Deploy AI-powered Telegram bots in one click. Choose Claude, GPT, or Gemini.',
+    title: 'StartClaw',
+    description:
+      'Deploy AI-powered Telegram bots in one click. Choose from Claude, GPT, or Gemini — no coding required.',
   },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="dark">
+    <html lang="en" suppressHydrationWarning>
       <head>
         {/* Google Analytics 4 */}
         <Script
@@ -70,10 +81,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </noscript>
       </head>
       <body className={`${inter.className} min-h-screen bg-background text-foreground`}>
-        <AuthProvider>
-          {children}
-          <CrispChat />
-        </AuthProvider>
+        <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
+          <AuthProvider>
+            {children}
+            <CrispChat />
+          </AuthProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

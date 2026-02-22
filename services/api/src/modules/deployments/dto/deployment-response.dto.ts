@@ -1,14 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { Deployment } from '@prisma/client';
+import type { DeploymentResponse } from '@startclaw/shared';
 
-export class DeploymentResponseDto {
+export class DeploymentResponseDto implements DeploymentResponse {
   @ApiProperty()
   id!: string;
 
   @ApiProperty()
   botName!: string;
 
-  @ApiProperty({ enum: ['TELEGRAM', 'DISCORD'] })
+  @ApiProperty({ enum: ['TELEGRAM', 'DISCORD', 'WHATSAPP', 'SLACK'] })
   platform!: string;
 
   @ApiProperty()
@@ -20,11 +21,14 @@ export class DeploymentResponseDto {
   @ApiPropertyOptional()
   webhookUrl!: string | null;
 
-  @ApiProperty()
-  createdAt!: Date;
+  @ApiPropertyOptional()
+  lastRestartedAt!: string | null;
 
   @ApiProperty()
-  updatedAt!: Date;
+  createdAt!: string;
+
+  @ApiProperty()
+  updatedAt!: string;
 
   @ApiPropertyOptional()
   systemPrompt!: string | null;
@@ -37,8 +41,9 @@ export class DeploymentResponseDto {
     dto.model = deployment.model;
     dto.status = deployment.status;
     dto.webhookUrl = deployment.webhookUrl;
-    dto.createdAt = deployment.createdAt;
-    dto.updatedAt = deployment.updatedAt;
+    dto.lastRestartedAt = deployment.lastRestartedAt?.toISOString() ?? null;
+    dto.createdAt = deployment.createdAt.toISOString();
+    dto.updatedAt = deployment.updatedAt.toISOString();
     dto.systemPrompt = deployment.systemPrompt;
     return dto;
   }

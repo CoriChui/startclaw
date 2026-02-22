@@ -215,6 +215,10 @@ export class UsageService {
         await this.notificationService.sendTelegramNotification(platformToken, volumePath, message);
       } else if (platform === 'DISCORD') {
         await this.notificationService.sendDiscordNotification(platformToken, volumePath, message);
+      } else if (platform === 'SLACK') {
+        await this.notificationService.sendSlackNotification(platformToken, volumePath, message);
+      } else if (platform === 'WHATSAPP') {
+        this.notificationService.sendWhatsAppNotification(volumePath, message);
       }
     } catch (error) {
       this.logger.warn(

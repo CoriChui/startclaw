@@ -92,8 +92,8 @@ export default function SignupPage() {
       <div className="w-full max-w-sm">
         {/* Logo */}
         <div className="mb-8 text-center">
-          <Link href="/" className="text-2xl font-bold tracking-tight">
-            StartClaw<span className="text-primary">.ai</span>
+          <Link href="https://startclaw.ai" className="text-2xl font-bold tracking-tight">
+            StartClaw
           </Link>
           <p className="mt-2 text-sm text-muted-foreground">Create your account to get started</p>
         </div>

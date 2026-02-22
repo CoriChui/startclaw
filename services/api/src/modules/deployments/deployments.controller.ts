@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -22,6 +23,13 @@ import { CreateDeploymentDto } from './dto/create-deployment.dto.js';
 import { UpdateDeploymentDto } from './dto/update-deployment.dto.js';
 import { DeploymentResponseDto } from './dto/deployment-response.dto.js';
 import { ActivityResponseDto } from './dto/activity-response.dto.js';
+import { WorkspaceFilesDto } from './dto/workspace-files.dto.js';
+import { UpdateCronJobsDto, CronJobResponseDto } from './dto/cron-job.dto.js';
+import {
+  WhatsAppQrResponseDto,
+  WhatsAppStatusResponseDto,
+  WhatsAppLinkedResponseDto,
+} from './dto/whatsapp-qr.dto.js';
 
 @ApiTags('deployments')
 @ApiBearerAuth()
@@ -107,6 +115,23 @@ export class DeploymentsController {
     return ApiResponseDto.ok(DeploymentResponseDto.fromEntity(result));
   }
 
+  @Get(':id/workspace-files')
+  @ApiOperation({ summary: 'Get workspace files for a deployment' })
+  @ApiResponse({ status: 200, type: WorkspaceFilesDto })
+  @ApiResponse({ status: 401 })
+  @ApiResponse({ status: 404 })
+  async getWorkspaceFiles(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: User,
+  ): Promise<ApiResponseDto<WorkspaceFilesDto>> {
+    const files = await this.deploymentsService.getWorkspaceFiles(user.id, id);
+    return ApiResponseDto.ok(
+      new WorkspaceFilesDto(
+        files as { soulMd: string; agentsMd: string; toolsMd: string; userMd: string },
+      ),
+    );
+  }
+
   @Get(':id/activity')
   @ApiOperation({ summary: 'Get deployment activity log' })
   @ApiResponse({ status: 200, type: [ActivityResponseDto] })
@@ -119,6 +144,75 @@ export class DeploymentsController {
     await this.deploymentsService.findOneByUser(user.id, id);
     const events = await this.activityService.getActivity(id);
     return ApiResponseDto.ok(events.map(ActivityResponseDto.fromEntity));
+  }
+
+  @Get(':id/cron-jobs')
+  @ApiOperation({ summary: 'Get cron jobs for a deployment' })
+  @ApiResponse({ status: 200, type: [CronJobResponseDto] })
+  @ApiResponse({ status: 401 })
+  @ApiResponse({ status: 404 })
+  async getCronJobs(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: User,
+  ): Promise<ApiResponseDto<CronJobResponseDto[]>> {
+    const jobs = await this.deploymentsService.getCronJobs(user.id, id);
+    return ApiResponseDto.ok(jobs.map(CronJobResponseDto.fromInternal));
+  }
+
+  @Put(':id/cron-jobs')
+  @ApiOperation({ summary: 'Update cron jobs for a deployment' })
+  @ApiResponse({ status: 200, type: [CronJobResponseDto] })
+  @ApiResponse({ status: 400 })
+  @ApiResponse({ status: 401 })
+  @ApiResponse({ status: 404 })
+  async updateCronJobs(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateCronJobsDto,
+    @CurrentUser() user: User,
+  ): Promise<ApiResponseDto<CronJobResponseDto[]>> {
+    const jobs = await this.deploymentsService.updateCronJobs(user.id, id, dto);
+    return ApiResponseDto.ok(jobs.map(CronJobResponseDto.fromInternal));
+  }
+
+  @Post(':id/whatsapp/qr')
+  @ApiOperation({ summary: 'Start WhatsApp QR pairing' })
+  @ApiResponse({ status: 200, type: WhatsAppQrResponseDto })
+  @ApiResponse({ status: 400 })
+  @ApiResponse({ status: 401 })
+  @ApiResponse({ status: 404 })
+  async startWhatsAppQr(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: User,
+  ): Promise<ApiResponseDto<WhatsAppQrResponseDto>> {
+    const result = await this.deploymentsService.startWhatsAppQr(user.id, id);
+    return ApiResponseDto.ok(result);
+  }
+
+  @Get(':id/whatsapp/status')
+  @ApiOperation({ summary: 'Check WhatsApp pairing status' })
+  @ApiResponse({ status: 200, type: WhatsAppStatusResponseDto })
+  @ApiResponse({ status: 400 })
+  @ApiResponse({ status: 401 })
+  @ApiResponse({ status: 404 })
+  async getWhatsAppStatus(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: User,
+  ): Promise<ApiResponseDto<WhatsAppStatusResponseDto>> {
+    const result = await this.deploymentsService.getWhatsAppStatus(user.id, id);
+    return ApiResponseDto.ok(result);
+  }
+
+  @Get(':id/whatsapp/linked')
+  @ApiOperation({ summary: 'Check if WhatsApp is linked and running' })
+  @ApiResponse({ status: 200, type: WhatsAppLinkedResponseDto })
+  @ApiResponse({ status: 401 })
+  @ApiResponse({ status: 404 })
+  async getWhatsAppLinked(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: User,
+  ): Promise<ApiResponseDto<WhatsAppLinkedResponseDto>> {
+    const result = await this.deploymentsService.getWhatsAppLinked(user.id, id);
+    return ApiResponseDto.ok(result);
   }
 
   @Post(':id/restart')

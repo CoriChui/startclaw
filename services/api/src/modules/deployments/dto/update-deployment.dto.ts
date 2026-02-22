@@ -20,4 +20,32 @@ export class UpdateDeploymentDto {
   @IsString()
   @MaxLength(4000)
   systemPrompt?: string | null;
+
+  @ApiPropertyOptional()
+  @ValidateIf((_o, value) => value !== null)
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  soulMd?: string | null;
+
+  @ApiPropertyOptional()
+  @ValidateIf((_o, value) => value !== null)
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  agentsMd?: string | null;
+
+  @ApiPropertyOptional()
+  @ValidateIf((_o, value) => value !== null)
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  toolsMd?: string | null;
+
+  @ApiPropertyOptional()
+  @ValidateIf((_o, value) => value !== null)
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  userMd?: string | null;
 }

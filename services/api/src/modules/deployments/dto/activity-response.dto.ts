@@ -1,7 +1,8 @@
 import { ApiProperty } from '@nestjs/swagger';
 import type { DeploymentEvent } from '@prisma/client';
+import type { ActivityEvent } from '@startclaw/shared';
 
-export class ActivityResponseDto {
+export class ActivityResponseDto implements ActivityEvent {
   @ApiProperty()
   id!: string;
 
@@ -15,7 +16,7 @@ export class ActivityResponseDto {
   message!: string;
 
   @ApiProperty()
-  createdAt!: Date;
+  createdAt!: string;
 
   static fromEntity(event: DeploymentEvent): ActivityResponseDto {
     const dto = new ActivityResponseDto();
@@ -23,7 +24,7 @@ export class ActivityResponseDto {
     dto.deploymentId = event.deploymentId;
     dto.type = event.type;
     dto.message = event.message;
-    dto.createdAt = event.createdAt;
+    dto.createdAt = event.createdAt.toISOString();
     return dto;
   }
 }

@@ -1,384 +1,42 @@
 'use client';
 
-import { use } from 'react';
-import type { ReactNode } from 'react';
+import { use, useState, useMemo } from 'react';
 import Link from 'next/link';
-import {
-  ArrowLeft,
-  RotateCcw,
-  Loader2,
-  MessageCircle,
-  Hash,
-  DollarSign,
-  ExternalLink,
-  CreditCard,
-  Activity,
-  Rocket,
-  Square,
-  AlertTriangle,
-  Zap,
-  ShieldAlert,
-  Settings,
-  Users,
-} from 'lucide-react';
-import { BarChart, Bar, Tooltip, ResponsiveContainer } from 'recharts';
+import { ArrowLeft, RotateCcw, Loader2, Smartphone } from 'lucide-react';
 import { DeploymentStatus, Platform } from '@startclaw/shared';
-import type { AuthUserSubscription } from '@startclaw/shared';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { DashboardHeader } from '@/components/dashboard/dashboard-header';
 import {
   useDeployments,
   useRestartDeployment,
-  useCreatePortalSession,
-  useCreateTopupSession,
-  useDeploymentUsage,
-  useUsageHistory,
-  useDeploymentActivity,
-  useConversationStats,
+  useWhatsAppLinked,
 } from '@/lib/hooks/use-deployments';
-import type { DeploymentEvent } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
-import { EditBotDialog } from '@/components/dashboard/edit-bot-dialog';
+import { StatusBadge } from '@/components/dashboard/bot-detail/status-badge';
+import { PlatformBadge } from '@/components/dashboard/bot-detail/platform-badge';
+import { ConversationStatsSection } from '@/components/dashboard/bot-detail/conversation-stats';
+import { UsageSection } from '@/components/dashboard/bot-detail/usage-section';
+import { ActivitySection } from '@/components/dashboard/bot-detail/activity-section';
+import { SubscriptionSection } from '@/components/dashboard/bot-detail/subscription-section';
+import { SettingsTab } from '@/components/dashboard/bot-detail/settings-tab';
+import { CronJobsSection } from '@/components/dashboard/cron-jobs-section';
+import { WhatsAppQrDialog } from '@/components/dashboard/bot-detail/whatsapp-qr-dialog';
 
-function StatusBadge({ status }: { status: DeploymentStatus }) {
-  if (status === DeploymentStatus.DEPLOYING) {
-    return (
-      <Badge className="bg-yellow-500/10 text-yellow-500 border-yellow-500/20">Deploying</Badge>
-    );
-  }
-  if (status === DeploymentStatus.RUNNING) {
-    return <Badge className="bg-green-500/10 text-green-500 border-green-500/20">Running</Badge>;
-  }
-  if (status === DeploymentStatus.STOPPED) {
-    return <Badge className="bg-muted text-muted-foreground">Stopped</Badge>;
-  }
-  if (status === DeploymentStatus.FAILED) {
-    return <Badge className="bg-red-500/10 text-red-500 border-red-500/20">Failed</Badge>;
-  }
-  return <Badge>{status}</Badge>;
-}
-
-function SubscriptionBadge({ subscription }: { subscription?: AuthUserSubscription }) {
-  if (!subscription) return null;
-
-  if (subscription.cancelAtPeriodEnd) {
-    return (
-      <Badge className="bg-yellow-500/10 text-yellow-500 border-yellow-500/20">Canceling</Badge>
-    );
-  }
-
-  if (subscription.status === 'active') {
-    return <Badge className="bg-green-500/10 text-green-500 border-green-500/20">Active</Badge>;
-  }
-
-  return <Badge className="bg-muted text-muted-foreground">{subscription.status}</Badge>;
-}
-
-function PlatformBadge({ platform }: { platform?: string }) {
-  if (platform === Platform.DISCORD) {
-    return (
-      <Badge variant="outline" className="gap-1">
-        <Hash className="h-3 w-3" />
-        Discord
-      </Badge>
-    );
-  }
-  return (
-    <Badge variant="outline" className="gap-1">
-      <MessageCircle className="h-3 w-3" />
-      Telegram
-    </Badge>
-  );
-}
-
-function ConversationStatsSection({ deploymentId }: { deploymentId: string }) {
-  const { data: stats, isLoading } = useConversationStats(deploymentId);
-
-  const items = [
-    { label: 'Messages', value: stats?.totalMessages, icon: MessageCircle },
-    { label: 'Users', value: stats?.uniqueUsers, icon: Users },
-    { label: 'Sessions', value: stats?.sessions, icon: Hash },
-  ];
-
-  return (
-    <div className="grid grid-cols-3 gap-4">
-      {items.map(({ label, value, icon: Icon }) => (
-        <Card key={label}>
-          <CardContent className="flex items-center gap-3 py-4 px-4">
-            <Icon className="h-4 w-4 text-muted-foreground shrink-0" />
-            <div>
-              <p className="text-2xl font-semibold leading-none">
-                {isLoading ? '—' : (value ?? 0)}
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">{label}</p>
-            </div>
-          </CardContent>
-        </Card>
-      ))}
-    </div>
-  );
-}
-
-function UsageSection({
-  deploymentId,
-  subscription,
-}: {
-  deploymentId: string;
-  subscription?: AuthUserSubscription;
-}) {
-  const { data: usage } = useDeploymentUsage(deploymentId);
-  const { data: history, isLoading: historyLoading } = useUsageHistory(deploymentId);
-  const topupMutation = useCreateTopupSession();
-
-  const isDev = process.env.NODE_ENV === 'development';
-  const showTopUp = subscription && (isDev || (usage && usage.usagePercent >= 80));
-
-  async function handleTopup(amount: 5 | 10 | 20) {
-    const result = await topupMutation.mutateAsync({ amount, deploymentId });
-    window.location.href = result.url;
-  }
-
-  const hasNonZeroCost = history?.some((item) => item.cost > 0);
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Usage</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {usage && (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">Current period</span>
-              <span
-                className={
-                  usage.usagePercent >= 100
-                    ? 'text-red-500 font-medium'
-                    : usage.usagePercent >= 80
-                      ? 'text-yellow-500 font-medium'
-                      : ''
-                }
-              >
-                ${usage.estimatedCostUsd.toFixed(2)} / $
-                {usage.limitUsd - (usage.bonusLimitUsd ?? 0)}
-                {(usage.bonusLimitUsd ?? 0) > 0 && (
-                  <span className="text-green-500 ml-1">+ ${usage.bonusLimitUsd} bonus</span>
-                )}
-              </span>
-            </div>
-            {/* Progress bar */}
-            <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all ${
-                  usage.usagePercent >= 100
-                    ? 'bg-red-500'
-                    : usage.usagePercent >= 80
-                      ? 'bg-yellow-500'
-                      : 'bg-primary'
-                }`}
-                style={{ width: `${Math.min(usage.usagePercent, 100)}%` }}
-              />
-            </div>
-            <p className="text-xs text-muted-foreground text-right">
-              {usage.usagePercent.toFixed(0)}% used
-            </p>
-          </div>
-        )}
-
-        {/* Chart */}
-        {historyLoading ? null : !history || history.length === 0 || !hasNonZeroCost ? (
-          <div className="h-[80px] w-full flex items-center justify-center rounded border border-dashed border-border">
-            <span className="text-xs text-muted-foreground">No usage yet this period</span>
-          </div>
-        ) : (
-          <div className="h-[120px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={history}>
-                <Tooltip
-                  wrapperStyle={{ outline: 'none' }}
-                  contentStyle={{
-                    backgroundColor: 'hsl(var(--card))',
-                    border: '1px solid hsl(var(--border))',
-                    borderRadius: '6px',
-                    fontSize: '12px',
-                    color: 'hsl(var(--foreground))',
-                  }}
-                  cursor={{ fill: 'hsl(var(--muted) / 0.3)' }}
-                  formatter={(value: number | undefined) => [`$${(value ?? 0).toFixed(2)}`, 'Cost']}
-                  labelFormatter={(_label: ReactNode, payload) => {
-                    const date = payload?.[0]?.payload?.date as string | undefined;
-                    if (!date) return '';
-                    return new Date(date + 'T00:00:00').toLocaleDateString('en-US', {
-                      month: 'short',
-                      day: 'numeric',
-                    });
-                  }}
-                />
-                <Bar dataKey="cost" fill="hsl(var(--primary))" radius={[2, 2, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        )}
-
-        {/* Top-up buttons */}
-        {showTopUp && (
-          <div className="pt-2 border-t border-border">
-            <p className="text-xs text-muted-foreground mb-2">Add extra credits</p>
-            <div className="flex gap-2">
-              {([5, 10, 20] as const).map((amount) => (
-                <Button
-                  key={amount}
-                  variant="outline"
-                  size="sm"
-                  disabled={topupMutation.isPending}
-                  onClick={() => handleTopup(amount)}
-                >
-                  {topupMutation.isPending ? (
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                  ) : (
-                    `+$${amount}`
-                  )}
-                </Button>
-              ))}
-            </div>
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-function getEventIcon(type: string) {
-  switch (type) {
-    case 'DEPLOYED':
-      return <Rocket className="h-4 w-4 text-green-500" />;
-    case 'RESTARTED':
-      return <RotateCcw className="h-4 w-4 text-blue-500" />;
-    case 'STOPPED':
-      return <Square className="h-4 w-4 text-muted-foreground" />;
-    case 'FAILED':
-      return <AlertTriangle className="h-4 w-4 text-red-500" />;
-    case 'UPDATED':
-      return <Settings className="h-4 w-4 text-blue-500" />;
-    case 'TOPUP':
-      return <DollarSign className="h-4 w-4 text-green-500" />;
-    case 'USAGE_WARNING':
-      return <ShieldAlert className="h-4 w-4 text-yellow-500" />;
-    case 'USAGE_LIMIT':
-      return <Zap className="h-4 w-4 text-red-500" />;
-    default:
-      return <Activity className="h-4 w-4 text-muted-foreground" />;
-  }
-}
-
-function formatRelativeTime(dateStr: string): string {
-  const now = Date.now();
-  const date = new Date(dateStr).getTime();
-  const diffSec = Math.floor((now - date) / 1000);
-  if (diffSec < 60) return 'just now';
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  const diffDays = Math.floor(diffHr / 24);
-  return `${diffDays}d ago`;
-}
-
-function ActivitySection({ deploymentId }: { deploymentId: string }) {
-  const { data: events, isLoading } = useDeploymentActivity(deploymentId);
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base flex items-center gap-2">
-          <Activity className="h-4 w-4" />
-          Activity
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        {isLoading ? (
-          <div className="flex justify-center py-4">
-            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-          </div>
-        ) : !events || events.length === 0 ? (
-          <p className="text-sm text-muted-foreground text-center py-4">No activity yet</p>
-        ) : (
-          <div className="space-y-3 max-h-[320px] overflow-y-auto">
-            {events.slice(0, 8).map((event: DeploymentEvent) => (
-              <div key={event.id} className="flex items-start gap-3">
-                <div className="mt-0.5 shrink-0">{getEventIcon(event.type)}</div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm">{event.message}</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {formatRelativeTime(event.createdAt)}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-function SubscriptionSection({ subscription }: { subscription: AuthUserSubscription }) {
-  const portalMutation = useCreatePortalSession();
-
-  const periodEnd = new Date(
-    subscription.cancelAt ?? subscription.currentPeriodEnd,
-  ).toLocaleDateString('en-US', {
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
-  });
-
-  async function handleManage() {
-    const result = await portalMutation.mutateAsync();
-    window.location.href = result.url;
-  }
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base flex items-center gap-2">
-          <CreditCard className="h-4 w-4" />
-          Subscription
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <div className="flex items-center gap-2">
-          <span className="text-sm">$50/mo</span>
-          <SubscriptionBadge subscription={subscription} />
-        </div>
-        <p className="text-xs text-muted-foreground">
-          {subscription.cancelAtPeriodEnd ? `Cancels on ${periodEnd}` : `Renews ${periodEnd}`}
-        </p>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={portalMutation.isPending}
-          onClick={handleManage}
-        >
-          {portalMutation.isPending ? (
-            <Loader2 className="h-4 w-4 mr-1 animate-spin" />
-          ) : (
-            <ExternalLink className="h-4 w-4 mr-1" />
-          )}
-          Manage Subscription
-        </Button>
-      </CardContent>
-    </Card>
-  );
-}
+import { OnboardingTips } from '@/components/dashboard/bot-detail/onboarding-tips';
 
 export default function BotDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { data: deployments, isLoading } = useDeployments();
   const { user } = useAuth();
   const { mutate: restart, isPending: isRestarting } = useRestartDeployment();
+  const [whatsappDialogOpen, setWhatsappDialogOpen] = useState(false);
+
+  const deployment = deployments?.find((d) => d.id === id);
+  const isWhatsApp = deployment?.platform === Platform.WHATSAPP;
+  const isRunning = deployment?.status === DeploymentStatus.RUNNING;
+
+  const { data: whatsAppLinked } = useWhatsAppLinked(id, isWhatsApp && isRunning);
 
   if (isLoading) {
     return (
@@ -390,8 +48,6 @@ export default function BotDetailPage({ params }: { params: Promise<{ id: string
       </>
     );
   }
-
-  const deployment = deployments?.find((d) => d.id === id);
 
   if (!deployment) {
     return (
@@ -414,12 +70,31 @@ export default function BotDetailPage({ params }: { params: Promise<{ id: string
   const subscriptions = user?.subscriptions ?? [];
   const subscription = subscriptions.find((s) => s.deploymentId === deployment.id);
   const canRestart =
-    deployment.status === DeploymentStatus.STOPPED || deployment.status === DeploymentStatus.FAILED;
+    deployment.status === DeploymentStatus.STOPPED ||
+    deployment.status === DeploymentStatus.FAILED ||
+    deployment.status === DeploymentStatus.RUNNING;
+  const canLinkWhatsApp = isWhatsApp && isRunning && whatsAppLinked?.linked === false;
+
+  const RESTART_COOLDOWN_MS = 30 * 60 * 1000;
+  const cooldownRemaining = useMemo(() => {
+    if (!deployment.lastRestartedAt) return 0;
+    const elapsed = Date.now() - new Date(deployment.lastRestartedAt).getTime();
+    return Math.max(0, RESTART_COOLDOWN_MS - elapsed);
+  }, [deployment.lastRestartedAt]);
+  const isOnCooldown = cooldownRemaining > 0;
+  const cooldownMinutes = Math.ceil(cooldownRemaining / 60_000);
+
+  const handleRestart = () => {
+    if (deployment.status === DeploymentStatus.RUNNING) {
+      if (!window.confirm('This will briefly interrupt your bot. Continue?')) return;
+    }
+    restart(deployment.id);
+  };
 
   return (
     <>
       <DashboardHeader title={deployment.botName} />
-      <div className="p-6 max-w-4xl">
+      <div className="p-4 sm:p-6 max-w-4xl">
         {/* Back link */}
         <Link
           href="/dashboard"
@@ -429,71 +104,84 @@ export default function BotDetailPage({ params }: { params: Promise<{ id: string
           Back to Bots
         </Link>
 
-        {/* Header: name + status + controls */}
+        {/* Header: name + badges + restart */}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-8">
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-bold tracking-tight">{deployment.botName}</h1>
             <PlatformBadge platform={deployment.platform} />
             <StatusBadge status={deployment.status} />
           </div>
-          <div className="flex gap-2">
-            <EditBotDialog deployment={deployment} />
+          <div className="flex items-center gap-2">
+            {canLinkWhatsApp && (
+              <Button variant="outline" size="sm" onClick={() => setWhatsappDialogOpen(true)}>
+                <Smartphone className="h-4 w-4 mr-1" />
+                Link WhatsApp
+              </Button>
+            )}
             {canRestart && (
               <Button
                 variant="outline"
                 size="sm"
-                disabled={isRestarting}
-                onClick={() => restart(deployment.id)}
+                disabled={isRestarting || isOnCooldown}
+                onClick={handleRestart}
+                title={isOnCooldown ? `Restart available in ${cooldownMinutes} min` : undefined}
               >
                 {isRestarting ? (
                   <Loader2 className="h-4 w-4 mr-1 animate-spin" />
                 ) : (
                   <RotateCcw className="h-4 w-4 mr-1" />
                 )}
-                Restart
+                {isOnCooldown ? `Restart (${cooldownMinutes}m)` : 'Restart'}
               </Button>
             )}
           </div>
         </div>
 
-        {/* Info grid */}
-        <div className="grid gap-4 sm:grid-cols-2 mb-6">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Details</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2 text-sm">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Model</span>
-                <span>{deployment.model}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Created</span>
-                <span>{new Date(deployment.createdAt).toLocaleDateString()}</span>
-              </div>
-              {deployment.systemPrompt && (
-                <div className="pt-2 border-t border-border">
-                  <p className="text-xs text-muted-foreground mb-1">System Prompt</p>
-                  <p className="text-sm whitespace-pre-wrap">{deployment.systemPrompt}</p>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+        {/* Onboarding tips for first-time users */}
+        <OnboardingTips />
 
-          {subscription && <SubscriptionSection subscription={subscription} />}
-        </div>
+        {/* Tabs */}
+        <Tabs defaultValue="overview">
+          <TabsList>
+            <TabsTrigger value="overview">Overview</TabsTrigger>
+            <TabsTrigger value="settings">Settings</TabsTrigger>
+            <TabsTrigger value="scheduled-tasks">Scheduled Tasks</TabsTrigger>
+            <TabsTrigger value="activity">Activity</TabsTrigger>
+          </TabsList>
 
-        {/* Conversation stats */}
-        <div className="mb-6">
-          <ConversationStatsSection deploymentId={deployment.id} />
-        </div>
+          {/* Overview */}
+          <TabsContent value="overview" className="space-y-6 mt-6">
+            <ConversationStatsSection deploymentId={deployment.id} />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <UsageSection deploymentId={deployment.id} subscription={subscription} />
+              {subscription && <SubscriptionSection subscription={subscription} />}
+            </div>
+          </TabsContent>
 
-        {/* Usage + Activity */}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <UsageSection deploymentId={deployment.id} subscription={subscription} />
-          <ActivitySection deploymentId={deployment.id} />
-        </div>
+          {/* Settings — forceMount to preserve form state across tab switches */}
+          <TabsContent value="settings" forceMount className="mt-6 data-[state=inactive]:hidden">
+            <SettingsTab deployment={deployment} />
+          </TabsContent>
+
+          {/* Scheduled Tasks */}
+          <TabsContent value="scheduled-tasks" className="mt-6">
+            <CronJobsSection deploymentId={deployment.id} collapsible={false} />
+          </TabsContent>
+
+          {/* Activity */}
+          <TabsContent value="activity" className="mt-6">
+            <ActivitySection deploymentId={deployment.id} />
+          </TabsContent>
+        </Tabs>
       </div>
+
+      {isWhatsApp && isRunning && (
+        <WhatsAppQrDialog
+          deploymentId={deployment.id}
+          open={whatsappDialogOpen}
+          onOpenChange={setWhatsappDialogOpen}
+        />
+      )}
     </>
   );
 }

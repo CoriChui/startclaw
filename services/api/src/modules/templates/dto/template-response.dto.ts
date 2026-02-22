@@ -1,7 +1,8 @@
 import { ApiProperty } from '@nestjs/swagger';
 import type { PromptTemplate } from '@prisma/client';
+import type { PromptTemplateResponse } from '@startclaw/shared';
 
-export class TemplateResponseDto {
+export class TemplateResponseDto implements PromptTemplateResponse {
   @ApiProperty()
   id!: string;
 

@@ -21,7 +21,7 @@ export class DockerService {
   async createContainer(options: CreateContainerOptions): Promise<{ containerId: string }> {
     const binds: string[] = [];
     if (options.volumePath) {
-      binds.push(`${options.volumePath}:/root/.openclaw`);
+      binds.push(`${options.volumePath}:/home/botuser/.openclaw`);
     }
 
     const container = await this.docker.createContainer({
@@ -29,8 +29,9 @@ export class DockerService {
       Env: Object.entries(options.envVars).map(([k, v]) => `${k}=${v}`),
       name: options.name,
       HostConfig: {
-        Memory: 4 * 1024 * 1024 * 1024, // 4GB
-        NanoCpus: 0.5 * 1e9, // 0.5 CPU
+        Memory: 6 * 1024 * 1024 * 1024, // 6GB — Chrome + gateway need headroom
+        NanoCpus: 1 * 1e9, // 1 CPU
+        ShmSize: 256 * 1024 * 1024, // 256MB — Chrome needs >64MB default for browser tool
         RestartPolicy: { Name: 'always' },
         Binds: binds.length > 0 ? binds : undefined,
       },
@@ -54,6 +55,13 @@ export class DockerService {
       }
       this.logger.warn(`Container ${containerId} already stopped or not found`);
     }
+  }
+
+  /** Restart a running container. */
+  async restartContainer(containerId: string): Promise<void> {
+    const container = this.docker.getContainer(containerId);
+    await container.restart({ t: 10 });
+    this.logger.log(`Container ${containerId} restarted`);
   }
 
   /** Remove a container forcefully. */
@@ -95,13 +103,43 @@ export class DockerService {
   /** Get the running state of a container. Returns null if container not found. */
   async getContainerState(
     containerId: string,
-  ): Promise<{ running: boolean; exitCode: number } | null> {
+  ): Promise<{ running: boolean; exitCode: number; health: string } | null> {
     try {
       const container = this.docker.getContainer(containerId);
       const info = await container.inspect();
       return {
         running: info.State.Running,
         exitCode: info.State.ExitCode,
+        health: (info.State.Health?.Status as string) ?? 'none',
+      };
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes('No such container')) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  /** Look up a container by exact name and return its state + actual ID. Returns null if not found. */
+  async getContainerStateByName(
+    name: string,
+  ): Promise<{ containerId: string; running: boolean; exitCode: number; health: string } | null> {
+    try {
+      const containers = await this.docker.listContainers({
+        all: true,
+        filters: { name: [name] },
+      });
+      const match = containers.find((c) => c.Names.includes(`/${name}`));
+      if (!match) return null;
+
+      const container = this.docker.getContainer(match.Id);
+      const info = await container.inspect();
+      return {
+        containerId: match.Id,
+        running: info.State.Running,
+        exitCode: info.State.ExitCode,
+        health: (info.State.Health?.Status as string) ?? 'none',
       };
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
@@ -127,6 +165,36 @@ export class DockerService {
     } catch {
       return '';
     }
+  }
+
+  /** Execute a command inside a running container and return stdout. */
+  async execInContainer(containerId: string, cmd: string[], timeoutMs = 10_000): Promise<string> {
+    const container = this.docker.getContainer(containerId);
+    const exec = await container.exec({
+      Cmd: cmd,
+      AttachStdout: true,
+      AttachStderr: true,
+    });
+
+    const stream = await exec.start({ hijack: true, stdin: false });
+    const chunks: Buffer[] = [];
+
+    return new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        stream.destroy();
+        reject(new Error(`exec timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+
+      stream.on('data', (chunk: Buffer) => chunks.push(chunk));
+      stream.on('end', () => {
+        clearTimeout(timer);
+        resolve(this.demuxDockerStream(Buffer.concat(chunks)));
+      });
+      stream.on('error', (err: Error) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
   }
 
   /** Strip Docker stream multiplexing headers from log output. */

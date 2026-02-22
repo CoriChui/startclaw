@@ -8,9 +8,9 @@ export class CreateDeploymentDto {
   @MaxLength(64)
   botName!: string;
 
-  @ApiProperty({ enum: ['telegram', 'discord'] })
+  @ApiProperty({ enum: ['telegram', 'discord', 'whatsapp', 'slack'] })
   @IsString()
-  @IsIn(['telegram', 'discord'])
+  @IsIn(['telegram', 'discord', 'whatsapp', 'slack'])
   platform!: string;
 
   @ApiProperty()
@@ -18,10 +18,16 @@ export class CreateDeploymentDto {
   @IsNotEmpty()
   platformToken!: string;
 
-  @ApiProperty({ enum: ['claude', 'gpt', 'gemini'] })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  slackAppToken?: string;
+
+  @ApiPropertyOptional({ enum: ['claude', 'gpt', 'gemini'], default: 'gpt' })
+  @IsOptional()
   @IsString()
   @IsIn(['claude', 'gpt', 'gemini'])
-  model!: string;
+  model?: string;
 
   @ApiPropertyOptional()
   @IsOptional()

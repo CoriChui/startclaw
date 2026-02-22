@@ -23,6 +23,7 @@ export interface Deployment {
   status: DeploymentStatus;
   webhookUrl: string | null;
   volumePath: string | null;
+  lastRestartedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }

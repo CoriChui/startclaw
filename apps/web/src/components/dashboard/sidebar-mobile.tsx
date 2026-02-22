@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Bot, BookOpen, LogOut } from 'lucide-react';
@@ -8,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { useSidebar } from '@/lib/sidebar-context';
+import { ThemeToggle } from '@/components/dashboard/theme-toggle';
 import { cn } from '@/lib/utils';
 
 const navItems = [
@@ -23,7 +25,7 @@ export function SidebarMobile() {
 
   function handleSignOut() {
     logout();
-    router.replace('/login');
+    router.replace('https://startclaw.ai');
     close();
   }
 
@@ -46,8 +48,13 @@ export function SidebarMobile() {
     <Sheet open={isOpen} onOpenChange={(open) => !open && close()}>
       <SheetContent side="left" className="w-72 p-0">
         <div className="flex h-16 items-center px-6">
-          <Link href="/dashboard" className="text-lg font-bold tracking-tight" onClick={close}>
-            StartClaw<span className="text-primary">.ai</span>
+          <Link
+            href="/dashboard"
+            className="flex items-center gap-2 text-lg font-bold tracking-tight"
+            onClick={close}
+          >
+            <Image src="/logo.png" alt="StartClaw" width={28} height={28} />
+            StartClaw
           </Link>
         </div>
 
@@ -83,6 +90,7 @@ export function SidebarMobile() {
                   : 'No subscription'}
               </Badge>
             </div>
+            <ThemeToggle />
             <Button variant="ghost" size="icon" className="shrink-0" onClick={handleSignOut}>
               <LogOut className="h-4 w-4" />
               <span className="sr-only">Sign out</span>

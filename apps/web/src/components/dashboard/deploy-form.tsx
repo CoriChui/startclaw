@@ -10,15 +10,17 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
-import { useModels, useTemplates } from '@/lib/hooks/use-deployments';
+import { useModels, useTemplates, useCreateCheckoutSession } from '@/lib/hooks/use-deployments';
 import { ApiClientError, deploymentsApi } from '@/lib/api-client';
-import { useCreateCheckoutSession } from '@/lib/hooks/use-deployments';
 
 const deployFormSchema = z
   .object({
     botName: z.string().min(1, 'Bot name is required').max(64),
-    platform: z.enum(['telegram', 'discord'], { required_error: 'Select a platform' }),
-    platformToken: z.string().min(1, 'Bot token is required'),
+    platform: z.enum(['telegram', 'discord', 'whatsapp', 'slack'], {
+      required_error: 'Select a platform',
+    }),
+    platformToken: z.string().min(1, 'Token is required'),
+    slackAppToken: z.string().optional().or(z.literal('')),
     model: z.enum(['claude', 'gpt', 'gemini'], { required_error: 'Select a model' }),
     systemPrompt: z.string().max(4000).optional().or(z.literal('')),
   })
@@ -28,6 +30,30 @@ const deployFormSchema = z
         code: z.ZodIssueCode.custom,
         message: 'Invalid Telegram bot token format',
         path: ['platformToken'],
+      });
+    }
+    if (data.platform === 'whatsapp' && !/^\+\d{7,15}$/.test(data.platformToken)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Enter a valid phone number in E.164 format (e.g. +1234567890)',
+        path: ['platformToken'],
+      });
+    }
+    if (data.platform === 'slack' && !data.platformToken.startsWith('xoxb-')) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Slack Bot Token must start with xoxb-',
+        path: ['platformToken'],
+      });
+    }
+    if (
+      data.platform === 'slack' &&
+      (!data.slackAppToken || !data.slackAppToken.startsWith('xapp-'))
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Slack App Token must start with xapp-',
+        path: ['slackAppToken'],
       });
     }
   });
@@ -49,7 +75,7 @@ export function DeployForm({
   defaultValues: defaultValuesProp,
   onOnboardingSubmit,
 }: DeployFormProps) {
-  const { data: models, isLoading: isLoadingModels } = useModels();
+  const { data: models } = useModels();
   const { data: templates } = useTemplates();
   const checkoutMutation = useCreateCheckoutSession();
 
@@ -66,7 +92,8 @@ export function DeployForm({
       botName: defaultValuesProp?.botName ?? '',
       platform: defaultValuesProp?.platform ?? 'telegram',
       platformToken: defaultValuesProp?.platformToken ?? '',
-      model: defaultValuesProp?.model ?? 'claude',
+      slackAppToken: '',
+      model: 'gpt',
       systemPrompt: defaultValuesProp?.systemPrompt ?? '',
     },
   });
@@ -118,66 +145,43 @@ export function DeployForm({
         {/* Platform */}
         <div className="space-y-2">
           <Label>Platform</Label>
-          <div className="flex gap-3">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="radio"
-                value="telegram"
-                className="accent-primary"
-                {...register('platform')}
-              />
-              <span className="text-sm">Telegram</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="radio"
-                value="discord"
-                className="accent-primary"
-                {...register('platform')}
-              />
-              <span className="text-sm">Discord</span>
-            </label>
+          <div className="flex gap-3 flex-wrap">
+            {(['telegram', 'discord', 'whatsapp', 'slack'] as const).map((p) => (
+              <label key={p} className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="radio"
+                  value={p}
+                  className="accent-primary"
+                  {...register('platform')}
+                />
+                <span className="text-sm capitalize">{p}</span>
+              </label>
+            ))}
           </div>
           {errors.platform && <p className="text-sm text-destructive">{errors.platform.message}</p>}
         </div>
 
-        {/* AI Model */}
-        <div className="space-y-2">
-          <Label htmlFor="model">AI Model</Label>
-          <select
-            id="model"
-            className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-            disabled={isLoadingModels}
-            {...register('model')}
-          >
-            {models && models.length > 0 ? (
-              models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))
-            ) : (
-              <>
-                <option value="claude">Claude</option>
-                <option value="gpt">GPT</option>
-                <option value="gemini">Gemini</option>
-              </>
-            )}
-          </select>
-          {errors.model && <p className="text-sm text-destructive">{errors.model.message}</p>}
-        </div>
-
-        {/* Platform Bot Token */}
+        {/* Platform Token(s) */}
         <div className="space-y-2">
           <Label htmlFor="platformToken">
-            {selectedPlatform === 'discord' ? 'Discord Bot Token' : 'Telegram Bot Token'}
+            {selectedPlatform === 'discord'
+              ? 'Discord Bot Token'
+              : selectedPlatform === 'whatsapp'
+                ? 'Bot Phone Number'
+                : selectedPlatform === 'slack'
+                  ? 'Slack Bot Token'
+                  : 'Telegram Bot Token'}
           </Label>
           <Input
             id="platformToken"
             placeholder={
               selectedPlatform === 'discord'
                 ? 'MTIzNDU2Nzg5MDEy...'
-                : '123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ'
+                : selectedPlatform === 'whatsapp'
+                  ? '+1234567890'
+                  : selectedPlatform === 'slack'
+                    ? 'xoxb-...'
+                    : '123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ'
             }
             {...register('platformToken')}
           />
@@ -185,11 +189,28 @@ export function DeployForm({
             <p className="text-sm text-destructive">{errors.platformToken.message}</p>
           )}
 
+          {/* Slack App Token (second field) */}
+          {selectedPlatform === 'slack' && (
+            <div className="space-y-2 mt-3">
+              <Label htmlFor="slackAppToken">Slack App Token</Label>
+              <Input id="slackAppToken" placeholder="xapp-..." {...register('slackAppToken')} />
+              {errors.slackAppToken && (
+                <p className="text-sm text-destructive">{errors.slackAppToken.message}</p>
+              )}
+            </div>
+          )}
+
           {/* Platform-specific guide */}
           <div className="bg-muted rounded-lg p-4 border mt-2">
             <div className="flex items-center gap-2 mb-2">
               <Bot className="h-4 w-4 text-muted-foreground" />
-              <span className="text-sm font-medium">How to get your bot token</span>
+              <span className="text-sm font-medium">
+                {selectedPlatform === 'whatsapp'
+                  ? 'How WhatsApp pairing works'
+                  : selectedPlatform === 'slack'
+                    ? 'How to get your Slack tokens'
+                    : 'How to get your bot token'}
+              </span>
             </div>
             {selectedPlatform === 'discord' ? (
               <div className="space-y-3">
@@ -232,6 +253,102 @@ export function DeployForm({
                   </p>
                 </div>
               </div>
+            ) : selectedPlatform === 'whatsapp' ? (
+              <div className="space-y-3">
+                <div>
+                  <p className="text-sm font-medium mb-1">1. Get a dedicated phone number</p>
+                  <p className="text-sm text-muted-foreground">
+                    Register WhatsApp on a separate phone number that will act as your bot. This can
+                    be a cheap SIM or virtual number. Enter it below in E.164 format (e.g.
+                    +1234567890).
+                  </p>
+                </div>
+                <div>
+                  <p className="text-sm font-medium mb-1">2. Deploy your bot</p>
+                  <p className="text-sm text-muted-foreground">
+                    Choose your AI model, set a system prompt, and deploy. The bot container will
+                    start automatically.
+                  </p>
+                </div>
+                <div>
+                  <p className="text-sm font-medium mb-1">3. Scan QR code from the dashboard</p>
+                  <p className="text-sm text-muted-foreground">
+                    Once the bot is running, click &ldquo;Link WhatsApp&rdquo; on the bot detail
+                    page. Scan the QR code with WhatsApp on the bot&apos;s phone (Settings &rarr;
+                    Linked Devices &rarr; Link a Device).
+                  </p>
+                </div>
+                <div>
+                  <p className="text-sm font-medium mb-1">4. Keep the phone connected</p>
+                  <p className="text-sm text-muted-foreground">
+                    The phone must stay connected to the internet for the first sync. After that,
+                    multi-device mode keeps the bot running independently.
+                  </p>
+                </div>
+              </div>
+            ) : selectedPlatform === 'slack' ? (
+              <div className="space-y-3">
+                <div>
+                  <p className="text-sm font-medium mb-1">1. Create a Slack App</p>
+                  <p className="text-sm text-muted-foreground">
+                    Go to{' '}
+                    <a
+                      href="https://api.slack.com/apps"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline hover:text-foreground"
+                    >
+                      api.slack.com/apps
+                    </a>{' '}
+                    and click &quot;Create an App&quot; twice (once on the page, once in the
+                    dialog). Choose &quot;From scratch&quot;, name your app, and select your
+                    workspace.
+                  </p>
+                </div>
+                <div>
+                  <p className="text-sm font-medium mb-1">2. Enable Socket Mode</p>
+                  <p className="text-sm text-muted-foreground">
+                    Go to &quot;Socket Mode&quot; in the sidebar and toggle it on. In the dialog,
+                    enter a token name (e.g. &quot;app-token&quot;), add the{' '}
+                    <code className="text-xs">connections:write</code> scope, and click
+                    &quot;Generate&quot;. Copy the token (starts with{' '}
+                    <code className="text-xs">xapp-</code>) &mdash; this is your App Token.
+                  </p>
+                </div>
+                <div>
+                  <p className="text-sm font-medium mb-1">3. Get the Bot Token</p>
+                  <p className="text-sm text-muted-foreground">
+                    Go to &quot;OAuth &amp; Permissions&quot;. Scroll to &quot;Bot Token
+                    Scopes&quot; and add: <code className="text-xs">chat:write</code>,{' '}
+                    <code className="text-xs">app_mentions:read</code>,{' '}
+                    <code className="text-xs">im:history</code>,{' '}
+                    <code className="text-xs">im:read</code>,{' '}
+                    <code className="text-xs">im:write</code>,{' '}
+                    <code className="text-xs">files:read</code>,{' '}
+                    <code className="text-xs">files:write</code>,{' '}
+                    <code className="text-xs">reactions:write</code>,{' '}
+                    <code className="text-xs">users:read</code>. Then scroll back up and click
+                    &quot;Install to Workspace&quot;. After installing, copy the Bot User OAuth
+                    Token that appears (starts with <code className="text-xs">xoxb-</code>).
+                  </p>
+                </div>
+                <div>
+                  <p className="text-sm font-medium mb-1">4. Enable messaging</p>
+                  <p className="text-sm text-muted-foreground">
+                    Go to &quot;App Home&quot;. Under &quot;Messages Tab&quot;, check &quot;Allow
+                    users to send Slash commands and messages from the messages tab&quot;.
+                  </p>
+                </div>
+                <div>
+                  <p className="text-sm font-medium mb-1">5. Subscribe to events</p>
+                  <p className="text-sm text-muted-foreground">
+                    Go to &quot;Event Subscriptions&quot; and toggle &quot;Enable Events&quot; on.
+                    Scroll to &quot;Subscribe to bot events&quot;, click &quot;Add Bot User
+                    Event&quot;, and add <code className="text-xs">message.im</code> and{' '}
+                    <code className="text-xs">app_mention</code>. Click &quot;Save Changes&quot;.
+                  </p>
+                </div>
+              </div>
             ) : (
               <ol className="text-sm text-muted-foreground space-y-1 list-decimal list-inside">
                 <li>Open Telegram and search for @BotFather</li>
@@ -243,11 +360,42 @@ export function DeployForm({
           </div>
         </div>
 
-        {/* System Prompt */}
+        {/* AI Model */}
+        <div className="space-y-2">
+          <Label>AI Model</Label>
+          <div className="flex gap-3">
+            {(models && models.length > 0
+              ? models
+              : [
+                  { id: 'gpt', name: 'GPT', provider: 'OpenAI' },
+                  { id: 'claude', name: 'Claude', provider: 'Anthropic' },
+                  { id: 'gemini', name: 'Gemini', provider: 'Google' },
+                ]
+            ).map((m) => (
+              <label key={m.id} className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="radio"
+                  value={m.id}
+                  className="accent-primary"
+                  {...register('model')}
+                />
+                <span className="text-sm">
+                  {m.name} <span className="text-muted-foreground">· {m.provider}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          {errors.model && <p className="text-sm text-destructive">{errors.model.message}</p>}
+        </div>
+
+        {/* Bot Instructions */}
         <div className="space-y-2">
           <Label htmlFor="systemPrompt">
-            System Prompt <span className="text-muted-foreground font-normal">(optional)</span>
+            Bot Instructions <span className="text-muted-foreground font-normal">(optional)</span>
           </Label>
+          <p className="text-xs text-muted-foreground">
+            Tell your bot what it should do and how it should behave
+          </p>
           {templates && templates.length > 0 && (
             <select
               className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"

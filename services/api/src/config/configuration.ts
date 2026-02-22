@@ -32,6 +32,7 @@ export interface AppConfig {
   openclaw: {
     botImage: string;
     dataDir: string;
+    braveApiKey: string;
   };
 }
 
@@ -69,5 +70,6 @@ export const configuration = (): AppConfig => ({
   openclaw: {
     botImage: process.env.OPENCLAW_BOT_IMAGE ?? 'openclaw-bot:latest',
     dataDir: process.env.OPENCLAW_DATA_DIR ?? '/var/lib/startclaw/bots',
+    braveApiKey: process.env.BRAVE_API_KEY ?? '',
   },
 });

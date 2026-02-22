@@ -5,10 +5,7 @@ import { DockerService } from './docker.service.js';
 import { ActivityService } from './activity.service.js';
 
 /** How long a deployment can stay in DEPLOYING before we mark it FAILED. */
-const DEPLOYING_TIMEOUT_MS = 2 * 60 * 1000; // 2 minutes
-
-/** Log markers that indicate the bot has finished initializing. */
-const READY_MARKERS = ['starting provider', '[gateway] listening on'];
+const DEPLOYING_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 
 @Injectable()
 export class DeploymentHealthCronService {
@@ -26,7 +23,6 @@ export class DeploymentHealthCronService {
     const deployments = await this.prisma.deployment.findMany({
       where: {
         status: { in: ['DEPLOYING', 'RUNNING', 'FAILED'] },
-        containerId: { not: null },
       },
     });
 
@@ -36,7 +32,7 @@ export class DeploymentHealthCronService {
       try {
         await this.checkDeployment(
           deployment.id,
-          deployment.containerId!,
+          deployment.containerId,
           deployment.status,
           deployment.updatedAt,
         );
@@ -50,48 +46,41 @@ export class DeploymentHealthCronService {
 
   private async checkDeployment(
     deploymentId: string,
-    containerId: string,
+    containerId: string | null,
     status: string,
-    createdAt: Date,
+    updatedAt: Date,
   ): Promise<void> {
-    const state = await this.dockerService.getContainerState(containerId);
+    // Try looking up by container ID first, then fall back to deterministic name
+    let state = containerId ? await this.dockerService.getContainerState(containerId) : null;
 
-    // Container disappeared entirely
+    // Fallback: look up by deterministic container name
     if (!state) {
-      this.logger.warn(`Container ${containerId} not found for deployment ${deploymentId}`);
-      await this.prisma.deployment.update({
-        where: { id: deploymentId },
-        data: { status: 'FAILED', containerId: null },
-      });
-      await this.activityService.logEvent(deploymentId, 'FAILED', 'Container not found');
-      return;
+      const containerName = `bot_${deploymentId.slice(0, 8)}`;
+      const nameResult = await this.dockerService.getContainerStateByName(containerName);
+
+      if (nameResult) {
+        this.logger.log(
+          `Container found by name ${containerName} (ID: ${nameResult.containerId}) for deployment ${deploymentId}`,
+        );
+        // Update the stale containerId in the database
+        await this.prisma.deployment.update({
+          where: { id: deploymentId },
+          data: { containerId: nameResult.containerId },
+        });
+        state = nameResult;
+      }
     }
 
-    // Container stopped unexpectedly while we think it's RUNNING
-    if (!state.running && status === 'RUNNING') {
-      this.logger.warn(
-        `Container stopped unexpectedly for deployment ${deploymentId} (exit code: ${state.exitCode})`,
-      );
-      await this.prisma.deployment.update({
-        where: { id: deploymentId },
-        data: { status: 'FAILED' },
-      });
-      await this.activityService.logEvent(
-        deploymentId,
-        'FAILED',
-        `Bot crashed unexpectedly (exit code ${state.exitCode})`,
-      );
-      return;
-    }
-
-    // Container still starting or previously failed — check if ready or timed out
-    if (status === 'DEPLOYING' || status === 'FAILED') {
-      if (status === 'DEPLOYING') {
-        // Check timeout first
-        const elapsed = Date.now() - createdAt.getTime();
+    // Container not found by ID or name
+    if (!state) {
+      // DEPLOYING without a containerId means the deployment is waiting for payment
+      // (registered via /register, container starts after checkout.session.completed).
+      // Only fail it if the deploying timeout has elapsed.
+      if (status === 'DEPLOYING' && !containerId) {
+        const elapsed = Date.now() - updatedAt.getTime();
         if (elapsed > DEPLOYING_TIMEOUT_MS) {
           this.logger.warn(
-            `Deployment ${deploymentId} timed out after ${Math.round(elapsed / 1000)}s`,
+            `Deployment ${deploymentId} timed out waiting for container (${Math.round(elapsed / 1000)}s)`,
           );
           await this.prisma.deployment.update({
             where: { id: deploymentId },
@@ -100,34 +89,98 @@ export class DeploymentHealthCronService {
           await this.activityService.logEvent(
             deploymentId,
             'FAILED',
-            'Bot initialization timed out',
-          );
-          return;
-        }
-      }
-
-      // Check logs for ready marker — recovers FAILED if container is actually running
-      if (state.running) {
-        const logs = await this.dockerService.getContainerLogs(containerId, 80);
-        const isReady = READY_MARKERS.some((marker) => logs.includes(marker));
-
-        if (isReady) {
-          this.logger.log(
-            `Deployment ${deploymentId} is ready${status === 'FAILED' ? ' (recovered)' : ''}`,
-          );
-          await this.prisma.deployment.update({
-            where: { id: deploymentId },
-            data: { status: 'RUNNING' },
-          });
-          await this.activityService.logEvent(
-            deploymentId,
-            'DEPLOYED',
-            status === 'FAILED'
-              ? 'Bot recovered — container is running'
-              : 'Bot initialized and ready',
+            'Deployment timed out — container was never created',
           );
         }
+        return;
       }
+
+      if (status !== 'FAILED') {
+        this.logger.warn(`Container not found for deployment ${deploymentId}`);
+        await this.prisma.deployment.update({
+          where: { id: deploymentId },
+          data: { status: 'FAILED' },
+        });
+        await this.activityService.logEvent(deploymentId, 'FAILED', 'Container not found');
+      }
+      return;
+    }
+
+    // Container not running
+    if (!state.running) {
+      if (status === 'RUNNING' || status === 'DEPLOYING') {
+        this.logger.warn(
+          `Container stopped for deployment ${deploymentId} (exit code: ${state.exitCode})`,
+        );
+        await this.prisma.deployment.update({
+          where: { id: deploymentId },
+          data: { status: 'FAILED' },
+        });
+        await this.activityService.logEvent(
+          deploymentId,
+          'FAILED',
+          `Bot stopped unexpectedly (exit code ${state.exitCode})`,
+        );
+      }
+      return;
+    }
+
+    // Container is running — use Docker HEALTHCHECK status as the source of truth
+    // health values: "healthy", "unhealthy", "starting", "none" (no healthcheck configured)
+    const isHealthy = state.health === 'healthy' || state.health === 'none';
+
+    if (status === 'DEPLOYING') {
+      if (isHealthy) {
+        this.logger.log(`Deployment ${deploymentId} is ready (health: ${state.health})`);
+        await this.prisma.deployment.update({
+          where: { id: deploymentId },
+          data: { status: 'RUNNING' },
+        });
+        await this.activityService.logEvent(deploymentId, 'DEPLOYED', 'Bot initialized and ready');
+        return;
+      }
+
+      // Still starting — check timeout
+      const elapsed = Date.now() - updatedAt.getTime();
+      if (elapsed > DEPLOYING_TIMEOUT_MS) {
+        this.logger.warn(
+          `Deployment ${deploymentId} timed out after ${Math.round(elapsed / 1000)}s (health: ${state.health})`,
+        );
+        await this.prisma.deployment.update({
+          where: { id: deploymentId },
+          data: { status: 'FAILED' },
+        });
+        await this.activityService.logEvent(deploymentId, 'FAILED', 'Bot initialization timed out');
+      }
+      return;
+    }
+
+    if (status === 'RUNNING' && state.health === 'unhealthy') {
+      this.logger.warn(`Deployment ${deploymentId} became unhealthy`);
+      await this.prisma.deployment.update({
+        where: { id: deploymentId },
+        data: { status: 'FAILED' },
+      });
+      await this.activityService.logEvent(
+        deploymentId,
+        'FAILED',
+        'Bot became unhealthy (gateway probe failed)',
+      );
+      return;
+    }
+
+    // Recover FAILED → RUNNING if container is healthy again
+    if (status === 'FAILED' && isHealthy) {
+      this.logger.log(`Deployment ${deploymentId} recovered (health: ${state.health})`);
+      await this.prisma.deployment.update({
+        where: { id: deploymentId },
+        data: { status: 'RUNNING' },
+      });
+      await this.activityService.logEvent(
+        deploymentId,
+        'DEPLOYED',
+        'Bot recovered — gateway is healthy',
+      );
     }
   }
 }

@@ -43,4 +43,22 @@ export type {
   LoginRequest,
 } from './schemas/auth.js';
 
+export type {
+  CreateDeploymentRequest,
+  UpdateDeploymentRequest,
+  DeploymentResponse,
+  ActivityEvent,
+  WorkspaceFiles,
+  CronJobSchedule,
+  CronJob,
+  WhatsAppQrResponse,
+  WhatsAppStatusResponse,
+  WhatsAppLinkedResponse,
+  UsageInfo,
+  ConversationStats,
+  UsageHistoryItem,
+  ModelInfo,
+  PromptTemplateResponse,
+} from './types/api-contracts.js';
+
 export { ErrorCodes } from './errors/codes.js';

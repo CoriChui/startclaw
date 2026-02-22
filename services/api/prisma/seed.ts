@@ -87,9 +87,9 @@ async function main() {
 
   // Seed model prices
   const modelPrices = [
-    { id: 'claude', name: 'Claude', provider: 'Anthropic', inputPer1M: 3.0, outputPer1M: 15.0 },
-    { id: 'gpt', name: 'GPT', provider: 'OpenAI', inputPer1M: 0.15, outputPer1M: 0.6 },
-    { id: 'gemini', name: 'Gemini', provider: 'Google', inputPer1M: 0.075, outputPer1M: 0.3 },
+    { id: 'claude', name: 'Claude', provider: 'Anthropic', inputPer1M: 5.0, outputPer1M: 25.0 },
+    { id: 'gpt', name: 'GPT', provider: 'OpenAI', inputPer1M: 1.25, outputPer1M: 10.0 },
+    { id: 'gemini', name: 'Gemini', provider: 'Google', inputPer1M: 2.0, outputPer1M: 12.0 },
   ];
 
   for (const model of modelPrices) {

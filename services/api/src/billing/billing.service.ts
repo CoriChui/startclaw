@@ -110,7 +110,7 @@ export class BillingService {
 
     const session = await this.getStripe().billingPortal.sessions.create({
       customer: customerId,
-      return_url: `${this.frontendUrl}/dashboard/subscription`,
+      return_url: `${this.frontendUrl}/dashboard`,
     });
 
     return session.url;
@@ -168,7 +168,11 @@ export class BillingService {
             const deployment = await this.prisma.deployment.findUnique({
               where: { id: deploymentId },
             });
-            if (deployment?.status === 'DEPLOYING' && !deployment.containerId) {
+            if (
+              deployment &&
+              (deployment.status === 'DEPLOYING' || deployment.status === 'FAILED') &&
+              !deployment.containerId
+            ) {
               try {
                 await this.deploymentsService.restart(deployment.userId, deploymentId);
                 this.logger.log(
@@ -319,11 +323,11 @@ export class BillingService {
           this.logger.warn(
             `Failed to remove deployment ${existingSub.deploymentId} on cancellation`,
           );
+          // remove() already deletes the subscription record; only clean up here if remove() failed
+          await this.prisma.subscription.deleteMany({
+            where: { id: existingSub.id },
+          });
         }
-        // Delete the subscription record
-        await this.prisma.subscription.delete({
-          where: { id: existingSub.id },
-        });
       }
     } else if (deploymentId) {
       // New subscription — link to deployment from checkout metadata

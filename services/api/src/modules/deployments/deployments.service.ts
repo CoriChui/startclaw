@@ -6,24 +6,26 @@ import {
   Logger,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ErrorCodes } from '@startclaw/shared';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { DockerService } from './docker.service.js';
+import { GatewayService } from './gateway.service.js';
 import { ActivityService } from './activity.service.js';
 import type { CreateDeploymentDto } from './dto/create-deployment.dto.js';
 import type { UpdateDeploymentDto } from './dto/update-deployment.dto.js';
+import type { CronJobDto, UpdateCronJobsDto } from './dto/cron-job.dto.js';
 import type { AppConfig } from '../../config/configuration.js';
 import type { Deployment } from '@prisma/client';
 
 @Injectable()
 export class DeploymentsService {
   private readonly logger = new Logger(DeploymentsService.name);
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly dockerService: DockerService,
+    private readonly gatewayService: GatewayService,
     private readonly configService: ConfigService<AppConfig, true>,
     private readonly activityService: ActivityService,
   ) {}
@@ -50,10 +52,20 @@ export class DeploymentsService {
       case 'gpt':
         return { OPENAI_API_KEY: apiKey };
       case 'gemini':
-        return { GOOGLE_API_KEY: apiKey };
+        return { GEMINI_API_KEY: apiKey };
       default:
         return {};
     }
+  }
+
+  /** Build optional env vars for bot containers (web search, etc.). */
+  private getPlatformEnvVars(): Record<string, string> {
+    const vars: Record<string, string> = {};
+    const braveKey = this.configService.get('openclaw.braveApiKey', { infer: true });
+    if (braveKey) {
+      vars['BRAVE_API_KEY'] = braveKey;
+    }
+    return vars;
   }
 
   /** Generate and ensure the volume path for a deployment. */
@@ -77,6 +89,58 @@ export class DeploymentsService {
     }
   }
 
+  /** Workspace file names mapped to DTO field names. */
+  private static readonly WORKSPACE_FILES: Record<string, string> = {
+    soulMd: 'SOUL.md',
+    agentsMd: 'AGENTS.md',
+    toolsMd: 'TOOLS.md',
+    userMd: 'USER.md',
+  };
+
+  /** Read workspace files from a deployment's volume. */
+  readWorkspaceFiles(volumePath: string | null): Record<string, string> {
+    const result: Record<string, string> = { soulMd: '', agentsMd: '', toolsMd: '', userMd: '' };
+    if (!volumePath) return result;
+
+    const workspaceDir = join(volumePath, 'workspace');
+    for (const [field, filename] of Object.entries(DeploymentsService.WORKSPACE_FILES)) {
+      const filePath = join(workspaceDir, filename);
+      try {
+        if (existsSync(filePath)) {
+          result[field] = readFileSync(filePath, 'utf-8');
+        }
+      } catch {
+        this.logger.warn(`Failed to read workspace file ${filePath}`);
+      }
+    }
+    return result;
+  }
+
+  /** Write workspace files to a deployment's volume. Returns true if any file changed. */
+  private writeWorkspaceFiles(
+    volumePath: string,
+    files: Record<string, string | null | undefined>,
+  ): boolean {
+    const workspaceDir = join(volumePath, 'workspace');
+    mkdirSync(workspaceDir, { recursive: true });
+
+    let changed = false;
+    for (const [field, filename] of Object.entries(DeploymentsService.WORKSPACE_FILES)) {
+      const value = files[field];
+      if (value === undefined) continue;
+
+      const filePath = join(workspaceDir, filename);
+      const current = existsSync(filePath) ? readFileSync(filePath, 'utf-8') : '';
+      const newContent = value ?? '';
+
+      if (current !== newContent) {
+        writeFileSync(filePath, newContent, 'utf-8');
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   /** Validate that a model ID exists in the database. */
   private async validateModel(modelId: string): Promise<void> {
     const count = await this.prisma.modelPrice.count({ where: { id: modelId } });
@@ -89,17 +153,21 @@ export class DeploymentsService {
     }
   }
 
+  private static readonly DEFAULT_MODEL = 'gpt';
+
   /** Register a new deployment record without starting a container. */
   async register(userId: string, dto: CreateDeploymentDto): Promise<Deployment> {
-    await this.validateModel(dto.model);
+    const model = dto.model ?? DeploymentsService.DEFAULT_MODEL;
+    await this.validateModel(model);
 
     return this.prisma.deployment.create({
       data: {
         userId,
         botName: dto.botName,
-        platform: dto.platform.toUpperCase() as 'TELEGRAM' | 'DISCORD',
+        platform: dto.platform.toUpperCase() as 'TELEGRAM' | 'DISCORD' | 'WHATSAPP' | 'SLACK',
         platformToken: dto.platformToken,
-        model: dto.model,
+        slackAppToken: dto.slackAppToken ?? null,
+        model,
         systemPrompt: dto.systemPrompt ?? null,
         status: 'DEPLOYING',
       },
@@ -108,18 +176,20 @@ export class DeploymentsService {
 
   /** Deploy a new bot: create container, register webhook, save record. */
   async deploy(userId: string, dto: CreateDeploymentDto): Promise<Deployment> {
-    await this.validateModel(dto.model);
+    const model = dto.model ?? DeploymentsService.DEFAULT_MODEL;
+    await this.validateModel(model);
 
-    const aiApiKey = this.getAiApiKey(dto.model);
+    const aiApiKey = this.getAiApiKey(model);
 
     // Create DB record with DEPLOYING status
     const deployment = await this.prisma.deployment.create({
       data: {
         userId,
         botName: dto.botName,
-        platform: dto.platform.toUpperCase() as 'TELEGRAM' | 'DISCORD',
+        platform: dto.platform.toUpperCase() as 'TELEGRAM' | 'DISCORD' | 'WHATSAPP' | 'SLACK',
         platformToken: dto.platformToken,
-        model: dto.model,
+        slackAppToken: dto.slackAppToken ?? null,
+        model,
         systemPrompt: dto.systemPrompt ?? null,
         status: 'DEPLOYING',
       },
@@ -142,10 +212,12 @@ export class DeploymentsService {
           NODE_OPTIONS: '--max-old-space-size=3072',
           PLATFORM_TYPE: dto.platform,
           PLATFORM_TOKEN: dto.platformToken,
-          AI_MODEL: dto.model,
+          AI_MODEL: model,
           AI_API_KEY: aiApiKey,
-          ...this.getProviderApiKeyEnv(dto.model, aiApiKey),
+          ...this.getProviderApiKeyEnv(model, aiApiKey),
+          ...this.getPlatformEnvVars(),
           ...(dto.systemPrompt ? { SYSTEM_PROMPT: dto.systemPrompt } : {}),
+          ...(dto.slackAppToken ? { SLACK_APP_TOKEN: dto.slackAppToken } : {}),
         },
         name: `bot_${deployment.id.slice(0, 8)}`,
         volumePath,
@@ -188,7 +260,7 @@ export class DeploymentsService {
       await this.validateModel(dto.model);
     }
 
-    const needsRestart =
+    let needsRestart =
       (dto.model !== undefined && dto.model !== deployment.model) ||
       (dto.systemPrompt !== undefined && dto.systemPrompt !== deployment.systemPrompt);
 
@@ -203,12 +275,30 @@ export class DeploymentsService {
       data: updateData,
     });
 
+    // Write workspace files to volume if provided
+    if (deployment.volumePath) {
+      const workspaceFields: Record<string, string | null | undefined> = {};
+      if (dto.soulMd !== undefined) workspaceFields.soulMd = dto.soulMd;
+      if (dto.agentsMd !== undefined) workspaceFields.agentsMd = dto.agentsMd;
+      if (dto.toolsMd !== undefined) workspaceFields.toolsMd = dto.toolsMd;
+      if (dto.userMd !== undefined) workspaceFields.userMd = dto.userMd;
+
+      if (Object.keys(workspaceFields).length > 0) {
+        const filesChanged = this.writeWorkspaceFiles(deployment.volumePath, workspaceFields);
+        if (filesChanged) needsRestart = true;
+      }
+    }
+
     // Build activity message
     const changes: string[] = [];
     if (dto.botName !== undefined && dto.botName !== deployment.botName) changes.push('name');
     if (dto.model !== undefined && dto.model !== deployment.model) changes.push('model');
     if (dto.systemPrompt !== undefined && dto.systemPrompt !== deployment.systemPrompt)
       changes.push('system prompt');
+    if (dto.soulMd !== undefined) changes.push('personality');
+    if (dto.agentsMd !== undefined) changes.push('agent instructions');
+    if (dto.toolsMd !== undefined) changes.push('tool guidance');
+    if (dto.userMd !== undefined) changes.push('user profile');
 
     if (changes.length > 0) {
       await this.activityService.logEvent(
@@ -218,7 +308,7 @@ export class DeploymentsService {
       );
     }
 
-    // Restart container if model or system prompt changed and bot is active
+    // Restart container if config changed and bot is active
     if (needsRestart && (deployment.status === 'RUNNING' || deployment.status === 'DEPLOYING')) {
       return this.restart(userId, deploymentId);
     }
@@ -260,9 +350,33 @@ export class DeploymentsService {
     return deployment;
   }
 
+  /** Get workspace files for a deployment. */
+  async getWorkspaceFiles(userId: string, deploymentId: string): Promise<Record<string, string>> {
+    const deployment = await this.findOneByUser(userId, deploymentId);
+    return this.readWorkspaceFiles(deployment.volumePath);
+  }
+
+  private static readonly RESTART_COOLDOWN_MS = 30 * 60 * 1000;
+
   /** Restart a deployment: stop old container, create new one, re-register webhook. */
   async restart(userId: string, deploymentId: string): Promise<Deployment> {
     const deployment = await this.findOneByUser(userId, deploymentId);
+
+    // Enforce 30-minute cooldown between restarts
+    if (deployment.lastRestartedAt) {
+      const elapsed = Date.now() - deployment.lastRestartedAt.getTime();
+      if (elapsed < DeploymentsService.RESTART_COOLDOWN_MS) {
+        const remainingMin = Math.ceil((DeploymentsService.RESTART_COOLDOWN_MS - elapsed) / 60_000);
+        throw new BadRequestException({
+          errors: [
+            {
+              code: ErrorCodes.DEPLOY.RESTART_COOLDOWN,
+              message: `Please wait ${remainingMin} minute${remainingMin === 1 ? '' : 's'} before restarting again`,
+            },
+          ],
+        });
+      }
+    }
 
     // Clean up old container by ID
     if (deployment.containerId) {
@@ -292,7 +406,9 @@ export class DeploymentsService {
           AI_MODEL: deployment.model,
           AI_API_KEY: aiApiKey,
           ...this.getProviderApiKeyEnv(deployment.model, aiApiKey),
+          ...this.getPlatformEnvVars(),
           ...(deployment.systemPrompt ? { SYSTEM_PROMPT: deployment.systemPrompt } : {}),
+          ...(deployment.slackAppToken ? { SLACK_APP_TOKEN: deployment.slackAppToken } : {}),
         },
         name: `bot_${deployment.id.slice(0, 8)}`,
         volumePath,
@@ -323,6 +439,7 @@ export class DeploymentsService {
         status: 'DEPLOYING',
         containerId,
         volumePath,
+        lastRestartedAt: new Date(),
       },
     });
     await this.activityService.logEvent(deployment.id, 'RESTARTED', 'Bot restarting...');
@@ -386,6 +503,424 @@ export class DeploymentsService {
 
     this.logger.log(`Removed ${count} deployment(s) for user ${userId}`);
     return count;
+  }
+
+  /** Parse OpenClaw cron list JSON into our DTO format. */
+  private parseOpenclawCronJobs(raw: string): CronJobDto[] {
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const jobs =
+        (Array.isArray(parsed) ? parsed : (parsed['jobs'] as Record<string, unknown>[])) ?? [];
+      return jobs.map((entry: Record<string, unknown>) => {
+        const schedule = entry['schedule'] as Record<string, unknown> | undefined;
+        const payload = entry['payload'] as Record<string, unknown> | undefined;
+        return {
+          jobId: String((entry['id'] as string | undefined) ?? ''),
+          name: String((entry['name'] as string | undefined) ?? ''),
+          enabled: entry['enabled'] !== false,
+          schedule: {
+            kind: (schedule?.['kind'] as 'cron' | 'every') ?? 'cron',
+            expr: schedule?.['expr'] as string | undefined,
+            everyMs: schedule?.['everyMs'] as number | undefined,
+            tz: schedule?.['tz'] as string | undefined,
+          },
+          message: String((payload?.['message'] as string | undefined) ?? ''),
+        };
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  /** Read cron jobs from a running container via `openclaw cron list`. */
+  private async readCronJobsFromContainer(containerId: string): Promise<CronJobDto[]> {
+    try {
+      const output = await this.dockerService.execInContainer(containerId, [
+        'openclaw',
+        'cron',
+        'list',
+        '--json',
+      ]);
+      return this.parseOpenclawCronJobs(output);
+    } catch (error) {
+      this.logger.warn(
+        `Failed to read cron jobs from container ${containerId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return [];
+    }
+  }
+
+  /** Read cron jobs from a deployment's volume (fallback when container is not running). */
+  readCronJobs(volumePath: string | null): CronJobDto[] {
+    if (!volumePath) return [];
+
+    const filePath = join(volumePath, 'cron', 'jobs.json');
+    try {
+      if (!existsSync(filePath)) return [];
+      const raw = readFileSync(filePath, 'utf-8');
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const jobs = (parsed['jobs'] ?? parsed) as Record<string, unknown>[];
+      if (!Array.isArray(jobs)) return [];
+      return jobs.map((entry) => {
+        const schedule = entry['schedule'] as Record<string, unknown> | undefined;
+        const payload = entry['payload'] as Record<string, unknown> | undefined;
+        return {
+          jobId: String(
+            (entry['id'] as string | undefined) ?? (entry['jobId'] as string | undefined) ?? '',
+          ),
+          name: String((entry['name'] as string | undefined) ?? ''),
+          enabled: entry['enabled'] !== false,
+          schedule: {
+            kind: (schedule?.['kind'] as 'cron' | 'every') ?? 'cron',
+            expr: schedule?.['expr'] as string | undefined,
+            everyMs: schedule?.['everyMs'] as number | undefined,
+            tz: schedule?.['tz'] as string | undefined,
+          },
+          message: String((payload?.['message'] as string | undefined) ?? ''),
+        };
+      });
+    } catch {
+      this.logger.warn(`Failed to read cron jobs from ${filePath}`);
+      return [];
+    }
+  }
+
+  /** Sync desired cron jobs to a running container via `openclaw cron` CLI. */
+  private async syncCronJobsToContainer(containerId: string, desired: CronJobDto[]): Promise<void> {
+    // 1. Get current jobs from the container
+    const current = await this.readCronJobsFromContainer(containerId);
+    const currentIds = new Set(current.map((j) => j.jobId));
+    const desiredIds = new Set(desired.map((j) => j.jobId));
+
+    // 2. Remove jobs that are no longer in the desired list
+    for (const job of current) {
+      if (!desiredIds.has(job.jobId)) {
+        await this.dockerService.execInContainer(containerId, [
+          'openclaw',
+          'cron',
+          'remove',
+          job.jobId,
+        ]);
+      }
+    }
+
+    // 3. Add new jobs / update existing ones
+    for (const job of desired) {
+      if (currentIds.has(job.jobId)) {
+        // Update existing: remove + re-add (openclaw cron edit has limited options)
+        await this.dockerService.execInContainer(containerId, [
+          'openclaw',
+          'cron',
+          'remove',
+          job.jobId,
+        ]);
+      }
+
+      const cmd = [
+        'openclaw',
+        'cron',
+        'add',
+        '--name',
+        job.name,
+        '--message',
+        job.message,
+        '--announce',
+        '--best-effort-deliver',
+      ];
+
+      if (job.schedule.kind === 'cron' && job.schedule.expr) {
+        cmd.push('--cron', job.schedule.expr);
+      } else if (job.schedule.kind === 'every' && job.schedule.everyMs) {
+        cmd.push('--every', `${job.schedule.everyMs / 60_000}m`);
+      }
+
+      if (job.schedule.tz) {
+        cmd.push('--tz', job.schedule.tz);
+      }
+
+      if (!job.enabled) {
+        cmd.push('--disabled');
+      }
+
+      await this.dockerService.execInContainer(containerId, cmd);
+    }
+  }
+
+  /** Get cron jobs for a deployment. */
+  async getCronJobs(userId: string, deploymentId: string): Promise<CronJobDto[]> {
+    const deployment = await this.findOneByUser(userId, deploymentId);
+
+    // Prefer reading from running container for accurate state
+    if (deployment.containerId && deployment.status === 'RUNNING') {
+      return this.readCronJobsFromContainer(deployment.containerId);
+    }
+
+    return this.readCronJobs(deployment.volumePath);
+  }
+
+  /** Update cron jobs for a deployment. */
+  async updateCronJobs(
+    userId: string,
+    deploymentId: string,
+    dto: UpdateCronJobsDto,
+  ): Promise<CronJobDto[]> {
+    const deployment = await this.findOneByUser(userId, deploymentId);
+
+    if (!deployment.containerId || deployment.status !== 'RUNNING') {
+      throw new BadRequestException({
+        errors: [
+          {
+            code: ErrorCodes.DEPLOY.NOT_RUNNING,
+            message: 'Bot must be running to update cron jobs',
+          },
+        ],
+      });
+    }
+
+    try {
+      await this.syncCronJobsToContainer(deployment.containerId, dto.jobs);
+    } catch (error) {
+      this.logger.error(
+        `Failed to sync cron jobs to container: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      throw new BadRequestException({
+        errors: [
+          { code: ErrorCodes.DEPLOY.CRON_WRITE_FAILED, message: 'Failed to update cron jobs' },
+        ],
+      });
+    }
+
+    await this.activityService.logEvent(
+      deployment.id,
+      'UPDATED',
+      `Cron jobs updated (${dto.jobs.length} job${dto.jobs.length === 1 ? '' : 's'})`,
+    );
+
+    return this.readCronJobsFromContainer(deployment.containerId);
+  }
+
+  /** Initiate WhatsApp QR pairing for a deployment. */
+  async startWhatsAppQr(
+    userId: string,
+    deploymentId: string,
+  ): Promise<{ qrDataUrl: string; alreadyLinked: boolean; message: string }> {
+    const deployment = await this.findOneByUser(userId, deploymentId);
+
+    if (deployment.platform !== 'WHATSAPP') {
+      throw new BadRequestException({
+        errors: [
+          { code: ErrorCodes.DEPLOY.WHATSAPP_NOT_APPLICABLE, message: 'Not a WhatsApp deployment' },
+        ],
+      });
+    }
+
+    if (deployment.status !== 'RUNNING') {
+      throw new BadRequestException({
+        errors: [
+          { code: ErrorCodes.DEPLOY.NOT_RUNNING, message: 'Bot must be running to pair WhatsApp' },
+        ],
+      });
+    }
+
+    if (!deployment.containerId || !deployment.volumePath) {
+      throw new BadRequestException({
+        errors: [{ code: ErrorCodes.DEPLOY.CONTAINER_FAILED, message: 'Container not available' }],
+      });
+    }
+
+    try {
+      // Check if already connected before requesting a QR — web.login.start hangs
+      // for 30s on an already-linked account waiting for a QR that never comes.
+      try {
+        const status = (await this.gatewayService.rpcCall(
+          deployment.containerId,
+          'channels.status',
+          {},
+        )) as {
+          channels?: { whatsapp?: { connected?: boolean; linked?: boolean } };
+        };
+        const waStatus = status?.channels?.whatsapp;
+        if (waStatus?.connected === true || waStatus?.linked === true) {
+          return { qrDataUrl: '', alreadyLinked: true, message: 'WhatsApp is already linked.' };
+        }
+      } catch {
+        // channels.status may fail if gateway is busy — proceed to web.login.start
+      }
+
+      let payload = (await this.gatewayService.rpcCall(
+        deployment.containerId,
+        'web.login.start',
+        {},
+      )) as {
+        qrDataUrl?: string;
+        alreadyLinked?: boolean;
+        message?: string;
+      };
+
+      let message = payload?.message ?? '';
+
+      // Don't trust the "already linked" message from web.login.start — the gateway
+      // may report linked even when WhatsApp is actually disconnected (stale state).
+      // Only trust the explicit boolean flag, or verify via channels.status.
+      let alreadyLinked = payload?.alreadyLinked === true;
+      if (!alreadyLinked && message.toLowerCase().includes('already linked')) {
+        alreadyLinked = true;
+
+        // Stale "already linked" state — force a fresh QR by re-calling with force flag
+        try {
+          const verifyStatus = (await this.gatewayService.rpcCall(
+            deployment.containerId,
+            'channels.status',
+            {},
+          )) as { channels?: { whatsapp?: { connected?: boolean } } };
+          if (verifyStatus?.channels?.whatsapp?.connected !== true) {
+            alreadyLinked = false;
+            this.logger.warn(`Stale WhatsApp link detected for ${deploymentId}, forcing relink`);
+            payload = (await this.gatewayService.rpcCall(
+              deployment.containerId,
+              'web.login.start',
+              {
+                force: true,
+              },
+            )) as typeof payload;
+            message = payload?.message ?? '';
+          }
+        } catch {
+          // If verification fails, trust the "already linked" message
+        }
+      }
+
+      return {
+        qrDataUrl: payload?.qrDataUrl ?? '',
+        alreadyLinked,
+        message: alreadyLinked ? message : '',
+      };
+    } catch (error) {
+      const errorMsg = error instanceof Error ? error.message : String(error);
+      this.logger.error(`WhatsApp QR start failed for ${deploymentId}: ${errorMsg}`);
+      const isStarting =
+        errorMsg.includes('non-101') ||
+        errorMsg.includes('ECONNREFUSED') ||
+        errorMsg.includes('ws closed');
+      throw new BadRequestException({
+        errors: [
+          {
+            code: ErrorCodes.DEPLOY.GATEWAY_UNREACHABLE,
+            message: isStarting
+              ? 'Bot is still starting up. Please wait a moment and try again.'
+              : 'Failed to start WhatsApp pairing',
+          },
+        ],
+      });
+    }
+  }
+
+  /** Check WhatsApp pairing status for a deployment. */
+  async getWhatsAppStatus(
+    userId: string,
+    deploymentId: string,
+  ): Promise<{ connected: boolean; message: string }> {
+    const deployment = await this.findOneByUser(userId, deploymentId);
+
+    if (deployment.platform !== 'WHATSAPP') {
+      throw new BadRequestException({
+        errors: [
+          { code: ErrorCodes.DEPLOY.WHATSAPP_NOT_APPLICABLE, message: 'Not a WhatsApp deployment' },
+        ],
+      });
+    }
+
+    if (deployment.status !== 'RUNNING') {
+      throw new BadRequestException({
+        errors: [
+          { code: ErrorCodes.DEPLOY.NOT_RUNNING, message: 'Bot must be running to check status' },
+        ],
+      });
+    }
+
+    if (!deployment.containerId || !deployment.volumePath) {
+      throw new BadRequestException({
+        errors: [{ code: ErrorCodes.DEPLOY.CONTAINER_FAILED, message: 'Container not available' }],
+      });
+    }
+
+    try {
+      const payload = (await this.gatewayService.rpcCall(
+        deployment.containerId,
+        'web.login.wait',
+        { timeoutMs: 5_000 },
+        8_000,
+      )) as { connected?: boolean; message?: string };
+
+      let isConnected = payload?.connected ?? false;
+
+      // web.login.wait may return connected=false while the 515 reconnect is still
+      // in progress. Fall back to channels.status to detect the half-state:
+      // linked=true but running=false means credentials were saved but the provider
+      // didn't auto-start. In either case, restart the container.
+      if (!isConnected) {
+        try {
+          const status = (await this.gatewayService.rpcCall(
+            deployment.containerId,
+            'channels.status',
+            {},
+          )) as { channels?: { whatsapp?: { linked?: boolean; running?: boolean } } };
+          const wa = status?.channels?.whatsapp;
+          if (wa?.linked === true) {
+            isConnected = true;
+          }
+        } catch {
+          // channels.status may fail during 515 reconnect — ignore
+        }
+      }
+
+      if (isConnected) {
+        this.logger.log(
+          `WhatsApp paired for ${deploymentId}, restarting container to start provider`,
+        );
+        await this.dockerService.restartContainer(deployment.containerId);
+      }
+
+      return {
+        connected: isConnected,
+        message: payload?.message ?? '',
+      };
+    } catch (error) {
+      // Don't throw — the frontend polls this endpoint frequently.
+      // Errors here usually mean the QR was refreshed or the gateway is busy.
+      this.logger.warn(
+        `WhatsApp status check failed for ${deploymentId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return { connected: false, message: '' };
+    }
+  }
+
+  /** Lightweight check whether WhatsApp is linked and running via channels.status. */
+  async getWhatsAppLinked(
+    userId: string,
+    deploymentId: string,
+  ): Promise<{ linked: boolean; running: boolean }> {
+    const deployment = await this.findOneByUser(userId, deploymentId);
+
+    if (
+      deployment.platform !== 'WHATSAPP' ||
+      deployment.status !== 'RUNNING' ||
+      !deployment.containerId
+    ) {
+      return { linked: false, running: false };
+    }
+
+    try {
+      const status = (await this.gatewayService.rpcCall(
+        deployment.containerId,
+        'channels.status',
+        {},
+      )) as { channels?: { whatsapp?: { linked?: boolean; running?: boolean } } };
+      const wa = status?.channels?.whatsapp;
+      return { linked: wa?.linked === true, running: wa?.running === true };
+    } catch {
+      return { linked: false, running: false };
+    }
   }
 
   /** Remove a deployment: stop container, clean up data, delete DB record. Called by billing webhook on subscription cancel. */

@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
+import type { UsageInfo, UsageHistoryItem } from '@startclaw/shared';
 
-export class UsageResponseDto {
+export class UsageResponseDto implements UsageInfo {
   @ApiProperty()
   deploymentId!: string;
 
@@ -23,7 +24,7 @@ export class UsageResponseDto {
   usagePercent!: number;
 }
 
-export class UsageHistoryItemDto {
+export class UsageHistoryItemDto implements UsageHistoryItem {
   @ApiProperty({ example: '2026-02-15' })
   date!: string;
 

@@ -17,6 +17,8 @@ enum DeploymentStatus {
 enum Platform {
   TELEGRAM
   DISCORD
+  WHATSAPP
+  SLACK
 }
 
 model User {
@@ -47,8 +49,10 @@ model Deployment {
   model              String           @map("model")
   systemPrompt       String?          @map("system_prompt")
   status             DeploymentStatus @map("status")
+  slackAppToken String?          @map("slack_app_token")
   webhookUrl    String?          @map("webhook_url")
   volumePath    String?          @map("volume_path")
+  lastRestartedAt DateTime?      @map("last_restarted_at") @db.Timestamptz
   createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 

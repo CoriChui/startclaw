@@ -14,11 +14,13 @@ export const DeploymentStatusSchema = z.enum(['DEPLOYING', 'RUNNING', 'STOPPED',
 export const Platform = {
   TELEGRAM: 'TELEGRAM',
   DISCORD: 'DISCORD',
+  WHATSAPP: 'WHATSAPP',
+  SLACK: 'SLACK',
 } as const;
 
 export type Platform = (typeof Platform)[keyof typeof Platform];
 
-export const PlatformSchema = z.enum(['TELEGRAM', 'DISCORD']);
+export const PlatformSchema = z.enum(['TELEGRAM', 'DISCORD', 'WHATSAPP', 'SLACK']);
 
 export const DeploymentEventType = {
   DEPLOYED: 'DEPLOYED',
