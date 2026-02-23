@@ -1,5 +1,3 @@
-'use client';
-
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -11,7 +9,9 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { useModels, useTemplates, useCreateCheckoutSession } from '@/lib/hooks/use-deployments';
+import { useUserSkills } from '@/lib/hooks/use-skills';
 import { ApiClientError, deploymentsApi } from '@/lib/api-client';
+import { SkillSelector } from '@/components/dashboard/skill-selector';
 
 const deployFormSchema = z
   .object({
@@ -23,6 +23,7 @@ const deployFormSchema = z
     slackAppToken: z.string().optional().or(z.literal('')),
     model: z.enum(['claude', 'gpt', 'gemini'], { required_error: 'Select a model' }),
     systemPrompt: z.string().max(4000).optional().or(z.literal('')),
+    skills: z.array(z.string()).max(3),
   })
   .superRefine((data, ctx) => {
     if (data.platform === 'telegram' && !/^\d+:[A-Za-z0-9_-]+$/.test(data.platformToken)) {
@@ -60,7 +61,7 @@ const deployFormSchema = z
 
 export type DeployFormValues = z.infer<typeof deployFormSchema>;
 
-const PRO_PRICE_ID = process.env.NEXT_PUBLIC_STRIPE_PRO_PRICE_ID ?? '';
+const PRO_PRICE_ID = import.meta.env.VITE_STRIPE_PRO_PRICE_ID ?? '';
 
 interface DeployFormProps {
   onSuccess?: () => void;
@@ -77,6 +78,7 @@ export function DeployForm({
 }: DeployFormProps) {
   const { data: models } = useModels();
   const { data: templates } = useTemplates();
+  const { data: savedSkills } = useUserSkills();
   const checkoutMutation = useCreateCheckoutSession();
 
   const {
@@ -95,11 +97,13 @@ export function DeployForm({
       slackAppToken: '',
       model: 'gpt',
       systemPrompt: defaultValuesProp?.systemPrompt ?? '',
+      skills: [],
     },
   });
 
   const selectedPlatform = watch('platform');
   const systemPrompt = watch('systemPrompt') ?? '';
+  const selectedSkills = watch('skills') ?? [];
 
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -387,6 +391,20 @@ export function DeployForm({
           </div>
           {errors.model && <p className="text-sm text-destructive">{errors.model.message}</p>}
         </div>
+
+        {/* ClawHub Skills */}
+        {savedSkills && (
+          <div className="space-y-2">
+            <Label>
+              ClawHub Skills <span className="text-muted-foreground font-normal">(optional)</span>
+            </Label>
+            <SkillSelector
+              skills={savedSkills}
+              selected={selectedSkills}
+              onChange={(ids) => setValue('skills', ids, { shouldDirty: true })}
+            />
+          </div>
+        )}
 
         {/* Bot Instructions */}
         <div className="space-y-2">

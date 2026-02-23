@@ -27,21 +27,74 @@ case "$AI_MODEL" in
     ;;
 esac
 
-# Write system prompt to workspace IDENTITY.md if provided
+# Write IDENTITY.md fresh on every boot (truncate first to avoid duplication on restarts)
+mkdir -p ~/.openclaw/workspace
+: > ~/.openclaw/workspace/IDENTITY.md
 if [ -n "${SYSTEM_PROMPT:-}" ]; then
-  mkdir -p ~/.openclaw/workspace
-  printf '%s\n' "$SYSTEM_PROMPT" > ~/.openclaw/workspace/IDENTITY.md
+  printf '%s\n' "$SYSTEM_PROMPT" >> ~/.openclaw/workspace/IDENTITY.md
 fi
 
 # Append tool usage instructions so all models (especially OpenAI) use
 # the built-in web_search tool instead of browsing search engines directly.
-mkdir -p ~/.openclaw/workspace
 cat >> ~/.openclaw/workspace/IDENTITY.md <<'EOFTOOL'
 
 ## Tool usage
-- For web searches, ALWAYS use the `web_search` tool. NEVER open Google, Bing, DuckDuckGo, or any search engine in the browser. The `web_search` tool uses the Brave Search API and returns structured results instantly.
-- Use the browser only for visiting specific URLs (not search engines).
+- When you need to look something up, prefer the `web_search` tool over opening a search engine in the browser. It uses the Brave Search API and returns structured results instantly.
+- You may still open any URL in the browser (including google.com) when the user explicitly asks you to visit a page, take screenshots, or interact with a website.
 EOFTOOL
+
+# Append generic exec and security instructions
+cat >> ~/.openclaw/workspace/IDENTITY.md <<'EOFEXEC'
+
+## Formatting rules
+
+- **Long URLs MUST be wrapped in a code block** (triple backticks) to prevent line breaks. This is critical — broken URLs are unusable. Example:
+  ```
+  https://example.com/very/long/url?with=many&params=here
+  ```
+- Never truncate, reformat, or insert line breaks into URLs.
+
+## Running CLI tools and skills
+
+You have access to the `exec` tool for running shell commands. ALWAYS use `exec` for:
+- Any CLI tool or skill script (gog, node, curl, etc.)
+- Writing files (`echo '...' > /tmp/file`)
+- Checking installed tools (`which <tool>`, `<tool> --version`)
+- Running skill scripts (e.g. `node ~/.openclaw/workspace/skills/<skill>/scripts/<script>.mjs`)
+Do NOT use the browser, web_fetch, or canvas tools as alternatives to exec for running local commands or scripts.
+
+## Skills setup
+
+Skills are installed in `~/.openclaw/workspace/skills/`. Each skill has a `SKILL.md` describing its usage. When a user asks to use a skill that needs setup:
+1. Read the skill's `SKILL.md` for requirements (API keys, env vars, auth flows).
+2. Guide the user through setup conversationally — ask for credentials one step at a time.
+3. Use the `exec` tool to save credentials, run setup commands, and verify the skill works.
+4. If a skill requires an API key, save it as an environment variable using `exec`:
+   `echo 'export ENV_VAR_NAME="<key>"' >> ~/.bashrc && export ENV_VAR_NAME="<key>"`
+5. Test the skill after setup to confirm it works before telling the user it's ready.
+
+## Handling API keys and secrets from users
+
+When a user shares an API key, token, secret, or credential in chat:
+- Use the `exec` tool to save it immediately — never echo it back or include it in responses.
+- **Never repeat, log, or display** the raw key/token value in your replies.
+- Check the skill's `SKILL.md` for the expected env var name or config file path, then store it accordingly using `exec`.
+- Confirm to the user that the key was saved successfully, without showing the value.
+EOFEXEC
+
+# Append skill-specific setup guides for installed skills
+GUIDES_DIR="/openclaw/skill-guides"
+if [ -d "$GUIDES_DIR" ] && [ -n "${SKILLS:-}" ]; then
+  IFS=',' read -ra SKILL_ARRAY <<< "$SKILLS"
+  for skill in "${SKILL_ARRAY[@]}"; do
+    skill=$(echo "$skill" | xargs)
+    if [ -f "$GUIDES_DIR/$skill.md" ]; then
+      echo "" >> ~/.openclaw/workspace/IDENTITY.md
+      cat "$GUIDES_DIR/$skill.md" >> ~/.openclaw/workspace/IDENTITY.md
+      echo "Appended setup guide for skill: $skill"
+    fi
+  done
+fi
 
 # Build channel config based on platform type
 case "$PLATFORM_TYPE" in
@@ -112,12 +165,72 @@ esac
 mkdir -p ~/.openclaw/agents/main/sessions ~/.openclaw/credentials ~/.openclaw/workspace/memory ~/.openclaw/cron
 chmod 700 ~/.openclaw
 
+# ── Install ClawHub skills ──────────────────────────────────────────
+if [ -n "${SKILLS:-}" ]; then
+  SKILLS_DIR="$HOME/.openclaw/workspace/skills"
+  mkdir -p "$SKILLS_DIR"
+
+  # Build set of desired slugs
+  IFS=',' read -ra SKILL_ARRAY <<< "$SKILLS"
+  DESIRED_SLUGS=()
+  for skill in "${SKILL_ARRAY[@]}"; do
+    skill=$(echo "$skill" | xargs)
+    [ -n "$skill" ] && DESIRED_SLUGS+=("$skill")
+  done
+
+  # Remove skills that are no longer in the desired list
+  for dir in "$SKILLS_DIR"/*/; do
+    [ -d "$dir" ] || continue
+    slug=$(basename "$dir")
+    [[ "$slug" == .* ]] && continue
+    found=false
+    for s in "${DESIRED_SLUGS[@]}"; do
+      [ "$s" = "$slug" ] && { found=true; break; }
+    done
+    if [ "$found" = false ]; then
+      echo "Removing skill no longer active: $slug"
+      rm -rf "$dir"
+    fi
+  done
+
+  # Install missing skills (skip already installed)
+  for skill in "${DESIRED_SLUGS[@]}"; do
+    if [ -d "$SKILLS_DIR/$skill" ] && [ -f "$SKILLS_DIR/$skill/SKILL.md" ]; then
+      echo "ClawHub skill already installed: $skill"
+    else
+      echo "Installing ClawHub skill: $skill"
+      if (cd "$SKILLS_DIR" && clawhub install "$skill" --dir .) 2>&1; then
+        echo "  OK: $skill"
+      else
+        echo "  WARN: failed to install $skill — continuing" >&2
+      fi
+    fi
+  done
+  echo "Skills ready ($(ls -1d "$SKILLS_DIR"/*/ 2>/dev/null | wc -l) installed)"
+else
+  rm -rf "$HOME/.openclaw/workspace/skills"
+fi
+
+# ── Pre-configure gog CLI (Google Workspace) ──────────────────────
+if command -v gog &>/dev/null; then
+  mkdir -p "$HOME/.config/gogcli"
+  # Use file-based keyring (no OS keychain in container)
+  if [ ! -f "$HOME/.config/gogcli/config.json" ]; then
+    echo '{"keyring_backend":"file"}' > "$HOME/.config/gogcli/config.json"
+  fi
+  export GOG_KEYRING_PASSWORD="${GOG_KEYRING_PASSWORD:-$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")}"
+  echo "gog CLI available ($(gog --version 2>/dev/null || echo 'installed'))"
+fi
+
 # Clean stale state from previous runs (volumes are persistent)
-# NOTE: sessions and device identity are intentionally preserved across restarts
+# NOTE: device identity is intentionally preserved across restarts;
+#       sessions are cleared so skill snapshots pick up newly installed skills.
 rm -f ~/.openclaw/openclaw.json.bak
 rm -f ~/.openclaw/devices/pending.json
 rm -rf ~/.openclaw/browser
 find ~/.openclaw/agents -name '*.lock' -delete 2>/dev/null || true
+rm -f ~/.openclaw/agents/main/sessions/sessions.json
+rm -f ~/.openclaw/agents/main/sessions/*.jsonl
 
 # Determine if this is a fresh boot or restart with existing identity.
 # The gateway requires gateway.auth.token == device operator token in paired.json.
@@ -227,7 +340,7 @@ cat > ~/.openclaw/openclaw.json <<EOF
       "blockStreamingBreak": "text_end",
       "blockStreamingChunk": {
         "minChars": 600,
-        "maxChars": 1000
+        "maxChars": 2000
       },
       "humanDelay": {
         "mode": "natural"
@@ -255,10 +368,11 @@ cat > ~/.openclaw/openclaw.json <<EOF
   },
   "tools": {
     "profile": "full",
-    "allow": ["group:web", "group:ui", "memory_search", "memory_get"],
-    "deny": ["group:runtime", "group:fs", "gateway", "sessions_spawn", "sessions_send"],
+    "allow": ["group:web", "group:ui", "group:fs", "group:runtime", "memory_search", "memory_get"],
+    "deny": ["gateway", "sessions_spawn", "sessions_send"],
     "exec": {
-      "security": "deny"
+      "host": "gateway",
+      "security": "full"
     },
     "elevated": {
       "enabled": false

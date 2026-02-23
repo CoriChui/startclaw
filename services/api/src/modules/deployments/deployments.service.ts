@@ -153,6 +153,29 @@ export class DeploymentsService {
     }
   }
 
+  private static readonly SKILLS_COOLDOWN_MS = 60 * 60 * 1000; // 1 hour
+
+  /** Validate that all skill slugs exist in the ClawHub skills catalog. */
+  private async validateSkills(slugs: string[]): Promise<void> {
+    if (slugs.length === 0) return;
+    const existing = await this.prisma.clawHubSkill.findMany({
+      where: { slug: { in: slugs } },
+      select: { slug: true },
+    });
+    const found = new Set(existing.map((s) => s.slug));
+    const invalid = slugs.filter((s) => !found.has(s));
+    if (invalid.length > 0) {
+      throw new BadRequestException({
+        errors: [
+          {
+            code: ErrorCodes.DEPLOY.INVALID_SKILL,
+            message: `Unknown skills: ${invalid.join(', ')}`,
+          },
+        ],
+      });
+    }
+  }
+
   private static readonly DEFAULT_MODEL = 'gpt';
 
   /** Register a new deployment record without starting a container. */
@@ -169,6 +192,7 @@ export class DeploymentsService {
         slackAppToken: dto.slackAppToken ?? null,
         model,
         systemPrompt: dto.systemPrompt ?? null,
+        skills: dto.skills ?? [],
         status: 'DEPLOYING',
       },
     });
@@ -178,6 +202,7 @@ export class DeploymentsService {
   async deploy(userId: string, dto: CreateDeploymentDto): Promise<Deployment> {
     const model = dto.model ?? DeploymentsService.DEFAULT_MODEL;
     await this.validateModel(model);
+    await this.validateSkills(dto.skills ?? []);
 
     const aiApiKey = this.getAiApiKey(model);
 
@@ -191,9 +216,12 @@ export class DeploymentsService {
         slackAppToken: dto.slackAppToken ?? null,
         model,
         systemPrompt: dto.systemPrompt ?? null,
+        skills: dto.skills ?? [],
         status: 'DEPLOYING',
       },
     });
+
+    const skillSlugs = deployment.skills;
 
     // Create volume directory for persistent storage
     const volumePath = this.ensureVolumePath(deployment.id);
@@ -218,6 +246,7 @@ export class DeploymentsService {
           ...this.getPlatformEnvVars(),
           ...(dto.systemPrompt ? { SYSTEM_PROMPT: dto.systemPrompt } : {}),
           ...(dto.slackAppToken ? { SLACK_APP_TOKEN: dto.slackAppToken } : {}),
+          ...(skillSlugs.length > 0 ? { SKILLS: skillSlugs.join(',') } : {}),
         },
         name: `bot_${deployment.id.slice(0, 8)}`,
         volumePath,
@@ -260,6 +289,31 @@ export class DeploymentsService {
       await this.validateModel(dto.model);
     }
 
+    if (dto.skills !== undefined) {
+      await this.validateSkills(dto.skills);
+    }
+
+    const skillsChanged =
+      dto.skills !== undefined &&
+      (dto.skills.length !== deployment.skills.length ||
+        dto.skills.some((s, i) => s !== deployment.skills[i]));
+
+    // Enforce 1-hour cooldown between skill changes
+    if (skillsChanged && deployment.lastSkillsChangedAt) {
+      const elapsed = Date.now() - deployment.lastSkillsChangedAt.getTime();
+      if (elapsed < DeploymentsService.SKILLS_COOLDOWN_MS) {
+        const remainingMin = Math.ceil((DeploymentsService.SKILLS_COOLDOWN_MS - elapsed) / 60_000);
+        throw new BadRequestException({
+          errors: [
+            {
+              code: ErrorCodes.DEPLOY.SKILLS_COOLDOWN,
+              message: `Skills can be changed in ${remainingMin} minute${remainingMin === 1 ? '' : 's'}`,
+            },
+          ],
+        });
+      }
+    }
+
     let needsRestart =
       (dto.model !== undefined && dto.model !== deployment.model) ||
       (dto.systemPrompt !== undefined && dto.systemPrompt !== deployment.systemPrompt);
@@ -269,6 +323,8 @@ export class DeploymentsService {
     if (dto.botName !== undefined) updateData.botName = dto.botName;
     if (dto.model !== undefined) updateData.model = dto.model;
     if (dto.systemPrompt !== undefined) updateData.systemPrompt = dto.systemPrompt;
+    if (dto.skills !== undefined) updateData.skills = dto.skills;
+    if (skillsChanged) updateData.lastSkillsChangedAt = new Date();
 
     const updated = await this.prisma.deployment.update({
       where: { id: deployment.id },
@@ -295,6 +351,7 @@ export class DeploymentsService {
     if (dto.model !== undefined && dto.model !== deployment.model) changes.push('model');
     if (dto.systemPrompt !== undefined && dto.systemPrompt !== deployment.systemPrompt)
       changes.push('system prompt');
+    if (skillsChanged) changes.push('skills');
     if (dto.soulMd !== undefined) changes.push('personality');
     if (dto.agentsMd !== undefined) changes.push('agent instructions');
     if (dto.toolsMd !== undefined) changes.push('tool guidance');
@@ -308,9 +365,14 @@ export class DeploymentsService {
       );
     }
 
+    // Skills changes always trigger a full container recreate (env vars must change)
+    if (skillsChanged && deployment.containerId) {
+      return this.recreateContainer(updated, 'Bot restarting (skills changed)...');
+    }
+
     // Restart container if config changed and bot is active
     if (needsRestart && (deployment.status === 'RUNNING' || deployment.status === 'DEPLOYING')) {
-      return this.restart(userId, deploymentId);
+      return this.recreateContainer(updated, 'Bot restarting...');
     }
 
     return updated;
@@ -356,41 +418,25 @@ export class DeploymentsService {
     return this.readWorkspaceFiles(deployment.volumePath);
   }
 
-  private static readonly RESTART_COOLDOWN_MS = 30 * 60 * 1000;
-
-  /** Restart a deployment: stop old container, create new one, re-register webhook. */
-  async restart(userId: string, deploymentId: string): Promise<Deployment> {
-    const deployment = await this.findOneByUser(userId, deploymentId);
-
-    // Enforce 30-minute cooldown between restarts
-    if (deployment.lastRestartedAt) {
-      const elapsed = Date.now() - deployment.lastRestartedAt.getTime();
-      if (elapsed < DeploymentsService.RESTART_COOLDOWN_MS) {
-        const remainingMin = Math.ceil((DeploymentsService.RESTART_COOLDOWN_MS - elapsed) / 60_000);
-        throw new BadRequestException({
-          errors: [
-            {
-              code: ErrorCodes.DEPLOY.RESTART_COOLDOWN,
-              message: `Please wait ${remainingMin} minute${remainingMin === 1 ? '' : 's'} before restarting again`,
-            },
-          ],
-        });
-      }
-    }
-
+  /** Recreate a deployment's container: stop old, create new with current DB state. */
+  private async recreateContainer(
+    deployment: Deployment,
+    activityMessage: string,
+  ): Promise<Deployment> {
     // Clean up old container by ID
     if (deployment.containerId) {
       await this.dockerService.stopContainer(deployment.containerId);
       await this.dockerService.removeContainer(deployment.containerId);
     }
 
-    // Also clean up any stale container with the expected name (e.g. from a previous failed attempt)
+    // Also clean up any stale container with the expected name
     const containerName = `bot_${deployment.id.slice(0, 8)}`;
     await this.dockerService.removeContainerByName(containerName);
 
-    // Ensure volume path exists (may have been created on initial deploy)
+    // Ensure volume path exists
     const volumePath = deployment.volumePath ?? this.ensureVolumePath(deployment.id);
 
+    const skillSlugs = deployment.skills;
     const aiApiKey = this.getAiApiKey(deployment.model);
 
     // Create new container
@@ -409,8 +455,9 @@ export class DeploymentsService {
           ...this.getPlatformEnvVars(),
           ...(deployment.systemPrompt ? { SYSTEM_PROMPT: deployment.systemPrompt } : {}),
           ...(deployment.slackAppToken ? { SLACK_APP_TOKEN: deployment.slackAppToken } : {}),
+          ...(skillSlugs.length > 0 ? { SKILLS: skillSlugs.join(',') } : {}),
         },
-        name: `bot_${deployment.id.slice(0, 8)}`,
+        name: containerName,
         volumePath,
       });
       containerId = result.containerId;
@@ -442,8 +489,27 @@ export class DeploymentsService {
         lastRestartedAt: new Date(),
       },
     });
-    await this.activityService.logEvent(deployment.id, 'RESTARTED', 'Bot restarting...');
+    await this.activityService.logEvent(deployment.id, 'RESTARTED', activityMessage);
     return updated;
+  }
+
+  /** Restart a deployment: stop old container, create new one, re-register webhook. */
+  async restart(userId: string, deploymentId: string): Promise<Deployment> {
+    const deployment = await this.findOneByUser(userId, deploymentId);
+
+    // Only allow restart for FAILED or STOPPED bots
+    if (deployment.status === 'RUNNING') {
+      throw new BadRequestException({
+        errors: [
+          {
+            code: ErrorCodes.DEPLOY.ALREADY_RUNNING,
+            message: 'Bot is already running',
+          },
+        ],
+      });
+    }
+
+    return this.recreateContainer(deployment, 'Bot restarting...');
   }
 
   /** Stop a deployment: remove container, mark as STOPPED. */

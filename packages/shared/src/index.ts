@@ -61,4 +61,7 @@ export type {
   PromptTemplateResponse,
 } from './types/api-contracts.js';
 
+export { ClawHubSkillSchema, ClawHubSkillsResponseSchema } from './schemas/skills.js';
+export type { ClawHubSkill, ClawHubSkillsResponse } from './schemas/skills.js';
+
 export { ErrorCodes } from './errors/codes.js';

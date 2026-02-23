@@ -1,5 +1,3 @@
-'use client';
-
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { deploymentsApi, modelsApi, billingApi, usageApi, templatesApi } from '@/lib/api-client';
 import type {

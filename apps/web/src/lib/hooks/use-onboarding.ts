@@ -1,5 +1,3 @@
-'use client';
-
 import { useCallback } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { useDeployments } from '@/lib/hooks/use-deployments';

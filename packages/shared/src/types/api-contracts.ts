@@ -7,12 +7,14 @@ export interface CreateDeploymentRequest {
   slackAppToken?: string;
   model: string;
   systemPrompt?: string;
+  skills?: string[];
 }
 
 export interface UpdateDeploymentRequest {
   botName?: string;
   model?: string;
   systemPrompt?: string | null;
+  skills?: string[];
   soulMd?: string | null;
   agentsMd?: string | null;
   toolsMd?: string | null;
@@ -27,7 +29,9 @@ export interface DeploymentResponse {
   platform: string;
   model: string;
   status: string;
+  skills: string[];
   webhookUrl: string | null;
+  lastSkillsChangedAt: string | null;
   createdAt: string;
   updatedAt: string;
   systemPrompt: string | null;

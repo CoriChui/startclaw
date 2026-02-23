@@ -1,5 +1,3 @@
-'use client';
-
 import { CreditCard, ExternalLink, Loader2 } from 'lucide-react';
 import type { AuthUserSubscription } from '@startclaw/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';

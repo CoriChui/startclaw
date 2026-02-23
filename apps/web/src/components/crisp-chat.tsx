@@ -1,10 +1,8 @@
-'use client';
-
 import { useEffect } from 'react';
 import { Crisp } from 'crisp-sdk-web';
 import { useAuth } from '@/lib/auth-context';
 
-const CRISP_WEBSITE_ID = process.env.NEXT_PUBLIC_CRISP_WEBSITE_ID;
+const CRISP_WEBSITE_ID = import.meta.env.VITE_CRISP_WEBSITE_ID;
 
 /** Loads the Crisp chat widget and identifies logged-in users. */
 export function CrispChat() {

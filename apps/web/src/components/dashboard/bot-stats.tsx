@@ -1,5 +1,3 @@
-'use client';
-
 import { Bot } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { useDeployments } from '@/lib/hooks/use-deployments';

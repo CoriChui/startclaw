@@ -29,6 +29,7 @@ model User {
   passwordHash     String?        @map("password_hash")
   googleId         String?        @unique @map("google_id")
   stripeCustomerId String?        @map("stripe_customer_id")
+  selectedSkills   Json           @default("[]") @map("selected_skills")
   createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -50,9 +51,11 @@ model Deployment {
   systemPrompt       String?          @map("system_prompt")
   status             DeploymentStatus @map("status")
   slackAppToken String?          @map("slack_app_token")
+  skills        String[]         @default([]) @map("skills")
   webhookUrl    String?          @map("webhook_url")
   volumePath    String?          @map("volume_path")
-  lastRestartedAt DateTime?      @map("last_restarted_at") @db.Timestamptz
+  lastRestartedAt     DateTime?  @map("last_restarted_at") @db.Timestamptz
+  lastSkillsChangedAt DateTime?  @map("last_skills_changed_at") @db.Timestamptz
   createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -163,3 +166,21 @@ model ModelPrice {
 
   @@map("model_prices")
 }
+
+model ClawHubSkill {
+  slug            String   @id @map("slug")
+  displayName     String   @map("display_name")
+  summary         String   @map("summary")
+  category        String   @map("category")
+  downloads       Int      @default(0) @map("downloads")
+  stars           Int      @default(0) @map("stars")
+  installsCurrent Int      @default(0) @map("installs_current")
+  version         String?  @map("version")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([category])
+  @@index([downloads])
+  @@map("clawhub_skills")
+}
+

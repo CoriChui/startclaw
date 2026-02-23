@@ -1,5 +1,3 @@
-'use client';
-
 import { MessageCircle, Users, Hash } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { useConversationStats } from '@/lib/hooks/use-deployments';

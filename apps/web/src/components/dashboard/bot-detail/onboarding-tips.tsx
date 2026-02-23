@@ -1,5 +1,3 @@
-'use client';
-
 import { useState, useEffect } from 'react';
 import { X, ArrowRight, Globe, Settings, Clock, Activity } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';

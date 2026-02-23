@@ -21,9 +21,11 @@ export interface Deployment {
   model: string;
   systemPrompt: string | null;
   status: DeploymentStatus;
+  skills: string[];
   webhookUrl: string | null;
   volumePath: string | null;
   lastRestartedAt: Date | null;
+  lastSkillsChangedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }

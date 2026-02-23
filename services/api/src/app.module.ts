@@ -9,6 +9,7 @@ import { ModelsModule } from './modules/models/models.module.js';
 import { BillingModule } from './billing/billing.module.js';
 import { UsageModule } from './modules/usage/usage.module.js';
 import { TemplatesModule } from './modules/templates/templates.module.js';
+import { ClawHubModule } from './modules/clawhub/clawhub.module.js';
 import { configuration } from './config/configuration.js';
 
 @Module({
@@ -26,6 +27,7 @@ import { configuration } from './config/configuration.js';
     BillingModule,
     UsageModule,
     TemplatesModule,
+    ClawHubModule,
   ],
 })
 export class AppModule {}

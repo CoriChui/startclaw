@@ -17,6 +17,8 @@ import type {
   UsageHistoryItem,
   ModelInfo,
   PromptTemplateResponse,
+  ClawHubSkill,
+  ClawHubSkillsResponse,
 } from '@startclaw/shared';
 
 export type {
@@ -34,9 +36,10 @@ export type {
   UsageHistoryItem,
   ModelInfo,
   PromptTemplateResponse,
+  ClawHubSkillsResponse,
 };
 
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api';
+const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
 
 const TOKEN_KEY = 'startclaw_token';
 
@@ -212,5 +215,29 @@ export const usageApi = {
   },
   getConversationStats(deploymentId: string): Promise<ConversationStats> {
     return apiClient<ConversationStats>(`/deployments/${deploymentId}/stats`);
+  },
+};
+
+export const userSkillsApi = {
+  get(): Promise<ClawHubSkill[]> {
+    return apiClient<ClawHubSkill[]>('/users/me/skills');
+  },
+  save(slugs: string[]): Promise<ClawHubSkill[]> {
+    return apiClient<ClawHubSkill[]>('/users/me/skills', { method: 'PUT', body: { slugs } });
+  },
+};
+
+export const clawHubApi = {
+  listSkills(params?: {
+    offset?: number;
+    limit?: number;
+    category?: string;
+  }): Promise<ClawHubSkillsResponse> {
+    const searchParams = new URLSearchParams();
+    if (params?.offset != null) searchParams.set('offset', String(params.offset));
+    if (params?.limit != null) searchParams.set('limit', String(params.limit));
+    if (params?.category) searchParams.set('category', params.category);
+    const qs = searchParams.toString();
+    return apiClient<ClawHubSkillsResponse>(`/clawhub/skills${qs ? `?${qs}` : ''}`);
   },
 };

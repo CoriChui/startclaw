@@ -1,10 +1,7 @@
-'use client';
-
-import Image from 'next/image';
-import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
-import { Bot, BookOpen, LogOut } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
+import { Bot, BookOpen, Puzzle, LogOut } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
+import { clearToken } from '@/lib/api-client';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -13,17 +10,17 @@ import { cn } from '@/lib/utils';
 
 const navItems = [
   { icon: Bot, label: 'Bots', href: '/dashboard' },
+  { icon: Puzzle, label: 'Skills', href: '/dashboard/skills' },
   { icon: BookOpen, label: 'Knowledge Base', href: '/dashboard/support' },
 ];
 
 export function Sidebar() {
-  const pathname = usePathname();
-  const router = useRouter();
-  const { user, logout } = useAuth();
+  const { pathname } = useLocation();
+  const { user } = useAuth();
 
   function handleSignOut() {
-    logout();
-    router.replace('https://startclaw.ai');
+    clearToken();
+    window.location.href = 'https://startclaw.ai';
   }
 
   function isActive(href: string) {
@@ -44,11 +41,8 @@ export function Sidebar() {
   return (
     <aside className="hidden w-64 shrink-0 border-r border-border bg-card md:flex md:flex-col">
       <div className="flex h-16 items-center px-6">
-        <Link
-          href="/dashboard"
-          className="flex items-center gap-2 text-lg font-bold tracking-tight"
-        >
-          <Image src="/logo.png" alt="StartClaw" width={28} height={28} />
+        <Link to="/dashboard" className="flex items-center gap-2 text-lg font-bold tracking-tight">
+          <img src="/logo.png" alt="StartClaw" width={28} height={28} />
           StartClaw
         </Link>
       </div>
@@ -58,7 +52,7 @@ export function Sidebar() {
           {navItems.map((item) => (
             <Link
               key={item.href}
-              href={item.href}
+              to={item.href}
               className={cn(
                 'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
                 isActive(item.href)

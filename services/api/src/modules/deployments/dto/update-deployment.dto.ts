@@ -1,5 +1,13 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, MaxLength, ValidateIf } from 'class-validator';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsIn,
+  IsOptional,
+  IsString,
+  MaxLength,
+  ValidateIf,
+} from 'class-validator';
 
 export class UpdateDeploymentDto {
   @ApiPropertyOptional()
@@ -20,6 +28,13 @@ export class UpdateDeploymentDto {
   @IsString()
   @MaxLength(4000)
   systemPrompt?: string | null;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @ArrayMaxSize(3)
+  skills?: string[];
 
   @ApiPropertyOptional()
   @ValidateIf((_o, value) => value !== null)

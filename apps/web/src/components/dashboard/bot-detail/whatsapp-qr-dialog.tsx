@@ -1,5 +1,3 @@
-'use client';
-
 import { useState, useEffect, useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Loader2, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';

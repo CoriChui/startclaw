@@ -1,7 +1,5 @@
-'use client';
-
-import Link from 'next/link';
-import { Loader2, MessageCircle, Hash, DollarSign } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Loader2, MessageCircle, Hash, Phone, DollarSign } from 'lucide-react';
 import { DeploymentStatus, Platform } from '@startclaw/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -26,20 +24,36 @@ function StatusBadge({ status }: { status: DeploymentStatus }) {
 }
 
 function PlatformBadge({ platform }: { platform?: string }) {
-  if (platform === Platform.DISCORD) {
-    return (
-      <Badge variant="outline" className="gap-1">
-        <Hash className="h-3 w-3" />
-        Discord
-      </Badge>
-    );
+  switch (platform) {
+    case Platform.DISCORD:
+      return (
+        <Badge variant="outline" className="gap-1">
+          <Hash className="h-3 w-3" />
+          Discord
+        </Badge>
+      );
+    case Platform.WHATSAPP:
+      return (
+        <Badge variant="outline" className="gap-1">
+          <Phone className="h-3 w-3" />
+          WhatsApp
+        </Badge>
+      );
+    case Platform.SLACK:
+      return (
+        <Badge variant="outline" className="gap-1">
+          <Hash className="h-3 w-3" />
+          Slack
+        </Badge>
+      );
+    default:
+      return (
+        <Badge variant="outline" className="gap-1">
+          <MessageCircle className="h-3 w-3" />
+          Telegram
+        </Badge>
+      );
   }
-  return (
-    <Badge variant="outline" className="gap-1">
-      <MessageCircle className="h-3 w-3" />
-      Telegram
-    </Badge>
-  );
 }
 
 function UsageBadge({ deploymentId }: { deploymentId: string }) {
@@ -68,7 +82,7 @@ function DeploymentCard({
   deployment: ReturnType<typeof useDeployments>['data'] extends (infer T)[] | undefined ? T : never;
 }) {
   return (
-    <Link href={`/dashboard/bots/${deployment.id}`}>
+    <Link to={`/dashboard/bots/${deployment.id}`}>
       <Card className="transition-colors hover:border-primary/40 cursor-pointer">
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
           <CardTitle className="text-base font-semibold">{deployment.botName}</CardTitle>
