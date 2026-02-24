@@ -1,3 +1,6 @@
+warn The configuration property `package.json#prisma` is deprecated and will be removed in Prisma 7. Please migrate to a Prisma config file (e.g., `prisma.config.ts`).
+For more information, see: https://pris.ly/prisma-config
+
 -- CreateSchema
 CREATE SCHEMA IF NOT EXISTS "public";
 
@@ -211,3 +214,4 @@ ALTER TABLE "usage_records" ADD CONSTRAINT "usage_records_deployment_id_fkey" FO
 
 -- AddForeignKey
 ALTER TABLE "deployment_events" ADD CONSTRAINT "deployment_events_deployment_id_fkey" FOREIGN KEY ("deployment_id") REFERENCES "deployments"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
