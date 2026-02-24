@@ -86,8 +86,8 @@ export class DeploymentsService {
     const dataDir = this.configService.get('openclaw.dataDir', { infer: true });
     const volumePath = resolve(join(dataDir, deploymentId, 'openclaw'));
     mkdirSync(volumePath, { recursive: true });
-    // Bot container runs as botuser (uid 1000) — ensure it can write to the volume
-    chownSync(volumePath, 1000, 1000);
+    // Bot container runs as botuser (uid 1001) — ensure it can write to the volume
+    chownSync(volumePath, 1001, 1001);
     return volumePath;
   }
 
