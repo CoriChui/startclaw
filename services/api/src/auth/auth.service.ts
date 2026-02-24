@@ -87,14 +87,61 @@ export class AuthService {
       throw new UnauthorizedException(ErrorCodes.AUTH.GOOGLE_AUTH_FAILED);
     }
 
-    let user = await this.usersService.findByGoogleId(payload.sub);
+    return this.findOrCreateGoogleUser(payload.sub, payload.email, payload.name, payload.picture);
+  }
+
+  /** Exchange a Google authorization code for tokens, then find or create the user. */
+  async exchangeGoogleCode(code: string): Promise<AuthResult> {
+    const clientId = this.configService.get('google.clientId', { infer: true });
+    const clientSecret = this.configService.get('google.clientSecret', { infer: true });
+    const frontendUrl = this.configService.get('frontendUrl', { infer: true });
+
+    const redirectUri = new URL(
+      '/api/auth/google/redirect',
+      frontendUrl.replace('://app.', '://api.'),
+    ).toString();
+
+    const tokenClient = new OAuth2Client(clientId, clientSecret, redirectUri);
+
+    const { tokens } = await tokenClient.getToken(code).catch(() => {
+      throw new UnauthorizedException(ErrorCodes.AUTH.GOOGLE_AUTH_FAILED);
+    });
+
+    if (!tokens.id_token) {
+      throw new UnauthorizedException(ErrorCodes.AUTH.GOOGLE_AUTH_FAILED);
+    }
+
+    const ticket = await tokenClient
+      .verifyIdToken({
+        idToken: tokens.id_token,
+        audience: clientId,
+      })
+      .catch(() => {
+        throw new UnauthorizedException(ErrorCodes.AUTH.GOOGLE_AUTH_FAILED);
+      });
+
+    const payload = ticket.getPayload();
+    if (!payload?.sub || !payload.email) {
+      throw new UnauthorizedException(ErrorCodes.AUTH.GOOGLE_AUTH_FAILED);
+    }
+
+    return this.findOrCreateGoogleUser(payload.sub, payload.email, payload.name, payload.picture);
+  }
+
+  private async findOrCreateGoogleUser(
+    googleId: string,
+    email: string,
+    name?: string | null,
+    avatarUrl?: string | null,
+  ): Promise<AuthResult> {
+    let user = await this.usersService.findByGoogleId(googleId);
 
     if (!user) {
       user = await this.usersService.create({
-        email: payload.email,
-        name: payload.name ?? null,
-        avatarUrl: payload.picture ?? null,
-        googleId: payload.sub,
+        email,
+        name: name ?? null,
+        avatarUrl: avatarUrl ?? null,
+        googleId,
       });
     }
 

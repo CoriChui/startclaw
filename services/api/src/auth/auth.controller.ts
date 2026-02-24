@@ -1,7 +1,25 @@
-import { Body, Controller, Get, HttpCode, Post, Res, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Logger,
+  Post,
+  Query,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  ApiBearerAuth,
+  ApiExcludeEndpoint,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { User } from '@prisma/client';
 import type { Response } from 'express';
+import type { AppConfig } from '../config/configuration.js';
 import { ApiResponseDto } from '../common/dto/api-response.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuthService } from './auth.service.js';
@@ -21,15 +39,19 @@ function cookieOptions(isProduction: boolean) {
     sameSite: 'lax' as const,
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
     path: '/',
+    ...(isProduction && { domain: '.startclaw.ai' }),
   };
 }
 
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
+  private readonly logger = new Logger(AuthController.name);
+
   constructor(
     private readonly authService: AuthService,
     private readonly prisma: PrismaService,
+    private readonly configService: ConfigService<AppConfig, true>,
   ) {}
 
   @Post('register')
@@ -73,6 +95,22 @@ export class AuthController {
     const result = await this.authService.validateGoogleToken(dto.idToken);
     res.cookie(COOKIE_NAME, result.token, cookieOptions(process.env.NODE_ENV === 'production'));
     return ApiResponseDto.ok(result);
+  }
+
+  @Get('google/redirect')
+  @ApiExcludeEndpoint()
+  async googleRedirect(@Query('code') code: string, @Res() res: Response): Promise<void> {
+    const frontendUrl = this.configService.get('frontendUrl', { infer: true });
+    const isProduction = process.env.NODE_ENV === 'production';
+
+    try {
+      const result = await this.authService.exchangeGoogleCode(code);
+      res.cookie(COOKIE_NAME, result.token, cookieOptions(isProduction));
+      res.redirect(302, `${frontendUrl}/dashboard`);
+    } catch (error) {
+      this.logger.error('Google OAuth redirect failed', error);
+      res.redirect(302, `${frontendUrl}/login?error=google_auth_failed`);
+    }
   }
 
   @Post('logout')
