@@ -6,7 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { mkdirSync, rmSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, rmSync, readFileSync, writeFileSync, existsSync, chownSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ErrorCodes } from '@startclaw/shared';
 import { encrypt, decrypt } from '../../common/crypto.js';
@@ -86,6 +86,8 @@ export class DeploymentsService {
     const dataDir = this.configService.get('openclaw.dataDir', { infer: true });
     const volumePath = resolve(join(dataDir, deploymentId, 'openclaw'));
     mkdirSync(volumePath, { recursive: true });
+    // Bot container runs as botuser (uid 1000) — ensure it can write to the volume
+    chownSync(volumePath, 1000, 1000);
     return volumePath;
   }
 

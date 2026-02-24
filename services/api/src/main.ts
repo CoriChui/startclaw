@@ -45,6 +45,11 @@ async function bootstrap() {
 
   const isProduction = process.env.NODE_ENV === 'production';
 
+  // Trust Nginx reverse proxy (X-Forwarded-For) for correct client IP in rate limiting
+  if (isProduction) {
+    (app.getHttpAdapter().getInstance() as import('express').Express).set('trust proxy', 1);
+  }
+
   app.enableCors({
     origin: isProduction ? 'https://app.startclaw.ai' : 'http://localhost:3001',
     credentials: true,
