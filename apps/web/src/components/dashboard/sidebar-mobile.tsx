@@ -1,7 +1,6 @@
 import { Link, useLocation } from 'react-router-dom';
 import { Bot, BookOpen, Puzzle, LogOut } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
-import { clearToken } from '@/lib/api-client';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
@@ -17,11 +16,11 @@ const navItems = [
 
 export function SidebarMobile() {
   const { pathname } = useLocation();
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const { isOpen, close } = useSidebar();
 
   function handleSignOut() {
-    clearToken();
+    logout();
     window.location.href = 'https://startclaw.ai';
   }
 

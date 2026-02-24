@@ -1,14 +1,69 @@
 services:
+  # ── Static infrastructure ─────────────────────────────────────
   postgres:
     image: postgres:16
+    restart: unless-stopped
     ports:
-      - "5432:5432"
+      - '5432:5432'
     environment:
       POSTGRES_USER: startclaw
-      POSTGRES_PASSWORD: startclaw
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: startclaw_db
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U startclaw -d startclaw_db']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - startclaw-internal
 
+  # ── API (production only — run via "turbo dev" for local dev) ──
+  #
+  # Usage:
+  #   docker compose --profile production up -d
+  #
+  # Migrations must be run separately before first start:
+  #   docker compose --profile production run --rm api \
+  #     node_modules/.bin/prisma migrate deploy --schema services/api/prisma/schema.prisma
+  api:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: services/api/.env
+    environment:
+      # Override to resolve postgres by service name inside Docker network
+      DATABASE_URL: postgresql://startclaw:${POSTGRES_PASSWORD}@postgres:5432/startclaw_db
+      NODE_ENV: production
+      OPENCLAW_DATA_DIR: /var/lib/startclaw/bots
+    ports:
+      - '3000:3000'
+    volumes:
+      # Docker socket: required for Dockerode to manage user bot containers
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Persistent volume for bot data (openclaw workspace files, sessions, etc.)
+      - bot-data:/var/lib/startclaw/bots
+    networks:
+      - startclaw-internal
+    profiles:
+      - production
+
+# ── Volumes ────────────────────────────────────────────────────
 volumes:
   pgdata:
+  bot-data:
+
+# ── Networks ───────────────────────────────────────────────────
+# startclaw-internal: shared by postgres + api.
+# Per-bot networks (net_<deploymentId>) are created dynamically by
+# Dockerode and are NOT defined here — they're ephemeral and managed
+# by the API's DeploymentsService.
+networks:
+  startclaw-internal:
+    driver: bridge

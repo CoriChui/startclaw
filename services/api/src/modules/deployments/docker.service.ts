@@ -6,6 +6,7 @@ interface CreateContainerOptions {
   envVars: Record<string, string>;
   name: string;
   volumePath?: string;
+  networkName?: string;
 }
 
 @Injectable()
@@ -17,8 +18,31 @@ export class DockerService {
     this.docker = new Docker();
   }
 
+  private static readonly SENSITIVE_ENV_KEYS = new Set([
+    'PLATFORM_TOKEN',
+    'AI_API_KEY',
+    'OPENAI_API_KEY',
+    'ANTHROPIC_API_KEY',
+    'GEMINI_API_KEY',
+    'SLACK_APP_TOKEN',
+    'BRAVE_API_KEY',
+    'SYSTEM_PROMPT',
+  ]);
+
+  private sanitizeEnvVars(envVars: Record<string, string>): Record<string, string> {
+    const sanitized: Record<string, string> = {};
+    for (const [key, value] of Object.entries(envVars)) {
+      sanitized[key] = DockerService.SENSITIVE_ENV_KEYS.has(key) ? '***' : value;
+    }
+    return sanitized;
+  }
+
   /** Create and start a Docker container with resource limits. */
   async createContainer(options: CreateContainerOptions): Promise<{ containerId: string }> {
+    this.logger.debug(
+      `Creating container ${options.name} with image=${options.imageName}, env=${JSON.stringify(this.sanitizeEnvVars(options.envVars))}`,
+    );
+
     const binds: string[] = [];
     if (options.volumePath) {
       binds.push(`${options.volumePath}:/home/botuser/.openclaw`);
@@ -35,6 +59,9 @@ export class DockerService {
         RestartPolicy: { Name: 'always' },
         Binds: binds.length > 0 ? binds : undefined,
       },
+      ...(options.networkName
+        ? { NetworkingConfig: { EndpointsConfig: { [options.networkName]: {} } } }
+        : {}),
     });
 
     await container.start();
@@ -195,6 +222,33 @@ export class DockerService {
         reject(err);
       });
     });
+  }
+
+  /** Create an isolated bridge network. Idempotent — ignores "already exists". */
+  async createNetwork(name: string): Promise<void> {
+    try {
+      await this.docker.createNetwork({ Name: name, Driver: 'bridge' });
+      this.logger.debug(`Network ${name} created`);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!message.includes('already exists')) {
+        throw error;
+      }
+    }
+  }
+
+  /** Remove a network. Ignores "not found" errors. */
+  async removeNetwork(name: string): Promise<void> {
+    try {
+      const network = this.docker.getNetwork(name);
+      await network.remove();
+      this.logger.debug(`Network ${name} removed`);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!message.includes('No such network')) {
+        throw error;
+      }
+    }
   }
 
   /** Strip Docker stream multiplexing headers from log output. */

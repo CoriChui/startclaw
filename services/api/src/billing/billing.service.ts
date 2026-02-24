@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Stripe from 'stripe';
+import { ErrorCodes } from '@startclaw/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AppConfig } from '../config/configuration.js';
 import { DeploymentsService } from '../modules/deployments/deployments.service.js';
@@ -28,7 +29,9 @@ export class BillingService {
 
   private getStripe(): Stripe {
     if (!this.stripe) {
-      throw new BadRequestException('BILLING.STRIPE_ERROR');
+      throw new BadRequestException({
+        errors: [{ code: ErrorCodes.BILLING.STRIPE_ERROR, message: 'Stripe is not configured' }],
+      });
     }
     return this.stripe;
   }
@@ -75,13 +78,17 @@ export class BillingService {
       customer: customerId,
       mode: 'subscription',
       line_items: [{ price: priceId, quantity: 1 }],
-      success_url: `${this.frontendUrl}/dashboard`,
+      success_url: `${this.frontendUrl}/dashboard?checkout=success`,
       cancel_url: `${this.frontendUrl}/dashboard`,
       metadata,
     });
 
     if (!session.url) {
-      throw new BadRequestException('BILLING.STRIPE_ERROR');
+      throw new BadRequestException({
+        errors: [
+          { code: ErrorCodes.BILLING.STRIPE_ERROR, message: 'Failed to create checkout session' },
+        ],
+      });
     }
 
     return session.url;
@@ -126,7 +133,14 @@ export class BillingService {
     try {
       event = this.getStripe().webhooks.constructEvent(rawBody, signature, webhookSecret);
     } catch {
-      throw new BadRequestException('BILLING.WEBHOOK_VERIFICATION_FAILED');
+      throw new BadRequestException({
+        errors: [
+          {
+            code: ErrorCodes.BILLING.WEBHOOK_VERIFICATION_FAILED,
+            message: 'Webhook signature verification failed',
+          },
+        ],
+      });
     }
 
     // Idempotency: skip already-processed events
@@ -403,10 +417,24 @@ export class BillingService {
       where: { deploymentId },
     });
     if (!subscription || subscription.userId !== userId) {
-      throw new BadRequestException('BILLING.NO_ACTIVE_SUBSCRIPTION');
+      throw new BadRequestException({
+        errors: [
+          {
+            code: ErrorCodes.BILLING.NO_ACTIVE_SUBSCRIPTION,
+            message: 'No active subscription for this deployment',
+          },
+        ],
+      });
     }
     if (subscription.status !== 'active') {
-      throw new BadRequestException('BILLING.SUBSCRIPTION_NOT_ACTIVE');
+      throw new BadRequestException({
+        errors: [
+          {
+            code: ErrorCodes.BILLING.SUBSCRIPTION_NOT_ACTIVE,
+            message: 'Subscription is not active',
+          },
+        ],
+      });
     }
 
     const priceId = this.getTopupPriceId(amount);
@@ -444,7 +472,11 @@ export class BillingService {
     });
 
     if (!session.url) {
-      throw new BadRequestException('BILLING.STRIPE_ERROR');
+      throw new BadRequestException({
+        errors: [
+          { code: ErrorCodes.BILLING.STRIPE_ERROR, message: 'Failed to create checkout session' },
+        ],
+      });
     }
 
     return session.url;
@@ -497,7 +529,14 @@ export class BillingService {
     };
     const priceId = priceMap[amount];
     if (!priceId) {
-      throw new BadRequestException('BILLING.INVALID_TOPUP_AMOUNT');
+      throw new BadRequestException({
+        errors: [
+          {
+            code: ErrorCodes.BILLING.INVALID_TOPUP_AMOUNT,
+            message: 'Invalid top-up amount',
+          },
+        ],
+      });
     }
     return priceId;
   }
@@ -512,7 +551,9 @@ export class BillingService {
       this.logger.error(
         `Invalid priceId: received="${priceId}", allowed=${JSON.stringify(allowedPriceIds)}`,
       );
-      throw new BadRequestException('BILLING.INVALID_PLAN');
+      throw new BadRequestException({
+        errors: [{ code: ErrorCodes.BILLING.INVALID_PLAN, message: 'Invalid subscription plan' }],
+      });
     }
   }
 }

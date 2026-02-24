@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 
 import { DashboardHeader } from '@/components/dashboard/dashboard-header';
@@ -13,6 +15,15 @@ const PRO_PRICE_ID = import.meta.env.VITE_STRIPE_PRO_PRICE_ID ?? '';
 
 export default function BotsPage() {
   const { showOnboarding, isLoading, clearOnboarding } = useOnboarding();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  useEffect(() => {
+    if (searchParams.get('checkout') === 'success') {
+      fbq('track', 'Subscribe', { currency: 'USD', value: 50.0 });
+      searchParams.delete('checkout');
+      setSearchParams(searchParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const checkoutMutation = useCreateCheckoutSession();
   const { data: deployments } = useDeployments();

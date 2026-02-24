@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { User } from '@prisma/client';
 import type { ClawHubSkill } from '@startclaw/shared';
 import { ErrorCodes } from '@startclaw/shared';
@@ -44,7 +44,12 @@ export class UsersService {
 
   /** Get the user's saved skills as full ClawHubSkill objects (joined from DB). */
   async getSelectedSkills(userId: string): Promise<ClawHubSkill[]> {
-    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      throw new NotFoundException({
+        errors: [{ code: ErrorCodes.AUTH.USER_NOT_FOUND, message: 'User not found' }],
+      });
+    }
     const slugs = user.selectedSkills as unknown as string[];
     if (!Array.isArray(slugs) || slugs.length === 0) return [];
 

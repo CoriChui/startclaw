@@ -1,4 +1,4 @@
-import { Body, Controller, Post, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { RawBodyRequest } from '@nestjs/common';
 import type { Request } from 'express';
@@ -75,7 +75,10 @@ export class BillingController {
     @Req() req: RawBodyRequest<Request>,
   ): Promise<ApiResponseDto<{ received: boolean }>> {
     const signature = req.headers['stripe-signature'] as string;
-    await this.billingService.handleWebhookEvent(req.rawBody!, signature);
+    if (!req.rawBody) {
+      throw new BadRequestException('Missing raw body for webhook verification');
+    }
+    await this.billingService.handleWebhookEvent(req.rawBody, signature);
     return ApiResponseDto.ok({ received: true });
   }
 }

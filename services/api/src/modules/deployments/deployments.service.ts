@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { mkdirSync, rmSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ErrorCodes } from '@startclaw/shared';
+import { encrypt, decrypt } from '../../common/crypto.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { DockerService } from './docker.service.js';
 import { GatewayService } from './gateway.service.js';
@@ -29,6 +30,18 @@ export class DeploymentsService {
     private readonly configService: ConfigService<AppConfig, true>,
     private readonly activityService: ActivityService,
   ) {}
+
+  private networkName(deploymentId: string): string {
+    return `net_${deploymentId}`;
+  }
+
+  private encryptToken(token: string): string {
+    return encrypt(token, this.configService.get('encryptionKey', { infer: true }));
+  }
+
+  private decryptToken(token: string): string {
+    return decrypt(token, this.configService.get('encryptionKey', { infer: true }));
+  }
 
   /** Resolve the platform AI API key for a given model. */
   private getAiApiKey(model: string): string {
@@ -188,8 +201,8 @@ export class DeploymentsService {
         userId,
         botName: dto.botName,
         platform: dto.platform.toUpperCase() as 'TELEGRAM' | 'DISCORD' | 'WHATSAPP' | 'SLACK',
-        platformToken: dto.platformToken,
-        slackAppToken: dto.slackAppToken ?? null,
+        platformToken: this.encryptToken(dto.platformToken),
+        slackAppToken: dto.slackAppToken ? this.encryptToken(dto.slackAppToken) : null,
         model,
         systemPrompt: dto.systemPrompt ?? null,
         skills: dto.skills ?? [],
@@ -212,8 +225,8 @@ export class DeploymentsService {
         userId,
         botName: dto.botName,
         platform: dto.platform.toUpperCase() as 'TELEGRAM' | 'DISCORD' | 'WHATSAPP' | 'SLACK',
-        platformToken: dto.platformToken,
-        slackAppToken: dto.slackAppToken ?? null,
+        platformToken: this.encryptToken(dto.platformToken),
+        slackAppToken: dto.slackAppToken ? this.encryptToken(dto.slackAppToken) : null,
         model,
         systemPrompt: dto.systemPrompt ?? null,
         skills: dto.skills ?? [],
@@ -227,8 +240,12 @@ export class DeploymentsService {
     const volumePath = this.ensureVolumePath(deployment.id);
 
     // Clean up any stale container with the expected name
-    const containerName = `bot_${deployment.id.slice(0, 8)}`;
+    const containerName = `bot_${deployment.id}`;
     await this.dockerService.removeContainerByName(containerName);
+
+    // Create isolated network for this bot
+    const netName = this.networkName(deployment.id);
+    await this.dockerService.createNetwork(netName);
 
     // Create Docker container
     let containerId: string;
@@ -248,7 +265,8 @@ export class DeploymentsService {
           ...(dto.slackAppToken ? { SLACK_APP_TOKEN: dto.slackAppToken } : {}),
           ...(skillSlugs.length > 0 ? { SKILLS: skillSlugs.join(',') } : {}),
         },
-        name: `bot_${deployment.id.slice(0, 8)}`,
+        name: `bot_${deployment.id}`,
+        networkName: netName,
         volumePath,
       });
       containerId = result.containerId;
@@ -430,7 +448,7 @@ export class DeploymentsService {
     }
 
     // Also clean up any stale container with the expected name
-    const containerName = `bot_${deployment.id.slice(0, 8)}`;
+    const containerName = `bot_${deployment.id}`;
     await this.dockerService.removeContainerByName(containerName);
 
     // Ensure volume path exists
@@ -438,6 +456,10 @@ export class DeploymentsService {
 
     const skillSlugs = deployment.skills;
     const aiApiKey = this.getAiApiKey(deployment.model);
+
+    // Ensure isolated network exists (may have been removed when bot was stopped)
+    const netName = this.networkName(deployment.id);
+    await this.dockerService.createNetwork(netName);
 
     // Create new container
     let containerId: string;
@@ -448,16 +470,19 @@ export class DeploymentsService {
         envVars: {
           NODE_OPTIONS: '--max-old-space-size=3072',
           PLATFORM_TYPE: deployment.platform.toLowerCase(),
-          PLATFORM_TOKEN: deployment.platformToken,
+          PLATFORM_TOKEN: this.decryptToken(deployment.platformToken),
           AI_MODEL: deployment.model,
           AI_API_KEY: aiApiKey,
           ...this.getProviderApiKeyEnv(deployment.model, aiApiKey),
           ...this.getPlatformEnvVars(),
           ...(deployment.systemPrompt ? { SYSTEM_PROMPT: deployment.systemPrompt } : {}),
-          ...(deployment.slackAppToken ? { SLACK_APP_TOKEN: deployment.slackAppToken } : {}),
+          ...(deployment.slackAppToken
+            ? { SLACK_APP_TOKEN: this.decryptToken(deployment.slackAppToken) }
+            : {}),
           ...(skillSlugs.length > 0 ? { SKILLS: skillSlugs.join(',') } : {}),
         },
         name: containerName,
+        networkName: netName,
         volumePath,
       });
       containerId = result.containerId;
@@ -524,11 +549,12 @@ export class DeploymentsService {
       });
     }
 
-    // Clean up container
+    // Clean up container and its isolated network
     if (deployment.containerId) {
       await this.dockerService.stopContainer(deployment.containerId);
       await this.dockerService.removeContainer(deployment.containerId);
     }
+    await this.dockerService.removeNetwork(this.networkName(deployment.id));
 
     // Update record
     const updated = await this.prisma.deployment.update({
@@ -560,6 +586,7 @@ export class DeploymentsService {
           );
         }
       }
+      await this.dockerService.removeNetwork(this.networkName(deployment.id));
       this.cleanupVolume(deployment.id);
     }
 
@@ -1004,11 +1031,12 @@ export class DeploymentsService {
     // Clean up usage records
     await this.prisma.usageRecord.deleteMany({ where: { deploymentId } });
 
-    // Clean up container if still running
+    // Clean up container and its isolated network
     if (deployment.containerId) {
       await this.dockerService.stopContainer(deployment.containerId);
       await this.dockerService.removeContainer(deployment.containerId);
     }
+    await this.dockerService.removeNetwork(this.networkName(deployment.id));
 
     // Clean up volume directory
     this.cleanupVolume(deployment.id);

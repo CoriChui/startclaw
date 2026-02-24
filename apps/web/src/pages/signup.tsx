@@ -33,6 +33,7 @@ export default function SignupPage() {
       setError(null);
       setIsSubmitting(true);
       await loginWithGoogle(idToken);
+      fbq('track', 'CompleteRegistration');
       navigate('/dashboard', { replace: true });
     } catch {
       setError('Failed to sign in. Please try again.');
@@ -65,6 +66,7 @@ export default function SignupPage() {
       setError(null);
       setIsSubmitting(true);
       await register(email, password, name || undefined);
+      fbq('track', 'CompleteRegistration');
       navigate('/dashboard', { replace: true });
     } catch (err) {
       if (err instanceof ApiClientError) {

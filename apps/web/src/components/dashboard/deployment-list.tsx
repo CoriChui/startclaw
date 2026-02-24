@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Loader2, MessageCircle, Hash, Phone, DollarSign } from 'lucide-react';
+import { AlertTriangle, Loader2, MessageCircle, Hash, Phone, DollarSign } from 'lucide-react';
 import { DeploymentStatus, Platform } from '@startclaw/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -104,12 +104,21 @@ function DeploymentCard({
 }
 
 export default function DeploymentList() {
-  const { data: deployments, isLoading } = useDeployments();
+  const { data: deployments, isLoading, error } = useDeployments();
 
   if (isLoading) {
     return (
       <div className="flex justify-center items-center py-12">
         <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="flex flex-col items-center gap-2 py-12 text-center">
+        <AlertTriangle className="h-6 w-6 text-destructive" />
+        <p className="text-sm text-destructive">Failed to load bots. Please try again later.</p>
       </div>
     );
   }

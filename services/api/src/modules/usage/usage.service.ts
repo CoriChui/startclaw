@@ -1,4 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { decrypt } from '../../common/crypto.js';
+import type { AppConfig } from '../../config/configuration.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { parseSessionsFile } from './session-parser.js';
 import { PricingService, MONTHLY_LIMIT_USD, WARNING_THRESHOLD } from './pricing.service.js';
@@ -22,6 +25,7 @@ export class UsageService {
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly configService: ConfigService<AppConfig, true>,
     private readonly pricingService: PricingService,
     private readonly notificationService: NotificationService,
     private readonly dockerService: DockerService,
@@ -100,13 +104,10 @@ export class UsageService {
       );
 
       // Send notification
+      const encKey = this.configService.get('encryptionKey', { infer: true });
+      const plainToken = decrypt(deployment.platformToken, encKey);
       const message = `Your bot has been stopped because it exceeded the monthly AI usage limit of $${effectiveLimit}. Current usage: $${monthlyUsage.estimatedCostUsd.toFixed(2)}. The limit resets at the start of your next billing period. You can purchase top-up credits to resume.`;
-      await this.sendNotification(
-        deployment.platform,
-        deployment.platformToken,
-        deployment.volumePath,
-        message,
-      );
+      await this.sendNotification(deployment.platform, plainToken, deployment.volumePath, message);
     } else if (monthlyUsage.estimatedCostUsd >= warningAmount) {
       // Send warning
       await this.activityService.logEvent(
@@ -114,13 +115,10 @@ export class UsageService {
         'USAGE_WARNING',
         `Usage at ${monthlyUsage.usagePercent.toFixed(0)}% ($${monthlyUsage.estimatedCostUsd.toFixed(2)} / $${effectiveLimit})`,
       );
+      const encKey = this.configService.get('encryptionKey', { infer: true });
+      const plainToken = decrypt(deployment.platformToken, encKey);
       const message = `Warning: Your bot has used $${monthlyUsage.estimatedCostUsd.toFixed(2)} of the $${effectiveLimit} monthly AI usage limit (${monthlyUsage.usagePercent.toFixed(0)}%). Consider monitoring your usage to avoid service interruption.`;
-      await this.sendNotification(
-        deployment.platform,
-        deployment.platformToken,
-        deployment.volumePath,
-        message,
-      );
+      await this.sendNotification(deployment.platform, plainToken, deployment.volumePath, message);
     }
   }
 

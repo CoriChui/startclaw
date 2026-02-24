@@ -1,6 +1,7 @@
-import { Body, Controller, Get, HttpCode, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { User } from '@prisma/client';
+import type { Response } from 'express';
 import { ApiResponseDto } from '../common/dto/api-response.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuthService } from './auth.service.js';
@@ -10,6 +11,18 @@ import { GoogleAuthDto } from './dto/google-auth.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
+
+const COOKIE_NAME = 'startclaw_token';
+
+function cookieOptions(isProduction: boolean) {
+  return {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: 'lax' as const,
+    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+    path: '/',
+  };
+}
 
 @ApiTags('auth')
 @Controller('auth')
@@ -24,8 +37,12 @@ export class AuthController {
   @ApiResponse({ status: 201, type: AuthResponseDto })
   @ApiResponse({ status: 400 })
   @ApiResponse({ status: 409 })
-  async register(@Body() dto: RegisterDto): Promise<ApiResponseDto<AuthResponseDto>> {
+  async register(
+    @Body() dto: RegisterDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<ApiResponseDto<AuthResponseDto>> {
     const result = await this.authService.register(dto.email, dto.password, dto.name);
+    res.cookie(COOKIE_NAME, result.token, cookieOptions(process.env.NODE_ENV === 'production'));
     return ApiResponseDto.ok(result);
   }
 
@@ -35,8 +52,12 @@ export class AuthController {
   @ApiResponse({ status: 200, type: AuthResponseDto })
   @ApiResponse({ status: 400 })
   @ApiResponse({ status: 401 })
-  async login(@Body() dto: LoginDto): Promise<ApiResponseDto<AuthResponseDto>> {
+  async login(
+    @Body() dto: LoginDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<ApiResponseDto<AuthResponseDto>> {
     const result = await this.authService.loginWithEmail(dto.email, dto.password);
+    res.cookie(COOKIE_NAME, result.token, cookieOptions(process.env.NODE_ENV === 'production'));
     return ApiResponseDto.ok(result);
   }
 
@@ -45,9 +66,22 @@ export class AuthController {
   @ApiResponse({ status: 201, type: AuthResponseDto })
   @ApiResponse({ status: 400 })
   @ApiResponse({ status: 401 })
-  async googleAuth(@Body() dto: GoogleAuthDto): Promise<ApiResponseDto<AuthResponseDto>> {
+  async googleAuth(
+    @Body() dto: GoogleAuthDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<ApiResponseDto<AuthResponseDto>> {
     const result = await this.authService.validateGoogleToken(dto.idToken);
+    res.cookie(COOKIE_NAME, result.token, cookieOptions(process.env.NODE_ENV === 'production'));
     return ApiResponseDto.ok(result);
+  }
+
+  @Post('logout')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Sign out and clear session cookie' })
+  @ApiResponse({ status: 200 })
+  logout(@Res({ passthrough: true }) res: Response): ApiResponseDto<null> {
+    res.clearCookie(COOKIE_NAME, { path: '/', httpOnly: true, sameSite: 'lax' });
+    return ApiResponseDto.ok(null);
   }
 
   @Get('me')

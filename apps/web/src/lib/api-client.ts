@@ -41,21 +41,6 @@ export type {
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
 
-const TOKEN_KEY = 'startclaw_token';
-
-export function getToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  return localStorage.getItem(TOKEN_KEY);
-}
-
-export function setToken(token: string): void {
-  localStorage.setItem(TOKEN_KEY, token);
-}
-
-export function clearToken(): void {
-  localStorage.removeItem(TOKEN_KEY);
-}
-
 interface ApiClientOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
 }
@@ -80,13 +65,9 @@ export async function apiClient<T>(path: string, options: ApiClientOptions = {})
     ...(customHeaders as Record<string, string>),
   };
 
-  const token = getToken();
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-
   const response = await fetch(`${BASE_URL}${path}`, {
     ...rest,
+    credentials: 'include',
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
@@ -131,6 +112,10 @@ export const authApi = {
 
   getMe(): Promise<AuthUser> {
     return apiClient<AuthUser>('/auth/me');
+  },
+
+  async logout(): Promise<void> {
+    await apiClient<null>('/auth/logout', { method: 'POST' });
   },
 };
 

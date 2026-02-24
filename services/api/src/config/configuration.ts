@@ -1,6 +1,7 @@
 export interface AppConfig {
   port: number;
   nodeEnv: string;
+  logLevel: string;
   database: {
     url: string;
   };
@@ -39,6 +40,7 @@ export interface AppConfig {
 export const configuration = (): AppConfig => ({
   port: parseInt(process.env.PORT ?? '3000', 10),
   nodeEnv: process.env.NODE_ENV ?? 'development',
+  logLevel: process.env.LOG_LEVEL ?? 'log',
   database: {
     url: process.env.DATABASE_URL ?? '',
   },

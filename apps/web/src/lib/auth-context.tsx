@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { GoogleOAuthProvider } from '@react-oauth/google';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { AuthUser } from '@startclaw/shared';
-import { authApi, clearToken, getToken, setToken } from '@/lib/api-client';
+import { authApi } from '@/lib/api-client';
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -24,17 +24,11 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    const token = getToken();
-    if (!token) {
-      setIsLoading(false);
-      return;
-    }
-
     authApi
       .getMe()
       .then(setUser)
       .catch(() => {
-        clearToken();
+        // no session cookie — user stays null
       })
       .finally(() => {
         setIsLoading(false);
@@ -43,25 +37,20 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
 
   const loginWithGoogle = useCallback(async (idToken: string) => {
     const response = await authApi.loginWithGoogle(idToken);
-    setToken(response.token);
     setUser(response.user);
   }, []);
 
   const loginWithEmail = useCallback(async (email: string, password: string) => {
     const response = await authApi.login(email, password);
-    setToken(response.token);
     setUser(response.user);
   }, []);
 
   const register = useCallback(async (email: string, password: string, name?: string) => {
     const response = await authApi.register(email, password, name);
-    setToken(response.token);
     setUser(response.user);
   }, []);
 
   const refreshUser = useCallback(async () => {
-    const token = getToken();
-    if (!token) return;
     try {
       const me = await authApi.getMe();
       setUser(me);
@@ -71,7 +60,7 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
-    clearToken();
+    void authApi.logout().catch(() => {});
     setUser(null);
   }, []);
 

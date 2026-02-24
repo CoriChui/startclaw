@@ -7,19 +7,20 @@ set -euo pipefail
 : "${AI_MODEL:?AI_MODEL is required}"
 : "${AI_API_KEY:?AI_API_KEY is required}"
 
-# Map our model IDs to OpenClaw provider format and set provider-specific API key
+# Map our model IDs to OpenClaw provider format.
+# API keys are written to ~/.openclaw/.env below — never exported into process env.
 case "$AI_MODEL" in
   claude)
     OPENCLAW_MODEL="anthropic/claude-opus-4-6"
-    export ANTHROPIC_API_KEY="$AI_API_KEY"
+    AI_PROVIDER_KEY="ANTHROPIC_API_KEY"
     ;;
   gpt)
     OPENCLAW_MODEL="openai/gpt-5.1-codex"
-    export OPENAI_API_KEY="$AI_API_KEY"
+    AI_PROVIDER_KEY="OPENAI_API_KEY"
     ;;
   gemini)
     OPENCLAW_MODEL="google/gemini-3.1-pro-preview"
-    export GEMINI_API_KEY="$AI_API_KEY"
+    AI_PROVIDER_KEY="GEMINI_API_KEY"
     ;;
   *)
     echo "Unknown AI_MODEL: $AI_MODEL" >&2
@@ -69,8 +70,9 @@ Skills are installed in `~/.openclaw/workspace/skills/`. Each skill has a `SKILL
 1. Read the skill's `SKILL.md` for requirements (API keys, env vars, auth flows).
 2. Guide the user through setup conversationally — ask for credentials one step at a time.
 3. Use the `exec` tool to save credentials, run setup commands, and verify the skill works.
-4. If a skill requires an API key, save it as an environment variable using `exec`:
-   `echo 'export ENV_VAR_NAME="<key>"' >> ~/.bashrc && export ENV_VAR_NAME="<key>"`
+4. If a skill requires an API key, save it to the OpenClaw credential file using `exec`:
+   `echo 'ENV_VAR_NAME=<key>' >> ~/.openclaw/.env`
+   OpenClaw reads `~/.openclaw/.env` automatically — no shell restart needed.
 5. Test the skill after setup to confirm it works before telling the user it's ready.
 
 ## Handling API keys and secrets from users
@@ -164,6 +166,15 @@ esac
 # Create required directories
 mkdir -p ~/.openclaw/agents/main/sessions ~/.openclaw/credentials ~/.openclaw/workspace/memory ~/.openclaw/cron
 chmod 700 ~/.openclaw
+
+# Write API keys to ~/.openclaw/.env — OpenClaw reads this file as a global credential
+# fallback (parent env → .env → ~/.openclaw/.env). Keys never enter the process
+# environment, so exec tool commands like `env | grep KEY` return nothing.
+{
+  printf '%s=%s\n' "$AI_PROVIDER_KEY" "$AI_API_KEY"
+  [ -n "${BRAVE_API_KEY:-}" ] && printf 'BRAVE_API_KEY=%s\n' "$BRAVE_API_KEY"
+} > ~/.openclaw/.env
+chmod 600 ~/.openclaw/.env
 
 # ── Install ClawHub skills ──────────────────────────────────────────
 if [ -n "${SKILLS:-}" ]; then
@@ -374,6 +385,9 @@ cat > ~/.openclaw/openclaw.json <<EOF
       "host": "gateway",
       "security": "full"
     },
+    "fs": {
+      "workspaceOnly": true
+    },
     "elevated": {
       "enabled": false
     },
@@ -422,30 +436,43 @@ EOF
 
 chmod 600 ~/.openclaw/openclaw.json
 
-# Pre-launch headless Chromium on the default CDP port (18800).
+# Pre-launch headless Chromium on the CDP port (9222).
 # attachOnly mode tells OpenClaw to connect to this instead of managing Chrome itself.
-CHROME_BIN="/home/botuser/.cache/ms-playwright/chromium-1208/chrome-linux/chrome"
-rm -rf /tmp/chromium-data && mkdir -p /tmp/chromium-data
-"$CHROME_BIN" \
-  --headless=new \
-  --no-sandbox \
-  --disable-gpu \
-  --disable-dev-shm-usage \
-  --disable-software-rasterizer \
-  --window-size=1280,720 \
-  --remote-debugging-port=9222 \
-  --remote-debugging-address=127.0.0.1 \
-  --user-data-dir=/tmp/chromium-data \
-  2>/dev/null &
+# Auto-detect the Chrome binary — Playwright installs to chromium-<revision>/chrome-linux/chrome
+# and the revision number changes across Playwright versions.
+CHROME_BIN=$(ls /home/botuser/.cache/ms-playwright/chromium-*/chrome-linux/chrome 2>/dev/null | head -1)
+if [ -z "$CHROME_BIN" ]; then
+  echo "ERROR: Chromium binary not found in /home/botuser/.cache/ms-playwright/" >&2
+  echo "Browser tools (screenshot, navigate) will not work." >&2
+else
+  echo "Using Chromium: $CHROME_BIN"
+  rm -rf /tmp/chromium-data && mkdir -p /tmp/chromium-data
+  "$CHROME_BIN" \
+    --headless=new \
+    --no-sandbox \
+    --disable-gpu \
+    --disable-dev-shm-usage \
+    --disable-software-rasterizer \
+    --window-size=1280,720 \
+    --remote-debugging-port=9222 \
+    --remote-debugging-address=127.0.0.1 \
+    --user-data-dir=/tmp/chromium-data \
+    2>&1 | grep -v -E 'dbus|GLib-GIO|DEPRECATED_ENDPOINT' | while IFS= read -r line; do echo "[chromium] $line"; done &
 
-# Wait for CDP to be ready (up to 10s)
-for i in $(seq 1 20); do
-  if node -e "require('net').connect(9222,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))" 2>/dev/null; then
-    echo "Chromium CDP ready on port 9222"
-    break
+  # Wait for CDP to be ready (up to 15s)
+  CDP_READY=false
+  for i in $(seq 1 30); do
+    if node -e "require('net').connect(9222,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))" 2>/dev/null; then
+      echo "Chromium CDP ready on port 9222"
+      CDP_READY=true
+      break
+    fi
+    sleep 0.5
+  done
+  if [ "$CDP_READY" = "false" ]; then
+    echo "WARNING: Chromium CDP not ready after 15s — browser tools may not work" >&2
   fi
-  sleep 0.5
-done
+fi
 
 echo "Starting OpenClaw gateway with model: $OPENCLAW_MODEL, platform: $PLATFORM_TYPE"
 
@@ -523,9 +550,17 @@ else
   echo "Skipping bootstrap — device identity preserved from previous run"
 fi
 
-# Now start the gateway for real — it will load paired.json from disk
-openclaw gateway run &
-GW_PID=$!
+# Scrub secrets from environment before launching the gateway.
+# OpenClaw may cache keys at init — if bots still work, env extraction is blocked.
+# If bots break, revert this block.
+unset AI_API_KEY ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY
+unset PLATFORM_TOKEN SLACK_APP_TOKEN SLACK_BOT_TOKEN
+unset BRAVE_API_KEY GOG_KEYRING_PASSWORD
+unset TELEGRAM_TOKEN DISCORD_BOT_TOKEN
+
+# Fork background tasks BEFORE exec replaces this shell.
+# Both subshells wait for the gateway to be ready, so they work fine
+# even though the gateway hasn't started yet.
 
 # Restore missing scopes in paired.json after gateway starts.
 # The gateway overwrites paired.json at boot, often dropping operator.read.
@@ -588,5 +623,8 @@ GW_PID=$!
     || echo "Playwright warmup: snapshot returned error (non-critical, connection cached)"
 ) &
 
-# Wait for gateway process (PID 1 forwarding)
-wait $GW_PID
+# Replace this shell with the gateway process (PID 1).
+# exec ensures /proc/1/environ reflects the scrubbed environment above.
+# Background subshells are already forked and will complete independently.
+# Docker signals (SIGTERM on stop) go directly to the gateway — no bash wrapper needed.
+exec openclaw gateway run

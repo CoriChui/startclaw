@@ -1,9 +1,10 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import { BarChart, Bar, Tooltip, ResponsiveContainer } from 'recharts';
 import type { AuthUserSubscription } from '@startclaw/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { ApiClientError } from '@/lib/api-client';
 import {
   useDeploymentUsage,
   useUsageHistory,
@@ -20,13 +21,23 @@ export function UsageSection({
   const { data: usage } = useDeploymentUsage(deploymentId);
   const { data: history, isLoading: historyLoading } = useUsageHistory(deploymentId);
   const topupMutation = useCreateTopupSession();
+  const [topupError, setTopupError] = useState<string | null>(null);
 
   const isDev = process.env.NODE_ENV === 'development';
   const showTopUp = subscription && (isDev || (usage && usage.usagePercent >= 80));
 
   async function handleTopup(amount: 5 | 10 | 20) {
-    const result = await topupMutation.mutateAsync({ amount, deploymentId });
-    window.location.href = result.url;
+    setTopupError(null);
+    try {
+      const result = await topupMutation.mutateAsync({ amount, deploymentId });
+      window.location.href = result.url;
+    } catch (error) {
+      if (error instanceof ApiClientError) {
+        setTopupError(error.message);
+      } else {
+        setTopupError('Failed to create top-up session. Please try again.');
+      }
+    }
   }
 
   const hasNonZeroCost = history?.some((item) => item.cost > 0);
@@ -115,6 +126,7 @@ export function UsageSection({
         {showTopUp && (
           <div className="pt-2 border-t border-border">
             <p className="text-xs text-muted-foreground mb-2">Add extra credits</p>
+            {topupError && <p className="text-xs text-destructive mb-2">{topupError}</p>}
             <div className="flex flex-wrap gap-2">
               {([5, 10, 20] as const).map((amount) => (
                 <Button

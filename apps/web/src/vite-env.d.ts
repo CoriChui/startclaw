@@ -11,3 +11,6 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+// Meta Pixel (loaded in index.html)
+declare function fbq(action: string, event: string, params?: Record<string, unknown>): void;
