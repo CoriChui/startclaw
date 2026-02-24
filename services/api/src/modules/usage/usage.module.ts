@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { ScheduleModule } from '@nestjs/schedule';
 import { UsageService } from './usage.service.js';
 import { UsageCronService } from './usage-cron.service.js';
 import { UsageController } from './usage.controller.js';
@@ -9,7 +8,7 @@ import { PricingCronService } from './pricing-cron.service.js';
 import { DeploymentsModule } from '../deployments/deployments.module.js';
 
 @Module({
-  imports: [ScheduleModule.forRoot(), DeploymentsModule],
+  imports: [DeploymentsModule],
   controllers: [UsageController],
   providers: [
     UsageService,
