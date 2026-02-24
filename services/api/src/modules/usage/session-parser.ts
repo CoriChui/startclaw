@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Logger } from '@nestjs/common';
 
@@ -9,9 +9,18 @@ interface SessionTokenUsage {
   outputTokens: number;
 }
 
-interface SessionEntry {
-  inputTokens?: number;
-  outputTokens?: number;
+interface MessageUsage {
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  totalTokens?: number;
+}
+
+interface JournalMessage {
+  role?: string;
+  usage?: MessageUsage;
+  content?: string | ContentBlock[];
 }
 
 export interface ConversationStats {
@@ -36,10 +45,7 @@ interface ContentBlock {
 interface JournalEntry {
   type?: string;
   timestamp?: string;
-  message?: {
-    role?: string;
-    content?: string | ContentBlock[];
-  };
+  message?: JournalMessage;
 }
 
 /** Extract plain text from message content (string or array of content blocks). */
@@ -152,27 +158,53 @@ export function parseConversationStats(volumePath: string): ConversationStats | 
   }
 }
 
-/** Parse OpenClaw sessions.json to extract total token usage. */
+/** Parse OpenClaw JSONL journal files to extract total token usage. */
 export function parseSessionsFile(volumePath: string): SessionTokenUsage | null {
-  const sessionsPath = join(volumePath, 'agents', 'main', 'sessions', 'sessions.json');
+  const sessionsDir = join(volumePath, 'agents', 'main', 'sessions');
 
   try {
-    const raw = readFileSync(sessionsPath, 'utf-8');
-    const data = JSON.parse(raw) as Record<string, SessionEntry>;
+    // Find all JSONL files — active (.jsonl) and rotated (.jsonl.reset.*)
+    const files = readdirSync(sessionsDir).filter(
+      (f) => f.endsWith('.jsonl') || f.includes('.jsonl.reset.'),
+    );
+
+    if (files.length === 0) return null;
 
     let totalInput = 0;
     let totalOutput = 0;
 
-    for (const session of Object.values(data)) {
-      totalInput += session.inputTokens ?? 0;
-      totalOutput += session.outputTokens ?? 0;
+    for (const file of files) {
+      const filePath = join(sessionsDir, file);
+      let content: string;
+      try {
+        content = readFileSync(filePath, 'utf-8');
+      } catch {
+        continue;
+      }
+
+      for (const line of content.split('\n')) {
+        if (!line) continue;
+        try {
+          const entry = JSON.parse(line) as JournalEntry;
+          if (
+            entry.type === 'message' &&
+            entry.message?.role === 'assistant' &&
+            entry.message.usage
+          ) {
+            totalInput += entry.message.usage.input ?? 0;
+            totalOutput += entry.message.usage.output ?? 0;
+          }
+        } catch {
+          continue;
+        }
+      }
     }
 
     return { inputTokens: totalInput, outputTokens: totalOutput };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (!message.includes('ENOENT')) {
-      logger.warn(`Failed to parse sessions file at ${sessionsPath}: ${message}`);
+      logger.warn(`Failed to parse session JSONL files at ${sessionsDir}: ${message}`);
     }
     return null;
   }
