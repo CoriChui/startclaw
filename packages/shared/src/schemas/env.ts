@@ -15,7 +15,7 @@ export const ApiEnvSchema = z.object({
   STRIPE_SECRET_KEY: z.string().min(1, 'STRIPE_SECRET_KEY is required'),
   STRIPE_WEBHOOK_SECRET: z.string().min(1, 'STRIPE_WEBHOOK_SECRET is required'),
   STRIPE_PRO_PRICE_ID: z.string().min(1, 'STRIPE_PRO_PRICE_ID is required'),
-  STRIPE_ENTERPRISE_PRICE_ID: z.string().min(1, 'STRIPE_ENTERPRISE_PRICE_ID is required'),
+  STRIPE_ENTERPRISE_PRICE_ID: z.string().optional(),
   STRIPE_TOPUP_5_PRICE_ID: z.string().optional(),
   STRIPE_TOPUP_10_PRICE_ID: z.string().optional(),
   STRIPE_TOPUP_20_PRICE_ID: z.string().optional(),
@@ -55,7 +55,7 @@ export const WebEnvSchema = z.object({
   VITE_API_URL: z.string().default('http://localhost:3000/api'),
   VITE_GOOGLE_CLIENT_ID: z.string().min(1, 'VITE_GOOGLE_CLIENT_ID is required'),
   VITE_STRIPE_PRO_PRICE_ID: z.string().min(1, 'VITE_STRIPE_PRO_PRICE_ID is required'),
-  VITE_STRIPE_ENTERPRISE_PRICE_ID: z.string().min(1, 'VITE_STRIPE_ENTERPRISE_PRICE_ID is required'),
+  VITE_STRIPE_ENTERPRISE_PRICE_ID: z.string().optional(),
   VITE_CRISP_WEBSITE_ID: z.string().optional(),
 });
 
