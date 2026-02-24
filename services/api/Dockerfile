@@ -23,9 +23,9 @@ RUN pnpm --filter @startclaw/shared build && \
 FROM node:20-alpine
 WORKDIR /app
 
-# node_modules must come from the builder to preserve pnpm workspace
-# symlinks (node_modules/@startclaw/shared → ../../packages/shared).
+# node_modules: root (pnpm .pnpm store) + api (symlinks to resolve deps)
 COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/services/api/node_modules ./services/api/node_modules
 # shared package: the symlink target must exist at the same relative path
 COPY --from=builder /app/packages/shared ./packages/shared
 # API: built dist + prisma schema (needed by Prisma Client at runtime)
