@@ -47,8 +47,8 @@ services:
     volumes:
       # Docker socket: required for Dockerode to manage user bot containers
       - /var/run/docker.sock:/var/run/docker.sock
-      # Persistent volume for bot data (openclaw workspace files, sessions, etc.)
-      - bot-data:/var/lib/startclaw/bots
+      # Bind mount for bot data — must match the host path used by bot containers
+      - /var/lib/startclaw/bots:/var/lib/startclaw/bots
     networks:
       - startclaw-internal
     profiles:
@@ -57,7 +57,6 @@ services:
 # ── Volumes ────────────────────────────────────────────────────
 volumes:
   pgdata:
-  bot-data:
 
 # ── Networks ───────────────────────────────────────────────────
 # startclaw-internal: shared by postgres + api.
