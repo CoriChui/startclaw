@@ -5,7 +5,7 @@ WORKDIR /app
 RUN corepack enable
 
 # Copy workspace manifests first (maximises layer cache)
-COPY package.json pnpm-workspace.yaml pnpm-lock.yaml turbo.json ./
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml turbo.json tsconfig.base.json ./
 COPY packages/shared/package.json ./packages/shared/
 COPY services/api/package.json ./services/api/
 
@@ -16,6 +16,7 @@ COPY packages/shared/ ./packages/shared/
 COPY services/api/ ./services/api/
 
 RUN pnpm --filter @startclaw/shared build && \
+    pnpm --filter @startclaw/api exec prisma generate && \
     pnpm --filter @startclaw/api build
 
 # ── Stage 2: Lean production image ───────────────────────────────
