@@ -229,7 +229,16 @@ if command -v gog &>/dev/null; then
   if [ ! -f "$HOME/.config/gogcli/config.json" ]; then
     echo '{"keyring_backend":"file"}' > "$HOME/.config/gogcli/config.json"
   fi
-  export GOG_KEYRING_PASSWORD="${GOG_KEYRING_PASSWORD:-$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")}"
+  # Persist keyring password across restarts so the same password unlocks the keyring.
+  GOG_KEYRING_FILE="$HOME/.openclaw/.gog_keyring_password"
+  if [ -f "$GOG_KEYRING_FILE" ]; then
+    export GOG_KEYRING_PASSWORD=$(cat "$GOG_KEYRING_FILE")
+  else
+    export GOG_KEYRING_PASSWORD="${GOG_KEYRING_PASSWORD:-$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")}"
+    mkdir -p "$(dirname "$GOG_KEYRING_FILE")"
+    echo "$GOG_KEYRING_PASSWORD" > "$GOG_KEYRING_FILE"
+    chmod 600 "$GOG_KEYRING_FILE"
+  fi
   echo "gog CLI available ($(gog --version 2>/dev/null || echo 'installed'))"
 fi
 
@@ -555,7 +564,7 @@ fi
 # If bots break, revert this block.
 unset AI_API_KEY ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY
 unset PLATFORM_TOKEN SLACK_APP_TOKEN SLACK_BOT_TOKEN
-unset BRAVE_API_KEY GOG_KEYRING_PASSWORD
+unset BRAVE_API_KEY
 unset TELEGRAM_TOKEN DISCORD_BOT_TOKEN
 
 # Fork background tasks BEFORE exec replaces this shell.
