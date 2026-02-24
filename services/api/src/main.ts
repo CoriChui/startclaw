@@ -46,7 +46,7 @@ async function bootstrap() {
   const isProduction = process.env.NODE_ENV === 'production';
 
   app.enableCors({
-    origin: isProduction ? 'https://startclaw.ai' : 'http://localhost:3001',
+    origin: isProduction ? 'https://app.startclaw.ai' : 'http://localhost:3001',
     credentials: true,
   });
 

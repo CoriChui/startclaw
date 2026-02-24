@@ -1,0 +1,206 @@
+stages:
+  - validate
+  - test
+  - build
+  - deploy
+
+default:
+  tags:
+    - self-hosted
+  image: node:20-alpine
+  before_script:
+    - corepack enable
+    - pnpm config set store-dir /cache/pnpm-store
+    - pnpm install --frozen-lockfile
+
+# ── Validate stage ────────────────────────────────────────────────────
+
+lint:
+  stage: validate
+  script:
+    - turbo run lint --affected
+
+typecheck:
+  stage: validate
+  script:
+    - turbo run check-types --affected
+
+commitlint:
+  stage: validate
+  script:
+    - |
+      if [ "$CI_MERGE_REQUEST_IID" ]; then
+        npx commitlint --from "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --to "$CI_COMMIT_SHA"
+      else
+        echo "$CI_COMMIT_MESSAGE" | npx commitlint
+      fi
+
+env-validation:
+  stage: validate
+  script:
+    - turbo run build --filter=@startclaw/shared
+    - pnpm generate:env --check
+
+# ── Test stage ────────────────────────────────────────────────────────
+
+test-api:
+  stage: test
+  image: node:20
+  services:
+    - postgres:16
+  variables:
+    POSTGRES_USER: startclaw
+    POSTGRES_PASSWORD: testpassword
+    POSTGRES_DB: startclaw_test
+    DATABASE_URL: postgresql://startclaw:testpassword@postgres:5432/startclaw_test
+    JWT_SECRET: test-jwt-secret
+    JWT_EXPIRY: 7d
+    GOOGLE_CLIENT_ID: test-google-client-id
+    GOOGLE_CLIENT_SECRET: test-google-client-secret
+    STRIPE_SECRET_KEY: sk_test_placeholder
+    STRIPE_WEBHOOK_SECRET: whsec_test_placeholder
+    STRIPE_PRO_PRICE_ID: price_test_pro
+    STRIPE_ENTERPRISE_PRICE_ID: price_test_enterprise
+    ENCRYPTION_KEY: test-encryption-key-32chars-long!
+    NODE_ENV: test
+  script:
+    - corepack enable
+    - pnpm config set store-dir /cache/pnpm-store
+    - pnpm install --frozen-lockfile
+    - turbo run build --filter=@startclaw/api
+    - pnpm --filter @startclaw/api exec prisma generate
+    - pnpm --filter @startclaw/api exec prisma migrate deploy
+    - turbo run test --filter=@startclaw/api
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - services/api/**/*
+        - packages/shared/**/*
+        - pnpm-lock.yaml
+    - if: $CI_MERGE_REQUEST_IID
+      changes:
+        - services/api/**/*
+        - packages/shared/**/*
+        - pnpm-lock.yaml
+
+test-web:
+  stage: test
+  script:
+    - turbo run test --filter=@startclaw/web
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - apps/web/**/*
+        - packages/shared/**/*
+        - pnpm-lock.yaml
+    - if: $CI_MERGE_REQUEST_IID
+      changes:
+        - apps/web/**/*
+        - packages/shared/**/*
+        - pnpm-lock.yaml
+  allow_failure: true
+
+# ── Build stage ───────────────────────────────────────────────────────
+
+build-api:
+  stage: build
+  image: docker:27
+  before_script: []
+  script:
+    - docker build -f services/api/Dockerfile
+      -t startclaw-api:$CI_COMMIT_SHORT_SHA
+      -t startclaw-api:latest .
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - services/api/**/*
+        - packages/shared/**/*
+        - pnpm-lock.yaml
+        - docker-compose.yml
+
+build-web:
+  stage: build
+  script:
+    - turbo run build --filter=@startclaw/web
+  artifacts:
+    paths:
+      - apps/web/dist/
+    expire_in: 1 hour
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - apps/web/**/*
+        - packages/shared/**/*
+        - pnpm-lock.yaml
+
+build-bot:
+  stage: build
+  image: docker:27
+  before_script: []
+  script:
+    - docker build -f bot/Dockerfile
+      -t openclaw-bot:$CI_COMMIT_SHORT_SHA
+      -t openclaw-bot:latest ./bot/
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - bot/**/*
+
+# ── Deploy stage ──────────────────────────────────────────────────────
+
+deploy-api:
+  stage: deploy
+  image: docker:27
+  before_script: []
+  script:
+    - git -C /opt/startclaw pull origin main
+    - docker compose -f /opt/startclaw/docker-compose.yml --profile production run --rm api
+      node_modules/.bin/prisma migrate deploy --schema services/api/prisma/schema.prisma
+    - docker compose -f /opt/startclaw/docker-compose.yml --profile production up -d --force-recreate api
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - services/api/**/*
+        - packages/shared/**/*
+        - pnpm-lock.yaml
+        - docker-compose.yml
+      when: manual
+  environment:
+    name: production/api
+    url: https://api.startclaw.ai
+
+deploy-web:
+  stage: deploy
+  image: alpine:latest
+  before_script: []
+  script:
+    - rm -rf /opt/startclaw/apps/web/dist
+    - cp -r apps/web/dist /opt/startclaw/apps/web/dist
+  needs:
+    - job: build-web
+      artifacts: true
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - apps/web/**/*
+        - packages/shared/**/*
+        - pnpm-lock.yaml
+      when: manual
+  environment:
+    name: production/web
+    url: https://app.startclaw.ai
+
+deploy-bot:
+  stage: deploy
+  image: alpine:latest
+  before_script: []
+  script:
+    - echo "Bot image openclaw-bot:$CI_COMMIT_SHORT_SHA tagged as latest."
+    - echo "New bot containers will use the updated image on next deployment."
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - bot/**/*
+      when: manual
+  environment:
+    name: production/bot

@@ -1,5 +1,8 @@
 {
   "$schema": "https://turbo.build/schema.json",
+  "remoteCache": {
+    "signature": false
+  },
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
@@ -11,10 +14,10 @@
       "cache": false
     },
     "lint": {
-      "dependsOn": []
+      "dependsOn": ["^build"]
     },
     "check-types": {
-      "dependsOn": ["^check-types"]
+      "dependsOn": ["^build"]
     },
     "typecheck": {
       "dependsOn": ["^build"]

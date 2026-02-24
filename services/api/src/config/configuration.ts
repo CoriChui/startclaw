@@ -1,3 +1,15 @@
+import { ApiEnvSchema } from '@startclaw/shared';
+
+const parsed = ApiEnvSchema.safeParse(process.env);
+
+if (!parsed.success) {
+  const missing = parsed.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n');
+  console.error(`\n❌ Invalid environment variables:\n${missing}\n`);
+  process.exit(1);
+}
+
+const env = parsed.data;
+
 export interface AppConfig {
   port: number;
   nodeEnv: string;
@@ -38,40 +50,40 @@ export interface AppConfig {
 }
 
 export const configuration = (): AppConfig => ({
-  port: parseInt(process.env.PORT ?? '3000', 10),
-  nodeEnv: process.env.NODE_ENV ?? 'development',
-  logLevel: process.env.LOG_LEVEL ?? 'log',
+  port: env.PORT,
+  nodeEnv: env.NODE_ENV,
+  logLevel: env.LOG_LEVEL,
   database: {
-    url: process.env.DATABASE_URL ?? '',
+    url: env.DATABASE_URL,
   },
   jwt: {
-    secret: process.env.JWT_SECRET ?? '',
-    expiry: process.env.JWT_EXPIRY ?? '7d',
+    secret: env.JWT_SECRET,
+    expiry: env.JWT_EXPIRY,
   },
   google: {
-    clientId: process.env.GOOGLE_CLIENT_ID ?? '',
-    clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
+    clientId: env.GOOGLE_CLIENT_ID,
+    clientSecret: env.GOOGLE_CLIENT_SECRET,
   },
   stripe: {
-    secretKey: process.env.STRIPE_SECRET_KEY ?? '',
-    webhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? '',
-    proPriceId: process.env.STRIPE_PRO_PRICE_ID ?? '',
-    enterprisePriceId: process.env.STRIPE_ENTERPRISE_PRICE_ID ?? '',
-    topup5PriceId: process.env.STRIPE_TOPUP_5_PRICE_ID ?? '',
-    topup10PriceId: process.env.STRIPE_TOPUP_10_PRICE_ID ?? '',
-    topup20PriceId: process.env.STRIPE_TOPUP_20_PRICE_ID ?? '',
+    secretKey: env.STRIPE_SECRET_KEY,
+    webhookSecret: env.STRIPE_WEBHOOK_SECRET,
+    proPriceId: env.STRIPE_PRO_PRICE_ID,
+    enterprisePriceId: env.STRIPE_ENTERPRISE_PRICE_ID,
+    topup5PriceId: env.STRIPE_TOPUP_5_PRICE_ID ?? '',
+    topup10PriceId: env.STRIPE_TOPUP_10_PRICE_ID ?? '',
+    topup20PriceId: env.STRIPE_TOPUP_20_PRICE_ID ?? '',
   },
-  frontendUrl: process.env.FRONTEND_URL ?? 'http://localhost:3001',
-  encryptionKey: process.env.ENCRYPTION_KEY ?? '',
-  telegramWebhookBaseUrl: process.env.TELEGRAM_WEBHOOK_BASE_URL ?? '',
+  frontendUrl: env.FRONTEND_URL,
+  encryptionKey: env.ENCRYPTION_KEY,
+  telegramWebhookBaseUrl: env.TELEGRAM_WEBHOOK_BASE_URL ?? '',
   aiKeys: {
-    openai: process.env.OPENAI_API_KEY ?? '',
-    anthropic: process.env.ANTHROPIC_API_KEY ?? '',
-    google: process.env.GOOGLE_AI_API_KEY ?? '',
+    openai: env.OPENAI_API_KEY ?? '',
+    anthropic: env.ANTHROPIC_API_KEY ?? '',
+    google: env.GOOGLE_AI_API_KEY ?? '',
   },
   openclaw: {
-    botImage: process.env.OPENCLAW_BOT_IMAGE ?? 'openclaw-bot:latest',
-    dataDir: process.env.OPENCLAW_DATA_DIR ?? '/var/lib/startclaw/bots',
-    braveApiKey: process.env.BRAVE_API_KEY ?? '',
+    botImage: env.OPENCLAW_BOT_IMAGE,
+    dataDir: env.OPENCLAW_DATA_DIR,
+    braveApiKey: env.BRAVE_API_KEY ?? '',
   },
 });

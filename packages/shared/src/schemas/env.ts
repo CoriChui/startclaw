@@ -1,24 +1,75 @@
 import { z } from 'zod';
 
-export const EnvSchema = z.object({
-  DATABASE_URL: z.string().url(),
-  JWT_SECRET: z.string().min(1),
+// ── API service environment ─────────────────────────────────────────
+export const ApiEnvSchema = z.object({
+  // Database
+  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+
+  // Auth
+  JWT_SECRET: z.string().min(1, 'JWT_SECRET is required'),
   JWT_EXPIRY: z.string().default('7d'),
-  GOOGLE_CLIENT_ID: z.string().min(1),
-  GOOGLE_CLIENT_SECRET: z.string().min(1),
-  STRIPE_SECRET_KEY: z.string().min(1),
-  STRIPE_WEBHOOK_SECRET: z.string().min(1),
-  STRIPE_PRO_PRICE_ID: z.string().min(1),
-  STRIPE_ENTERPRISE_PRICE_ID: z.string().min(1),
-  ENCRYPTION_KEY: z.string().min(1),
-  TELEGRAM_WEBHOOK_BASE_URL: z.string().url().optional(),
+  GOOGLE_CLIENT_ID: z.string().min(1, 'GOOGLE_CLIENT_ID is required'),
+  GOOGLE_CLIENT_SECRET: z.string().min(1, 'GOOGLE_CLIENT_SECRET is required'),
+
+  // Stripe
+  STRIPE_SECRET_KEY: z.string().min(1, 'STRIPE_SECRET_KEY is required'),
+  STRIPE_WEBHOOK_SECRET: z.string().min(1, 'STRIPE_WEBHOOK_SECRET is required'),
+  STRIPE_PRO_PRICE_ID: z.string().min(1, 'STRIPE_PRO_PRICE_ID is required'),
+  STRIPE_ENTERPRISE_PRICE_ID: z.string().min(1, 'STRIPE_ENTERPRISE_PRICE_ID is required'),
+  STRIPE_TOPUP_5_PRICE_ID: z.string().optional(),
+  STRIPE_TOPUP_10_PRICE_ID: z.string().optional(),
+  STRIPE_TOPUP_20_PRICE_ID: z.string().optional(),
+
+  // AI Provider API Keys (platform-managed)
+  OPENAI_API_KEY: z.string().optional(),
+  ANTHROPIC_API_KEY: z.string().optional(),
+  GOOGLE_AI_API_KEY: z.string().optional(),
+
+  // Encryption
+  ENCRYPTION_KEY: z.string().min(1, 'ENCRYPTION_KEY is required'),
+
+  // Telegram
+  TELEGRAM_WEBHOOK_BASE_URL: z.string().optional(),
+
+  // OpenClaw Bot
+  OPENCLAW_BOT_IMAGE: z.string().default('openclaw-bot:latest'),
+  OPENCLAW_DATA_DIR: z.string().default('/var/lib/startclaw/bots'),
+
+  // Brave Search (optional)
+  BRAVE_API_KEY: z.string().optional(),
+
+  // Server
   PORT: z
     .string()
     .default('3000')
     .transform((val) => parseInt(val, 10)),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
-  NEXT_PUBLIC_API_URL: z.string().url().default('http://localhost:3000/api'),
-  NEXT_PUBLIC_GOOGLE_CLIENT_ID: z.string().min(1),
+  FRONTEND_URL: z.string().default('http://localhost:3001'),
+  LOG_LEVEL: z.enum(['verbose', 'debug', 'log', 'warn', 'error']).default('log'),
 });
 
-export type Env = z.infer<typeof EnvSchema>;
+export type ApiEnv = z.infer<typeof ApiEnvSchema>;
+
+// ── Web app environment (VITE_ prefixed) ────────────────────────────
+export const WebEnvSchema = z.object({
+  VITE_API_URL: z.string().default('http://localhost:3000/api'),
+  VITE_GOOGLE_CLIENT_ID: z.string().min(1, 'VITE_GOOGLE_CLIENT_ID is required'),
+  VITE_STRIPE_PRO_PRICE_ID: z.string().min(1, 'VITE_STRIPE_PRO_PRICE_ID is required'),
+  VITE_STRIPE_ENTERPRISE_PRICE_ID: z.string().min(1, 'VITE_STRIPE_ENTERPRISE_PRICE_ID is required'),
+  VITE_CRISP_WEBSITE_ID: z.string().optional(),
+});
+
+export type WebEnv = z.infer<typeof WebEnvSchema>;
+
+// ── Docker Compose / root environment ───────────────────────────────
+export const RootEnvSchema = z.object({
+  POSTGRES_PASSWORD: z.string().min(1, 'POSTGRES_PASSWORD is required'),
+});
+
+export type RootEnv = z.infer<typeof RootEnvSchema>;
+
+// ── Backwards compat: union schema (deprecated, use specific schemas) ──
+/** @deprecated Use ApiEnvSchema, WebEnvSchema, or RootEnvSchema instead */
+export const EnvSchema = ApiEnvSchema;
+/** @deprecated Use ApiEnv, WebEnv, or RootEnv instead */
+export type Env = ApiEnv;
