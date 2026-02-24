@@ -440,7 +440,7 @@ chmod 600 ~/.openclaw/openclaw.json
 # attachOnly mode tells OpenClaw to connect to this instead of managing Chrome itself.
 # Auto-detect the Chrome binary — Playwright installs to chromium-<revision>/chrome-linux/chrome
 # and the revision number changes across Playwright versions.
-CHROME_BIN=$(ls /home/botuser/.cache/ms-playwright/chromium-*/chrome-linux/chrome 2>/dev/null | head -1)
+CHROME_BIN=$(ls /home/botuser/.cache/ms-playwright/chromium-*/chrome-linux/chrome 2>/dev/null | head -1 || true)
 if [ -z "$CHROME_BIN" ]; then
   echo "ERROR: Chromium binary not found in /home/botuser/.cache/ms-playwright/" >&2
   echo "Browser tools (screenshot, navigate) will not work." >&2
