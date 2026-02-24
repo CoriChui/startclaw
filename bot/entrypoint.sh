@@ -215,6 +215,7 @@ if [ -n "${SKILLS:-}" ]; then
       else
         echo "  WARN: failed to install $skill — continuing" >&2
       fi
+      sleep 2
     fi
   done
   echo "Skills ready ($(ls -1d "$SKILLS_DIR"/*/ 2>/dev/null | wc -l) installed)"
