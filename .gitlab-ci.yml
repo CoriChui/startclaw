@@ -49,6 +49,7 @@ env-validation:
 test-api:
   stage: test
   image: node:20
+  before_script: []
   services:
     - postgres:16
   variables:
