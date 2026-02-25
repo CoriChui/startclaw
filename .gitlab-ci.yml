@@ -63,6 +63,9 @@ test-api:
   stage: validate
   needs: [install]
   image: node:20
+  before_script:
+    - corepack enable
+    - export PATH="$PWD/node_modules/.bin:$PATH"
   services:
     - postgres:16
   variables:
