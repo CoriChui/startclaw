@@ -33,14 +33,24 @@ export class PricingService {
     return Array.from(cache.values());
   }
 
+  /** Cached input tokens are charged at 10% of the full input rate (90% discount). */
+  private static readonly CACHE_READ_DISCOUNT = 0.1;
+
   /** Calculate the cost in USD for a given number of tokens. */
-  async calculateCost(modelId: string, inputTokens: number, outputTokens: number): Promise<number> {
+  async calculateCost(
+    modelId: string,
+    inputTokens: number,
+    outputTokens: number,
+    cacheReadTokens = 0,
+  ): Promise<number> {
     const pricing = await this.getModelPricing(modelId);
     if (!pricing) return 0;
 
     const inputCost = (inputTokens / 1_000_000) * pricing.inputPer1M;
     const outputCost = (outputTokens / 1_000_000) * pricing.outputPer1M;
-    return inputCost + outputCost;
+    const cacheReadCost =
+      (cacheReadTokens / 1_000_000) * pricing.inputPer1M * PricingService.CACHE_READ_DISCOUNT;
+    return inputCost + outputCost + cacheReadCost;
   }
 
   /** Refresh the in-memory cache from the database. */

@@ -1,27 +1,71 @@
-import { MessageCircle, Users, Hash } from 'lucide-react';
+import { MessageCircle, Users, Hash, Clock } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { useConversationStats } from '@/lib/hooks/use-deployments';
+
+function timeAgo(dateStr: string | null): string {
+  if (!dateStr) return 'Never';
+  const seconds = Math.floor((Date.now() - new Date(dateStr).getTime()) / 1000);
+  if (seconds < 60) return 'Just now';
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+}
+
+const statConfig = [
+  {
+    key: 'messages' as const,
+    label: 'Messages',
+    icon: MessageCircle,
+    color: 'text-blue-500',
+    bg: 'bg-blue-500/10',
+  },
+  {
+    key: 'users' as const,
+    label: 'Users',
+    icon: Users,
+    color: 'text-green-500',
+    bg: 'bg-green-500/10',
+  },
+  {
+    key: 'sessions' as const,
+    label: 'Sessions',
+    icon: Hash,
+    color: 'text-purple-500',
+    bg: 'bg-purple-500/10',
+  },
+  {
+    key: 'lastActive' as const,
+    label: 'Last Active',
+    icon: Clock,
+    color: 'text-orange-500',
+    bg: 'bg-orange-500/10',
+  },
+];
 
 export function ConversationStatsSection({ deploymentId }: { deploymentId: string }) {
   const { data: stats, isLoading } = useConversationStats(deploymentId);
 
-  const items = [
-    { label: 'Messages', value: stats?.totalMessages, icon: MessageCircle },
-    { label: 'Users', value: stats?.uniqueUsers, icon: Users },
-    { label: 'Sessions', value: stats?.sessions, icon: Hash },
-  ];
+  const values: Record<string, string | number> = {
+    messages: isLoading ? '—' : (stats?.totalMessages ?? 0),
+    users: isLoading ? '—' : (stats?.uniqueUsers ?? 0),
+    sessions: isLoading ? '—' : (stats?.sessions ?? 0),
+    lastActive: isLoading ? '—' : timeAgo(stats?.lastActiveAt ?? null),
+  };
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-      {items.map(({ label, value, icon: Icon }) => (
-        <Card key={label}>
-          <CardContent className="flex items-center gap-3 py-4 px-4">
-            <Icon className="h-4 w-4 text-muted-foreground shrink-0" />
-            <div>
-              <p className="text-2xl font-semibold leading-none">
-                {isLoading ? '—' : (value ?? 0)}
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">{label}</p>
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      {statConfig.map(({ key, label, icon: Icon, color, bg }) => (
+        <Card key={key} className="border-0 bg-muted/40">
+          <CardContent className="flex items-center gap-3 py-3.5 px-4">
+            <div className={`rounded-lg p-2 ${bg}`}>
+              <Icon className={`h-4 w-4 ${color}`} />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xl font-semibold leading-none truncate">{values[key]}</p>
+              <p className="text-[11px] text-muted-foreground mt-1">{label}</p>
             </div>
           </CardContent>
         </Card>

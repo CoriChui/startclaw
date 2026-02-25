@@ -8,6 +8,7 @@ export interface CreateDeploymentRequest {
   model: string;
   systemPrompt?: string;
   skills?: string[];
+  ownerChatId?: string;
 }
 
 export interface UpdateDeploymentRequest {
@@ -87,6 +88,7 @@ export interface UsageInfo {
   deploymentId: string;
   inputTokens: number;
   outputTokens: number;
+  cacheReadTokens: number;
   estimatedCostUsd: number;
   limitUsd: number;
   bonusLimitUsd: number;

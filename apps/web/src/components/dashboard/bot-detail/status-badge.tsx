@@ -2,6 +2,13 @@ import { DeploymentStatus } from '@startclaw/shared';
 import { Badge } from '@/components/ui/badge';
 
 export function StatusBadge({ status }: { status: DeploymentStatus }) {
+  if (status === DeploymentStatus.PENDING_PAYMENT) {
+    return (
+      <Badge className="bg-orange-500/10 text-orange-500 border-orange-500/20 whitespace-nowrap">
+        Awaiting Payment
+      </Badge>
+    );
+  }
   if (status === DeploymentStatus.DEPLOYING) {
     return (
       <Badge className="bg-yellow-500/10 text-yellow-500 border-yellow-500/20">Deploying</Badge>

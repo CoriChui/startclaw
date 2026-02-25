@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, RotateCcw, Loader2, Smartphone } from 'lucide-react';
+import { ArrowLeft, CreditCard, RotateCcw, Loader2, Smartphone } from 'lucide-react';
 import { DeploymentStatus, Platform } from '@startclaw/shared';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -8,6 +8,7 @@ import { DashboardHeader } from '@/components/dashboard/dashboard-header';
 import {
   useDeployments,
   useRestartDeployment,
+  useCreateCheckoutSession,
   useWhatsAppLinked,
 } from '@/lib/hooks/use-deployments';
 import { useAuth } from '@/lib/auth-context';
@@ -16,7 +17,6 @@ import { PlatformBadge } from '@/components/dashboard/bot-detail/platform-badge'
 import { ConversationStatsSection } from '@/components/dashboard/bot-detail/conversation-stats';
 import { UsageSection } from '@/components/dashboard/bot-detail/usage-section';
 import { ActivitySection } from '@/components/dashboard/bot-detail/activity-section';
-import { SubscriptionSection } from '@/components/dashboard/bot-detail/subscription-section';
 import { SettingsTab } from '@/components/dashboard/bot-detail/settings-tab';
 import { SkillsTab } from '@/components/dashboard/bot-detail/skills-tab';
 import { CronJobsSection } from '@/components/dashboard/cron-jobs-section';
@@ -29,6 +29,7 @@ export default function BotDetailPage() {
   const { data: deployments, isLoading } = useDeployments();
   const { user } = useAuth();
   const { mutate: restart, isPending: isRestarting } = useRestartDeployment();
+  const checkoutMutation = useCreateCheckoutSession();
   const [whatsappDialogOpen, setWhatsappDialogOpen] = useState(false);
 
   const deployment = deployments?.find((d) => d.id === id);
@@ -68,12 +69,22 @@ export default function BotDetailPage() {
 
   const subscriptions = user?.subscriptions ?? [];
   const subscription = subscriptions.find((s) => s.deploymentId === deployment.id);
+  const isPendingPayment = deployment.status === DeploymentStatus.PENDING_PAYMENT;
   const canRestart =
     deployment.status === DeploymentStatus.STOPPED || deployment.status === DeploymentStatus.FAILED;
   const canLinkWhatsApp = isWhatsApp && isRunning && whatsAppLinked?.linked === false;
 
   const handleRestart = () => {
     restart(deployment.id);
+  };
+
+  const handleCompletePayment = async () => {
+    const priceId = import.meta.env.VITE_STRIPE_PRO_PRICE_ID ?? '';
+    const result = await checkoutMutation.mutateAsync({
+      priceId,
+      deploymentId: deployment.id,
+    });
+    window.location.href = result.url;
   };
 
   return (
@@ -97,6 +108,20 @@ export default function BotDetailPage() {
             <StatusBadge status={deployment.status} />
           </div>
           <div className="flex items-center gap-2">
+            {isPendingPayment && (
+              <Button
+                size="sm"
+                disabled={checkoutMutation.isPending}
+                onClick={handleCompletePayment}
+              >
+                {checkoutMutation.isPending ? (
+                  <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                ) : (
+                  <CreditCard className="h-4 w-4 mr-1" />
+                )}
+                Complete Payment
+              </Button>
+            )}
             {canLinkWhatsApp && (
               <Button variant="outline" size="sm" onClick={() => setWhatsappDialogOpen(true)}>
                 <Smartphone className="h-4 w-4 mr-1" />
@@ -125,17 +150,14 @@ export default function BotDetailPage() {
             <TabsTrigger value="overview">Overview</TabsTrigger>
             <TabsTrigger value="skills">Skills</TabsTrigger>
             <TabsTrigger value="settings">Settings</TabsTrigger>
-            <TabsTrigger value="scheduled-tasks">Scheduled Tasks</TabsTrigger>
+            <TabsTrigger value="scheduled-tasks">Tasks</TabsTrigger>
             <TabsTrigger value="activity">Activity</TabsTrigger>
           </TabsList>
 
           {/* Overview */}
-          <TabsContent value="overview" className="space-y-6 mt-6">
+          <TabsContent value="overview" className="space-y-5 mt-6">
             <ConversationStatsSection deploymentId={deployment.id} />
-            <div className="grid gap-4 sm:grid-cols-2">
-              <UsageSection deploymentId={deployment.id} subscription={subscription} />
-              {subscription && <SubscriptionSection subscription={subscription} />}
-            </div>
+            <UsageSection deploymentId={deployment.id} subscription={subscription} />
           </TabsContent>
 
           {/* Skills — forceMount to preserve state across tab switches */}

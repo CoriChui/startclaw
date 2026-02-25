@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { Loader2 } from 'lucide-react';
-import { BarChart, Bar, Tooltip, ResponsiveContainer } from 'recharts';
+import { Calendar, ExternalLink, Loader2 } from 'lucide-react';
+import { AreaChart, Area, Tooltip, ResponsiveContainer, XAxis, YAxis } from 'recharts';
 import type { AuthUserSubscription } from '@startclaw/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -9,7 +9,64 @@ import {
   useDeploymentUsage,
   useUsageHistory,
   useCreateTopupSession,
+  useCreatePortalSession,
 } from '@/lib/hooks/use-deployments';
+import { SubscriptionBadge } from './subscription-badge';
+
+function formatTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+  return String(n);
+}
+
+function DonutProgress({
+  percent,
+  size = 100,
+  strokeWidth = 8,
+}: {
+  percent: number;
+  size?: number;
+  strokeWidth?: number;
+}) {
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const clamped = Math.min(Math.max(percent, 0), 100);
+  const offset = circumference - (clamped / 100) * circumference;
+
+  const color =
+    clamped >= 100 ? 'hsl(0 84% 60%)' : clamped >= 80 ? 'hsl(45 93% 47%)' : 'hsl(var(--primary))';
+
+  return (
+    <div className="relative" style={{ width: size, height: size }}>
+      <svg width={size} height={size} className="-rotate-90">
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="hsl(var(--muted))"
+          strokeWidth={strokeWidth}
+        />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke={color}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={offset}
+          className="transition-all duration-700 ease-out"
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="text-lg font-bold leading-none">{clamped.toFixed(0)}%</span>
+        <span className="text-[10px] text-muted-foreground">used</span>
+      </div>
+    </div>
+  );
+}
 
 export function UsageSection({
   deploymentId,
@@ -21,6 +78,7 @@ export function UsageSection({
   const { data: usage } = useDeploymentUsage(deploymentId);
   const { data: history, isLoading: historyLoading } = useUsageHistory(deploymentId);
   const topupMutation = useCreateTopupSession();
+  const portalMutation = useCreatePortalSession();
   const [topupError, setTopupError] = useState<string | null>(null);
 
   const isDev = process.env.NODE_ENV === 'development';
@@ -41,53 +99,60 @@ export function UsageSection({
   }
 
   const hasNonZeroCost = history?.some((item) => item.cost > 0);
+  const baseLimit = usage ? usage.limitUsd - (usage.bonusLimitUsd ?? 0) : 0;
 
   return (
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Usage</CardTitle>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-5">
+        {/* Donut + cost summary */}
         {usage && (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">Current period</span>
-              <span
-                className={
-                  usage.usagePercent >= 100
-                    ? 'text-red-500 font-medium'
-                    : usage.usagePercent >= 80
-                      ? 'text-yellow-500 font-medium'
-                      : ''
-                }
-              >
-                ${usage.estimatedCostUsd.toFixed(2)} / $
-                {usage.limitUsd - (usage.bonusLimitUsd ?? 0)}
+          <div className="flex items-center gap-5">
+            <DonutProgress percent={usage.usagePercent} />
+            <div className="flex-1 space-y-1.5">
+              <div>
+                <span
+                  className={`text-2xl font-bold ${
+                    usage.usagePercent >= 100
+                      ? 'text-red-500'
+                      : usage.usagePercent >= 80
+                        ? 'text-yellow-500'
+                        : ''
+                  }`}
+                >
+                  ${usage.estimatedCostUsd.toFixed(2)}
+                </span>
+                <span className="text-sm text-muted-foreground ml-1">/ ${baseLimit}</span>
                 {(usage.bonusLimitUsd ?? 0) > 0 && (
-                  <span className="text-green-500 ml-1">+ ${usage.bonusLimitUsd} bonus</span>
+                  <span className="text-xs text-green-500 ml-1">+${usage.bonusLimitUsd}</span>
                 )}
-              </span>
+              </div>
+              <p className="text-xs text-muted-foreground">Current billing period</p>
             </div>
-            {/* Progress bar */}
-            <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all ${
-                  usage.usagePercent >= 100
-                    ? 'bg-red-500'
-                    : usage.usagePercent >= 80
-                      ? 'bg-yellow-500'
-                      : 'bg-primary'
-                }`}
-                style={{ width: `${Math.min(usage.usagePercent, 100)}%` }}
-              />
-            </div>
-            <p className="text-xs text-muted-foreground text-right">
-              {usage.usagePercent.toFixed(0)}% used
-            </p>
           </div>
         )}
 
-        {/* Chart */}
+        {/* Token breakdown */}
+        {usage && (usage.inputTokens > 0 || usage.outputTokens > 0) && (
+          <div className="grid grid-cols-3 gap-3">
+            <div className="rounded-lg bg-muted/50 p-2.5 text-center">
+              <p className="text-sm font-semibold">{formatTokens(usage.inputTokens)}</p>
+              <p className="text-[10px] text-muted-foreground">Input</p>
+            </div>
+            <div className="rounded-lg bg-muted/50 p-2.5 text-center">
+              <p className="text-sm font-semibold">{formatTokens(usage.outputTokens)}</p>
+              <p className="text-[10px] text-muted-foreground">Output</p>
+            </div>
+            <div className="rounded-lg bg-muted/50 p-2.5 text-center">
+              <p className="text-sm font-semibold">{formatTokens(usage.cacheReadTokens)}</p>
+              <p className="text-[10px] text-muted-foreground">Cache</p>
+            </div>
+          </div>
+        )}
+
+        {/* Area chart */}
         {historyLoading ? null : !history || history.length === 0 || !hasNonZeroCost ? (
           <div className="h-[80px] w-full flex items-center justify-center rounded border border-dashed border-border">
             <span className="text-xs text-muted-foreground">No usage yet this period</span>
@@ -95,17 +160,37 @@ export function UsageSection({
         ) : (
           <div className="h-[120px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={history}>
+              <AreaChart data={history}>
+                <defs>
+                  <linearGradient id="usageGradient" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.3} />
+                    <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <XAxis
+                  dataKey="date"
+                  tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }}
+                  tickLine={false}
+                  axisLine={false}
+                  tickFormatter={(d: string) => {
+                    const date = new Date(d + 'T00:00:00');
+                    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+                  }}
+                  interval="preserveStartEnd"
+                  minTickGap={40}
+                />
+                <YAxis hide domain={[0, 'auto']} />
                 <Tooltip
                   wrapperStyle={{ outline: 'none' }}
                   contentStyle={{
                     backgroundColor: 'hsl(var(--card))',
                     border: '1px solid hsl(var(--border))',
-                    borderRadius: '6px',
+                    borderRadius: '8px',
                     fontSize: '12px',
                     color: 'hsl(var(--foreground))',
+                    padding: '8px 12px',
                   }}
-                  cursor={{ fill: 'hsl(var(--muted) / 0.3)' }}
+                  cursor={{ stroke: 'hsl(var(--muted-foreground))', strokeDasharray: '4 4' }}
                   formatter={(value: number | undefined) => [`$${(value ?? 0).toFixed(2)}`, 'Cost']}
                   labelFormatter={(_label: ReactNode, payload) => {
                     const date = payload?.[0]?.payload?.date as string | undefined;
@@ -116,8 +201,14 @@ export function UsageSection({
                     });
                   }}
                 />
-                <Bar dataKey="cost" fill="hsl(var(--primary))" radius={[2, 2, 0, 0]} />
-              </BarChart>
+                <Area
+                  type="monotone"
+                  dataKey="cost"
+                  stroke="hsl(var(--primary))"
+                  strokeWidth={2}
+                  fill="url(#usageGradient)"
+                />
+              </AreaChart>
             </ResponsiveContainer>
           </div>
         )}
@@ -146,7 +237,67 @@ export function UsageSection({
             </div>
           </div>
         )}
+
+        {/* Subscription footer */}
+        {subscription && (
+          <SubscriptionFooter subscription={subscription} portalMutation={portalMutation} />
+        )}
       </CardContent>
     </Card>
+  );
+}
+
+function daysUntil(dateStr: string): number {
+  const diff = new Date(dateStr).getTime() - Date.now();
+  return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)));
+}
+
+function SubscriptionFooter({
+  subscription,
+  portalMutation,
+}: {
+  subscription: AuthUserSubscription;
+  portalMutation: ReturnType<typeof useCreatePortalSession>;
+}) {
+  const periodEnd = subscription.cancelAt ?? subscription.currentPeriodEnd;
+  const days = daysUntil(periodEnd);
+  const dateLabel = new Date(periodEnd).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+  });
+
+  async function handleManage() {
+    const result = await portalMutation.mutateAsync();
+    window.location.href = result.url;
+  }
+
+  return (
+    <div className="pt-3 border-t border-border flex items-center justify-between gap-3">
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-1.5">
+          <span className="text-sm font-medium">$50/mo</span>
+          <SubscriptionBadge subscription={subscription} />
+        </div>
+        <span className="text-xs text-muted-foreground flex items-center gap-1 shrink-0">
+          <Calendar className="h-3 w-3" />
+          {subscription.cancelAtPeriodEnd ? `Cancels ${dateLabel}` : `${days}d left`}
+        </span>
+      </div>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="text-xs shrink-0"
+        disabled={portalMutation.isPending}
+        onClick={handleManage}
+      >
+        {portalMutation.isPending ? (
+          <Loader2 className="h-3 w-3 animate-spin" />
+        ) : (
+          <>
+            Manage <ExternalLink className="h-3 w-3 ml-1" />
+          </>
+        )}
+      </Button>
+    </div>
   );
 }

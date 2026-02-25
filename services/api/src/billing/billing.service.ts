@@ -78,8 +78,9 @@ export class BillingService {
       customer: customerId,
       mode: 'subscription',
       line_items: [{ price: priceId, quantity: 1 }],
+      allow_promotion_codes: true,
       success_url: `${this.frontendUrl}/dashboard?checkout=success`,
-      cancel_url: `${this.frontendUrl}/dashboard`,
+      cancel_url: `${this.frontendUrl}/dashboard${deploymentId ? `?checkout=cancelled&deploymentId=${deploymentId}` : ''}`,
       metadata,
     });
 
@@ -184,7 +185,9 @@ export class BillingService {
             });
             if (
               deployment &&
-              (deployment.status === 'DEPLOYING' || deployment.status === 'FAILED') &&
+              (deployment.status === 'PENDING_PAYMENT' ||
+                deployment.status === 'DEPLOYING' ||
+                deployment.status === 'FAILED') &&
               !deployment.containerId
             ) {
               try {

@@ -18,9 +18,21 @@ export default function BotsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
-    if (searchParams.get('checkout') === 'success') {
+    const checkout = searchParams.get('checkout');
+
+    if (checkout === 'success') {
       fbq('track', 'Subscribe', { currency: 'USD', value: 50.0 });
       searchParams.delete('checkout');
+      setSearchParams(searchParams, { replace: true });
+    }
+
+    if (checkout === 'cancelled') {
+      const deploymentId = searchParams.get('deploymentId');
+      if (deploymentId) {
+        void deploymentsApi.cancelPending(deploymentId).catch(() => {});
+      }
+      searchParams.delete('checkout');
+      searchParams.delete('deploymentId');
       setSearchParams(searchParams, { replace: true });
     }
   }, [searchParams, setSearchParams]);

@@ -7,6 +7,9 @@ import { ActivityService } from './activity.service.js';
 /** How long a deployment can stay in DEPLOYING before we mark it FAILED. */
 const DEPLOYING_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 
+/** How long a PENDING_PAYMENT deployment can exist before being cleaned up. */
+const PENDING_PAYMENT_TIMEOUT_MS = 24 * 60 * 60 * 1000; // 24 hours
+
 @Injectable()
 export class DeploymentHealthCronService {
   private readonly logger = new Logger(DeploymentHealthCronService.name);
@@ -16,6 +19,21 @@ export class DeploymentHealthCronService {
     private readonly dockerService: DockerService,
     private readonly activityService: ActivityService,
   ) {}
+
+  /** Clean up abandoned PENDING_PAYMENT deployments every hour. */
+  @Cron('0 */1 * * *')
+  async cleanupAbandonedDeployments(): Promise<void> {
+    const cutoff = new Date(Date.now() - PENDING_PAYMENT_TIMEOUT_MS);
+    const { count } = await this.prisma.deployment.deleteMany({
+      where: {
+        status: 'PENDING_PAYMENT',
+        createdAt: { lt: cutoff },
+      },
+    });
+    if (count > 0) {
+      this.logger.log(`Cleaned up ${count} abandoned PENDING_PAYMENT deployment(s)`);
+    }
+  }
 
   /** Check health of all active deployments every 15 seconds. */
   @Cron('*/15 * * * * *')

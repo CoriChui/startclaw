@@ -15,7 +15,7 @@ case "$AI_MODEL" in
     AI_PROVIDER_KEY="ANTHROPIC_API_KEY"
     ;;
   gpt)
-    OPENCLAW_MODEL="openai/gpt-5.1-codex"
+    OPENCLAW_MODEL="openai/gpt-5.2o"
     AI_PROVIDER_KEY="OPENAI_API_KEY"
     ;;
   gemini)
@@ -102,13 +102,18 @@ fi
 case "$PLATFORM_TYPE" in
   telegram)
     export TELEGRAM_TOKEN="$PLATFORM_TOKEN"
+    if [ -n "${OWNER_CHAT_ID:-}" ]; then
+      TG_ALLOW_FROM="[\"$OWNER_CHAT_ID\"]"
+    else
+      TG_ALLOW_FROM="[\"*\"]"
+    fi
     CHANNELS_CONFIG="\"telegram\": {
       \"enabled\": true,
       \"botToken\": \"$PLATFORM_TOKEN\",
       \"dmPolicy\": \"open\",
       \"groupPolicy\": \"allowlist\",
       \"streaming\": true,
-      \"allowFrom\": [\"*\"],
+      \"allowFrom\": $TG_ALLOW_FROM,
       \"replyToMode\": \"first\",
       \"mediaMaxMb\": 5,
       \"customCommands\": [

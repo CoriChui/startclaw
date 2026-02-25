@@ -7,6 +7,7 @@ const logger = new Logger('SessionParser');
 interface SessionTokenUsage {
   inputTokens: number;
   outputTokens: number;
+  cacheReadTokens: number;
 }
 
 interface MessageUsage {
@@ -172,6 +173,7 @@ export function parseSessionsFile(volumePath: string): SessionTokenUsage | null 
 
     let totalInput = 0;
     let totalOutput = 0;
+    let totalCacheRead = 0;
 
     for (const file of files) {
       const filePath = join(sessionsDir, file);
@@ -193,6 +195,7 @@ export function parseSessionsFile(volumePath: string): SessionTokenUsage | null 
           ) {
             totalInput += entry.message.usage.input ?? 0;
             totalOutput += entry.message.usage.output ?? 0;
+            totalCacheRead += entry.message.usage.cacheRead ?? 0;
           }
         } catch {
           continue;
@@ -200,7 +203,7 @@ export function parseSessionsFile(volumePath: string): SessionTokenUsage | null 
       }
     }
 
-    return { inputTokens: totalInput, outputTokens: totalOutput };
+    return { inputTokens: totalInput, outputTokens: totalOutput, cacheReadTokens: totalCacheRead };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (!message.includes('ENOENT')) {

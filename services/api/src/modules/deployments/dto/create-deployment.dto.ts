@@ -6,6 +6,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
 } from 'class-validator';
 
@@ -49,4 +50,10 @@ export class CreateDeploymentDto {
   @IsString({ each: true })
   @ArrayMaxSize(3)
   skills?: string[];
+
+  @ApiPropertyOptional({ example: '123456789' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^(\d{5,15})?$/, { message: 'Owner Chat ID must be a numeric Telegram user ID' })
+  ownerChatId?: string;
 }

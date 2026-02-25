@@ -129,6 +129,9 @@ export const deploymentsApi = {
   register(input: CreateDeploymentRequest): Promise<Deployment> {
     return apiClient<Deployment>('/deployments/register', { method: 'POST', body: input });
   },
+  cancelPending(id: string): Promise<void> {
+    return apiClient<void>(`/deployments/${id}`, { method: 'DELETE' });
+  },
   restart(id: string): Promise<Deployment> {
     return apiClient<Deployment>(`/deployments/${id}/restart`, { method: 'POST' });
   },

@@ -1,11 +1,24 @@
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Loader2, MessageCircle, Hash, Phone, DollarSign } from 'lucide-react';
+import { AlertTriangle, Loader2, DollarSign } from 'lucide-react';
+import {
+  TelegramIcon,
+  DiscordIcon,
+  WhatsAppIcon,
+  SlackIcon,
+} from '@/components/icons/platform-icons';
 import { DeploymentStatus, Platform } from '@startclaw/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { useDeployments, useDeploymentUsage } from '@/lib/hooks/use-deployments';
 
 function StatusBadge({ status }: { status: DeploymentStatus }) {
+  if (status === DeploymentStatus.PENDING_PAYMENT) {
+    return (
+      <Badge className="bg-orange-500/10 text-orange-500 border-orange-500/20 whitespace-nowrap">
+        Awaiting Payment
+      </Badge>
+    );
+  }
   if (status === DeploymentStatus.DEPLOYING) {
     return (
       <Badge className="bg-yellow-500/10 text-yellow-500 border-yellow-500/20">Deploying</Badge>
@@ -28,28 +41,28 @@ function PlatformBadge({ platform }: { platform?: string }) {
     case Platform.DISCORD:
       return (
         <Badge variant="outline" className="gap-1">
-          <Hash className="h-3 w-3" />
+          <DiscordIcon className="h-3 w-3" />
           Discord
         </Badge>
       );
     case Platform.WHATSAPP:
       return (
         <Badge variant="outline" className="gap-1">
-          <Phone className="h-3 w-3" />
+          <WhatsAppIcon className="h-3 w-3" />
           WhatsApp
         </Badge>
       );
     case Platform.SLACK:
       return (
         <Badge variant="outline" className="gap-1">
-          <Hash className="h-3 w-3" />
+          <SlackIcon className="h-3 w-3" />
           Slack
         </Badge>
       );
     default:
       return (
         <Badge variant="outline" className="gap-1">
-          <MessageCircle className="h-3 w-3" />
+          <TelegramIcon className="h-3 w-3" />
           Telegram
         </Badge>
       );

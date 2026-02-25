@@ -12,6 +12,9 @@ export class UsageResponseDto implements UsageInfo {
   outputTokens!: number;
 
   @ApiProperty()
+  cacheReadTokens!: number;
+
+  @ApiProperty()
   estimatedCostUsd!: number;
 
   @ApiProperty()

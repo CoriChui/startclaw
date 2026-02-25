@@ -29,6 +29,7 @@ export type AuthUser = z.infer<typeof AuthUserSchema>;
 export const AuthResponseSchema = z.object({
   token: z.string(),
   user: AuthUserSchema,
+  isNewUser: z.boolean(),
 });
 
 export type AuthResponse = z.infer<typeof AuthResponseSchema>;

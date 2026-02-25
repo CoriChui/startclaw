@@ -87,7 +87,11 @@ export class DeploymentsService {
     const volumePath = resolve(join(dataDir, deploymentId, 'openclaw'));
     mkdirSync(volumePath, { recursive: true });
     // Bot container runs as botuser (uid 1001) — ensure it can write to the volume
-    chownSync(volumePath, 1001, 1001);
+    try {
+      chownSync(volumePath, 1001, 1001);
+    } catch {
+      // chown requires root — safe to skip in local dev (container runs as current user)
+    }
     return volumePath;
   }
 
@@ -193,7 +197,7 @@ export class DeploymentsService {
 
   private static readonly DEFAULT_MODEL = 'gpt';
 
-  /** Register a new deployment record without starting a container. */
+  /** Register a new deployment record without starting a container (awaits payment). */
   async register(userId: string, dto: CreateDeploymentDto): Promise<Deployment> {
     const model = dto.model ?? DeploymentsService.DEFAULT_MODEL;
     await this.validateModel(model);
@@ -208,9 +212,28 @@ export class DeploymentsService {
         model,
         systemPrompt: dto.systemPrompt ?? null,
         skills: dto.skills ?? [],
-        status: 'DEPLOYING',
+        ownerChatId: dto.ownerChatId ?? null,
+        status: 'PENDING_PAYMENT',
       },
     });
+  }
+
+  /** Cancel a PENDING_PAYMENT deployment (no container to clean up). */
+  async cancelPending(userId: string, deploymentId: string): Promise<void> {
+    const deployment = await this.findOneByUser(userId, deploymentId);
+
+    if (deployment.status !== 'PENDING_PAYMENT') {
+      throw new BadRequestException({
+        errors: [
+          {
+            code: ErrorCodes.DEPLOY.CONTAINER_FAILED,
+            message: 'Only pending-payment deployments can be cancelled',
+          },
+        ],
+      });
+    }
+
+    await this.prisma.deployment.delete({ where: { id: deploymentId } });
   }
 
   /** Deploy a new bot: create container, register webhook, save record. */
@@ -232,6 +255,7 @@ export class DeploymentsService {
         model,
         systemPrompt: dto.systemPrompt ?? null,
         skills: dto.skills ?? [],
+        ownerChatId: dto.ownerChatId ?? null,
         status: 'DEPLOYING',
       },
     });
@@ -266,6 +290,7 @@ export class DeploymentsService {
           ...(dto.systemPrompt ? { SYSTEM_PROMPT: dto.systemPrompt } : {}),
           ...(dto.slackAppToken ? { SLACK_APP_TOKEN: dto.slackAppToken } : {}),
           ...(skillSlugs.length > 0 ? { SKILLS: skillSlugs.join(',') } : {}),
+          ...(deployment.ownerChatId ? { OWNER_CHAT_ID: deployment.ownerChatId } : {}),
         },
         name: `bot_${deployment.id}`,
         networkName: netName,
@@ -482,6 +507,7 @@ export class DeploymentsService {
             ? { SLACK_APP_TOKEN: this.decryptToken(deployment.slackAppToken) }
             : {}),
           ...(skillSlugs.length > 0 ? { SKILLS: skillSlugs.join(',') } : {}),
+          ...(deployment.ownerChatId ? { OWNER_CHAT_ID: deployment.ownerChatId } : {}),
         },
         name: containerName,
         networkName: netName,

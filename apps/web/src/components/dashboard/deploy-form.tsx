@@ -24,8 +24,16 @@ const deployFormSchema = z
     model: z.enum(['claude', 'gpt', 'gemini'], { required_error: 'Select a model' }),
     systemPrompt: z.string().max(4000).optional().or(z.literal('')),
     skills: z.array(z.string()).max(3),
+    ownerChatId: z.string().optional().or(z.literal('')),
   })
   .superRefine((data, ctx) => {
+    if (data.platform === 'telegram' && data.ownerChatId && !/^\d{5,15}$/.test(data.ownerChatId)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Must be a numeric Telegram user ID',
+        path: ['ownerChatId'],
+      });
+    }
     if (data.platform === 'telegram' && !/^\d+:[A-Za-z0-9_-]+$/.test(data.platformToken)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -98,6 +106,7 @@ export function DeployForm({
       model: 'gpt',
       systemPrompt: defaultValuesProp?.systemPrompt ?? '',
       skills: [],
+      ownerChatId: '',
     },
   });
 
@@ -108,9 +117,20 @@ export function DeployForm({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  function cleanPayload(values: DeployFormValues): DeployFormValues {
+    const { ownerChatId, slackAppToken, ...rest } = values;
+    return {
+      ...rest,
+      ...(ownerChatId ? { ownerChatId } : {}),
+      ...(slackAppToken ? { slackAppToken } : {}),
+    };
+  }
+
   async function onSubmit(values: DeployFormValues) {
+    const payload = cleanPayload(values);
+
     if (mode === 'onboarding' && onOnboardingSubmit) {
-      onOnboardingSubmit(values);
+      onOnboardingSubmit(payload);
       return;
     }
 
@@ -118,7 +138,7 @@ export function DeployForm({
     setSubmitError(null);
     setIsSubmitting(true);
     try {
-      const deployment = await deploymentsApi.register(values);
+      const deployment = await deploymentsApi.register(payload);
       const result = await checkoutMutation.mutateAsync({
         priceId: PRO_PRICE_ID,
         deploymentId: deployment.id,
@@ -363,6 +383,32 @@ export function DeployForm({
             )}
           </div>
         </div>
+
+        {/* Owner Chat ID (Telegram only) */}
+        {selectedPlatform === 'telegram' && (
+          <div className="space-y-2">
+            <Label htmlFor="ownerChatId">
+              Your Telegram User ID{' '}
+              <span className="text-muted-foreground font-normal">(recommended)</span>
+            </Label>
+            <Input id="ownerChatId" placeholder="123456789" {...register('ownerChatId')} />
+            {errors.ownerChatId && (
+              <p className="text-sm text-destructive">{errors.ownerChatId.message}</p>
+            )}
+            <p className="text-xs text-muted-foreground">
+              Only this Telegram account will be able to use the bot. Message{' '}
+              <a
+                href="https://t.me/userinfobot"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline hover:text-foreground"
+              >
+                @userinfobot
+              </a>{' '}
+              on Telegram to get your ID. Leave empty to allow anyone.
+            </p>
+          </div>
+        )}
 
         {/* AI Model */}
         <div className="space-y-2">

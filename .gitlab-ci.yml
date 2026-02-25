@@ -120,6 +120,12 @@ build-api:
 
 build-web:
   stage: build
+  variables:
+    VITE_API_URL: https://api.startclaw.ai/api
+    VITE_GOOGLE_CLIENT_ID: $GOOGLE_CLIENT_ID
+    VITE_STRIPE_PRO_PRICE_ID: $STRIPE_PRO_PRICE_ID
+    VITE_STRIPE_ENTERPRISE_PRICE_ID: $STRIPE_ENTERPRISE_PRICE_ID
+    VITE_CRISP_WEBSITE_ID: $CRISP_WEBSITE_ID
   script:
     - turbo run build --filter=@startclaw/web
   artifacts:

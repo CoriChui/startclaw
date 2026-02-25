@@ -118,7 +118,14 @@ export class AuthController {
   @ApiOperation({ summary: 'Sign out and clear session cookie' })
   @ApiResponse({ status: 200 })
   logout(@Res({ passthrough: true }) res: Response): ApiResponseDto<null> {
-    res.clearCookie(COOKIE_NAME, { path: '/', httpOnly: true, sameSite: 'lax' });
+    const isProduction = process.env.NODE_ENV === 'production';
+    res.clearCookie(COOKIE_NAME, {
+      path: '/',
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: isProduction,
+      ...(isProduction && { domain: '.startclaw.ai' }),
+    });
     return ApiResponseDto.ok(null);
   }
 

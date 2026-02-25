@@ -1,4 +1,14 @@
-import { Rocket, CreditCard, Gauge, DollarSign, Cpu, ChevronDown } from 'lucide-react';
+import {
+  Rocket,
+  CreditCard,
+  Gauge,
+  DollarSign,
+  Cpu,
+  ChevronDown,
+  Puzzle,
+  FileText,
+  Clock,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
 import { DashboardHeader } from '@/components/dashboard/dashboard-header';
 
@@ -38,16 +48,16 @@ export default function SupportPage() {
             title="Getting Started"
           >
             <p>
-              StartClaw lets you deploy AI-powered chatbots to Telegram and Discord in one click. No
-              coding required — just configure and deploy.
+              StartClaw lets you deploy AI-powered chatbots to Telegram, Discord, WhatsApp, and
+              Slack in one click. No coding required — just configure and deploy.
             </p>
 
             <div>
               <p className="font-medium text-foreground mb-1">Quick start</p>
               <ol className="list-decimal list-inside space-y-0.5">
-                <li>Sign up with Google or email</li>
+                <li>Sign up with Google</li>
                 <li>Click &quot;Deploy New Bot&quot; on the dashboard</li>
-                <li>Choose a platform (Telegram or Discord) and paste your bot token</li>
+                <li>Choose a platform and provide the required credentials</li>
                 <li>Select an AI model and optionally set a system prompt</li>
                 <li>Subscribe to activate your bot ($50/mo per bot)</li>
                 <li>Your bot is live — start chatting!</li>
@@ -55,15 +65,24 @@ export default function SupportPage() {
             </div>
 
             <div>
-              <p className="font-medium text-foreground mb-1">Getting a bot token</p>
+              <p className="font-medium text-foreground mb-1">Platform setup</p>
               <ul className="list-disc list-inside space-y-0.5">
                 <li>
                   <strong className="text-foreground">Telegram:</strong> Message @BotFather, use
-                  /newbot, and copy the token
+                  /newbot, and copy the token. Optionally set an Owner Chat ID to restrict bot
+                  access to your account only.
                 </li>
                 <li>
                   <strong className="text-foreground">Discord:</strong> Create an app at
                   discord.com/developers, add a bot, and copy the token
+                </li>
+                <li>
+                  <strong className="text-foreground">WhatsApp:</strong> Deploy your bot, then scan
+                  the QR code shown in the dashboard to link your WhatsApp account
+                </li>
+                <li>
+                  <strong className="text-foreground">Slack:</strong> Create a Slack app, enable
+                  Socket Mode, generate an App-Level Token (xapp-...), and paste it during setup
                 </li>
               </ul>
             </div>
@@ -84,15 +103,26 @@ export default function SupportPage() {
                 <li>Billed monthly — renews automatically</li>
                 <li>Each bot has its own independent subscription</li>
                 <li>Cancel anytime — your bot stays active until the end of the billing period</li>
-                <li>Manage your subscription via the &quot;Manage&quot; button on your bot card</li>
+                <li>
+                  Manage your subscription via the &quot;Manage&quot; link in the bot&apos;s
+                  Overview tab
+                </li>
               </ul>
+            </div>
+
+            <div>
+              <p className="font-medium text-foreground mb-1">Promo codes</p>
+              <p>
+                If you have a promo code, enter it on the Stripe checkout page to apply a discount.
+                The discount applies to your subscription for the specified duration.
+              </p>
             </div>
 
             <div>
               <p className="font-medium text-foreground mb-1">Stripe Customer Portal</p>
               <p>
-                Click &quot;Manage&quot; on any bot card to open the Stripe Customer Portal, where
-                you can update payment methods, view invoices, and cancel subscriptions.
+                Click &quot;Manage&quot; in the bot Overview tab to open the Stripe Customer Portal,
+                where you can update payment methods, view invoices, and cancel subscriptions.
               </p>
             </div>
           </KbArticle>
@@ -110,7 +140,10 @@ export default function SupportPage() {
             <div>
               <p className="font-medium text-foreground mb-1">How it works</p>
               <ul className="list-disc list-inside space-y-0.5">
-                <li>Usage is displayed on your bot card as a dollar amount and percentage</li>
+                <li>
+                  Usage is displayed on your bot&apos;s Overview tab as a dollar amount and
+                  percentage
+                </li>
                 <li>
                   At <strong className="text-foreground">80%</strong> usage, you receive a warning
                   notification
@@ -196,8 +229,8 @@ export default function SupportPage() {
                   general-purpose model, great for a wide range of tasks
                 </li>
                 <li>
-                  <strong className="text-foreground">Gemini</strong> (Google) — Cost-effective
-                  option with strong multilingual capabilities
+                  <strong className="text-foreground">Gemini</strong> (Google) — Strong multilingual
+                  capabilities and multimodal support
                 </li>
               </ul>
             </div>
@@ -210,15 +243,15 @@ export default function SupportPage() {
               </p>
               <ul className="list-disc list-inside space-y-0.5 mt-1">
                 <li>
-                  <strong className="text-foreground">Claude:</strong> $3.00 / $15.00 per 1M tokens
+                  <strong className="text-foreground">Claude:</strong> $5.00 / $25.00 per 1M tokens
                   (input / output)
                 </li>
                 <li>
-                  <strong className="text-foreground">GPT:</strong> $0.15 / $0.60 per 1M tokens
+                  <strong className="text-foreground">GPT:</strong> $1.75 / $14.00 per 1M tokens
                   (input / output)
                 </li>
                 <li>
-                  <strong className="text-foreground">Gemini:</strong> $0.075 / $0.30 per 1M tokens
+                  <strong className="text-foreground">Gemini:</strong> $2.00 / $12.00 per 1M tokens
                   (input / output)
                 </li>
               </ul>
@@ -227,9 +260,113 @@ export default function SupportPage() {
             <div>
               <p className="font-medium text-foreground mb-1">Choosing a model</p>
               <p>
-                If you want the most conversations per dollar, choose Gemini or GPT. If quality and
-                nuance matter most, choose Claude. You can change models by deploying a new bot.
+                GPT and Gemini offer more conversations per dollar due to lower token costs. Claude
+                excels in quality and nuance. You can change your model in the bot Settings tab.
               </p>
+            </div>
+          </KbArticle>
+
+          <KbArticle
+            icon={<Puzzle className="h-4 w-4 text-muted-foreground" />}
+            title="Skills & ClawHub"
+          >
+            <p>
+              Skills are pre-built capabilities you can add to your bot from the{' '}
+              <strong className="text-foreground">ClawHub</strong> marketplace. They extend what
+              your bot can do without any coding.
+            </p>
+
+            <div>
+              <p className="font-medium text-foreground mb-1">How it works</p>
+              <ol className="list-decimal list-inside space-y-0.5">
+                <li>Open your bot and go to the Skills tab</li>
+                <li>Browse available skills in ClawHub</li>
+                <li>Click Install to add a skill — the bot restarts automatically</li>
+                <li>Remove skills anytime by clicking Uninstall</li>
+              </ol>
+            </div>
+
+            <div>
+              <p className="font-medium text-foreground mb-1">Example skills</p>
+              <p>
+                Skills can give your bot web search, image generation, file analysis, weather
+                lookups, and more. New skills are added regularly.
+              </p>
+            </div>
+          </KbArticle>
+
+          <KbArticle
+            icon={<FileText className="h-4 w-4 text-muted-foreground" />}
+            title="Workspace Files"
+          >
+            <p>
+              Workspace files let you customize your bot&apos;s personality, knowledge, and
+              behavior. Edit them in the bot Settings tab under Workspace.
+            </p>
+
+            <div>
+              <p className="font-medium text-foreground mb-1">Available files</p>
+              <ul className="list-disc list-inside space-y-0.5">
+                <li>
+                  <strong className="text-foreground">SOUL.md</strong> — Defines your bot&apos;s
+                  personality, tone, and character traits
+                </li>
+                <li>
+                  <strong className="text-foreground">KNOWLEDGE.md</strong> — Custom knowledge base
+                  with facts, FAQs, and reference material your bot can use
+                </li>
+                <li>
+                  <strong className="text-foreground">INSTRUCTIONS.md</strong> — Behavioral rules
+                  and response guidelines for specific situations
+                </li>
+              </ul>
+            </div>
+
+            <div>
+              <p className="font-medium text-foreground mb-1">Tips</p>
+              <ul className="list-disc list-inside space-y-0.5">
+                <li>Use SOUL.md to set a consistent persona across all conversations</li>
+                <li>
+                  Put product info, pricing tables, or FAQs in KNOWLEDGE.md so your bot can
+                  reference them
+                </li>
+                <li>
+                  Use INSTRUCTIONS.md for rules like &quot;always respond in English&quot; or
+                  &quot;never discuss competitors&quot;
+                </li>
+                <li>Changes take effect after the bot restarts</li>
+              </ul>
+            </div>
+          </KbArticle>
+
+          <KbArticle
+            icon={<Clock className="h-4 w-4 text-muted-foreground" />}
+            title="Scheduled Tasks"
+          >
+            <p>
+              Scheduled tasks let your bot perform actions automatically on a recurring schedule —
+              like sending daily summaries or periodic reminders.
+            </p>
+
+            <div>
+              <p className="font-medium text-foreground mb-1">How it works</p>
+              <ol className="list-decimal list-inside space-y-0.5">
+                <li>Open your bot and go to the Tasks tab</li>
+                <li>Click &quot;New Task&quot; to create a scheduled task</li>
+                <li>Set the schedule using a cron expression (e.g. every day at 9 AM)</li>
+                <li>Write a prompt describing what the bot should do when triggered</li>
+                <li>The bot will execute the task automatically at the scheduled time</li>
+              </ol>
+            </div>
+
+            <div>
+              <p className="font-medium text-foreground mb-1">Use cases</p>
+              <ul className="list-disc list-inside space-y-0.5">
+                <li>Daily news digests or market summaries</li>
+                <li>Periodic reminders or check-ins</li>
+                <li>Scheduled content posting</li>
+                <li>Regular data collection or reporting</li>
+              </ul>
             </div>
           </KbArticle>
         </div>

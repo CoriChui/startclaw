@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 export const DeploymentStatus = {
+  PENDING_PAYMENT: 'PENDING_PAYMENT',
   DEPLOYING: 'DEPLOYING',
   RUNNING: 'RUNNING',
   STOPPED: 'STOPPED',
@@ -9,7 +10,13 @@ export const DeploymentStatus = {
 
 export type DeploymentStatus = (typeof DeploymentStatus)[keyof typeof DeploymentStatus];
 
-export const DeploymentStatusSchema = z.enum(['DEPLOYING', 'RUNNING', 'STOPPED', 'FAILED']);
+export const DeploymentStatusSchema = z.enum([
+  'PENDING_PAYMENT',
+  'DEPLOYING',
+  'RUNNING',
+  'STOPPED',
+  'FAILED',
+]);
 
 export const Platform = {
   TELEGRAM: 'TELEGRAM',

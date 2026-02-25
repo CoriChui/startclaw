@@ -20,6 +20,7 @@ interface AuthResult {
     activeSubscriptionCount: number;
     subscriptions: AuthUserSubscription[];
   };
+  isNewUser: boolean;
 }
 
 const BCRYPT_ROUNDS = 12;
@@ -53,7 +54,7 @@ export class AuthService {
       passwordHash,
     });
 
-    return this.buildAuthResult(user);
+    return this.buildAuthResult(user, true);
   }
 
   /** Authenticate a user with email and password. */
@@ -68,7 +69,7 @@ export class AuthService {
       throw new UnauthorizedException(ErrorCodes.AUTH.INVALID_CREDENTIALS);
     }
 
-    return this.buildAuthResult(user);
+    return this.buildAuthResult(user, false);
   }
 
   /** Verify a Google ID token, find or create the user, and return a JWT. */
@@ -135,6 +136,7 @@ export class AuthService {
     avatarUrl?: string | null,
   ): Promise<AuthResult> {
     let user = await this.usersService.findByGoogleId(googleId);
+    let isNewUser = false;
 
     if (!user) {
       user = await this.usersService.create({
@@ -143,9 +145,10 @@ export class AuthService {
         avatarUrl: avatarUrl ?? null,
         googleId,
       });
+      isNewUser = true;
     }
 
-    return this.buildAuthResult(user);
+    return this.buildAuthResult(user, isNewUser);
   }
 
   /** Validate a JWT payload by looking up the user. */
@@ -153,7 +156,7 @@ export class AuthService {
     return this.usersService.findById(payload.sub);
   }
 
-  private async buildAuthResult(user: User): Promise<AuthResult> {
+  private async buildAuthResult(user: User, isNewUser: boolean): Promise<AuthResult> {
     const jwtPayload: JwtPayload = { sub: user.id, email: user.email };
     const token = await this.jwtService.signAsync(jwtPayload);
 
@@ -167,6 +170,7 @@ export class AuthService {
 
     return {
       token,
+      isNewUser,
       user: {
         id: user.id,
         email: user.email,

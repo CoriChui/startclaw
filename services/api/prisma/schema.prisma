@@ -8,6 +8,7 @@ generator client {
 }
 
 enum DeploymentStatus {
+  PENDING_PAYMENT
   DEPLOYING
   RUNNING
   STOPPED
@@ -52,6 +53,7 @@ model Deployment {
   status             DeploymentStatus @map("status")
   slackAppToken String?          @map("slack_app_token")
   skills        String[]         @default([]) @map("skills")
+  ownerChatId   String?          @map("owner_chat_id")
   webhookUrl    String?          @map("webhook_url")
   volumePath    String?          @map("volume_path")
   lastRestartedAt     DateTime?  @map("last_restarted_at") @db.Timestamptz
@@ -111,6 +113,7 @@ model UsageRecord {
   deploymentId     String   @map("deployment_id")
   inputTokens      Int      @default(0) @map("input_tokens")
   outputTokens     Int      @default(0) @map("output_tokens")
+  cacheReadTokens  Int      @default(0) @map("cache_read_tokens")
   estimatedCostUsd Float    @default(0) @map("estimated_cost_usd")
   model            String   @map("model")
   collectedAt      DateTime @default(now()) @map("collected_at") @db.Timestamptz

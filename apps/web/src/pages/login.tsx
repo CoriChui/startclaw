@@ -32,7 +32,10 @@ export default function LoginPage() {
     try {
       setError(null);
       setIsSubmitting(true);
-      await loginWithGoogle(idToken);
+      const { isNewUser } = await loginWithGoogle(idToken);
+      if (isNewUser) {
+        fbq('track', 'CompleteRegistration');
+      }
       navigate('/dashboard', { replace: true });
     } catch {
       setError('Failed to sign in. Please try again.');

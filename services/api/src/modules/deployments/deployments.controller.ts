@@ -2,7 +2,9 @@ import {
   Body,
   Controller,
   DefaultValuePipe,
+  Delete,
   Get,
+  HttpCode,
   Param,
   ParseIntPipe,
   ParseUUIDPipe,
@@ -213,6 +215,21 @@ export class DeploymentsController {
   ): Promise<ApiResponseDto<WhatsAppLinkedResponseDto>> {
     const result = await this.deploymentsService.getWhatsAppLinked(user.id, id);
     return ApiResponseDto.ok(result);
+  }
+
+  @Delete(':id')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Cancel a pending-payment deployment' })
+  @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 400 })
+  @ApiResponse({ status: 401 })
+  @ApiResponse({ status: 404 })
+  async cancelPending(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: User,
+  ): Promise<ApiResponseDto<null>> {
+    await this.deploymentsService.cancelPending(user.id, id);
+    return ApiResponseDto.ok(null);
   }
 
   @Post(':id/restart')

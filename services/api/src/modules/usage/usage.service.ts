@@ -13,6 +13,7 @@ interface MonthlyUsage {
   deploymentId: string;
   inputTokens: number;
   outputTokens: number;
+  cacheReadTokens: number;
   estimatedCostUsd: number;
   limitUsd: number;
   bonusLimitUsd: number;
@@ -51,17 +52,24 @@ export class UsageService {
 
     const deltaInput = Math.max(0, usage.inputTokens - (lastRecord?.inputTokens ?? 0));
     const deltaOutput = Math.max(0, usage.outputTokens - (lastRecord?.outputTokens ?? 0));
+    const deltaCacheRead = Math.max(0, usage.cacheReadTokens - (lastRecord?.cacheReadTokens ?? 0));
 
     // No new usage since last collection
-    if (deltaInput === 0 && deltaOutput === 0) return;
+    if (deltaInput === 0 && deltaOutput === 0 && deltaCacheRead === 0) return;
 
-    const cost = await this.pricingService.calculateCost(deployment.model, deltaInput, deltaOutput);
+    const cost = await this.pricingService.calculateCost(
+      deployment.model,
+      deltaInput,
+      deltaOutput,
+      deltaCacheRead,
+    );
 
     await this.prisma.usageRecord.create({
       data: {
         deploymentId,
         inputTokens: usage.inputTokens,
         outputTokens: usage.outputTokens,
+        cacheReadTokens: usage.cacheReadTokens,
         estimatedCostUsd: cost,
         model: deployment.model,
       },
@@ -142,6 +150,7 @@ export class UsageService {
 
     let totalInputTokens = 0;
     let totalOutputTokens = 0;
+    let totalCacheReadTokens = 0;
     let totalCost = 0;
 
     // Sum up costs from usage records (each record stores the delta cost)
@@ -154,6 +163,7 @@ export class UsageService {
       const latest = records.reduce((a, b) => (a.collectedAt > b.collectedAt ? a : b));
       totalInputTokens = latest.inputTokens;
       totalOutputTokens = latest.outputTokens;
+      totalCacheReadTokens = latest.cacheReadTokens;
     }
 
     const bonusLimitUsd = subscription?.bonusLimitUsd ?? 0;
@@ -164,6 +174,7 @@ export class UsageService {
       deploymentId,
       inputTokens: totalInputTokens,
       outputTokens: totalOutputTokens,
+      cacheReadTokens: totalCacheReadTokens,
       estimatedCostUsd: totalCost,
       limitUsd: effectiveLimit,
       bonusLimitUsd,
