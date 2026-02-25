@@ -72,8 +72,8 @@ test-api:
     - pnpm config set store-dir /cache/pnpm-store
     - pnpm install --frozen-lockfile
     - export PATH="$PWD/node_modules/.bin:$PATH"
-    - turbo run build --filter=@startclaw/api
     - pnpm --filter @startclaw/api exec prisma generate
+    - turbo run build --filter=@startclaw/api
     - pnpm --filter @startclaw/api exec prisma migrate deploy
     - turbo run test --filter=@startclaw/api
   rules:
