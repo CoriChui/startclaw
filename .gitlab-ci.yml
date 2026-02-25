@@ -82,11 +82,13 @@ test-api:
         - services/api/**/*
         - packages/shared/**/*
         - pnpm-lock.yaml
+        - .gitlab-ci.yml
     - if: $CI_MERGE_REQUEST_IID
       changes:
         - services/api/**/*
         - packages/shared/**/*
         - pnpm-lock.yaml
+        - .gitlab-ci.yml
 
 test-web:
   stage: test
@@ -98,11 +100,13 @@ test-web:
         - apps/web/**/*
         - packages/shared/**/*
         - pnpm-lock.yaml
+        - .gitlab-ci.yml
     - if: $CI_MERGE_REQUEST_IID
       changes:
         - apps/web/**/*
         - packages/shared/**/*
         - pnpm-lock.yaml
+        - .gitlab-ci.yml
   allow_failure: true
 
 # ── Build stage ───────────────────────────────────────────────────────
@@ -122,6 +126,7 @@ build-api:
         - packages/shared/**/*
         - pnpm-lock.yaml
         - docker-compose.yml
+        - .gitlab-ci.yml
 
 build-web:
   stage: build
@@ -143,6 +148,7 @@ build-web:
         - apps/web/**/*
         - packages/shared/**/*
         - pnpm-lock.yaml
+        - .gitlab-ci.yml
 
 build-bot:
   stage: build
@@ -156,6 +162,7 @@ build-bot:
     - if: $CI_COMMIT_BRANCH == "main"
       changes:
         - bot/**/*
+        - .gitlab-ci.yml
 
 # ── Deploy stage ──────────────────────────────────────────────────────
 
@@ -175,6 +182,7 @@ deploy-api:
         - packages/shared/**/*
         - pnpm-lock.yaml
         - docker-compose.yml
+        - .gitlab-ci.yml
   environment:
     name: production/api
     url: https://api.startclaw.ai
@@ -195,6 +203,7 @@ deploy-web:
         - apps/web/**/*
         - packages/shared/**/*
         - pnpm-lock.yaml
+        - .gitlab-ci.yml
   environment:
     name: production/web
     url: https://app.startclaw.ai
@@ -210,5 +219,6 @@ deploy-bot:
     - if: $CI_COMMIT_BRANCH == "main"
       changes:
         - bot/**/*
+        - .gitlab-ci.yml
   environment:
     name: production/bot
