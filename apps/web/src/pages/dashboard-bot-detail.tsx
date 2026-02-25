@@ -40,7 +40,7 @@ export default function BotDetailPage() {
   const isWhatsApp = deployment?.platform === Platform.WHATSAPP;
   const isRunning = deployment?.status === DeploymentStatus.RUNNING;
 
-  const { data: whatsAppLinked } = useWhatsAppLinked(id!, isWhatsApp && isRunning);
+  const { data: whatsAppLinked } = useWhatsAppLinked(id, isWhatsApp && isRunning);
 
   if (isLoading) {
     return (
