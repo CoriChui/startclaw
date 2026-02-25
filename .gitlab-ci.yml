@@ -1,7 +1,6 @@
 stages:
   - install
   - validate
-  - test
   - build
   - deploy
 
@@ -34,15 +33,17 @@ install:
       - services/api/node_modules/.prisma/
     expire_in: 1 hour
 
-# ── Validate stage ────────────────────────────────────────────────
+# ── Validate stage (all jobs start right after install, in parallel) ──
 
 lint-and-typecheck:
   stage: validate
+  needs: [install]
   script:
     - turbo run lint check-types
 
 commitlint:
   stage: validate
+  needs: [install]
   script:
     - |
       if [ "$CI_MERGE_REQUEST_IID" ]; then
@@ -53,14 +54,14 @@ commitlint:
 
 env-validation:
   stage: validate
+  needs: [install]
   script:
     - turbo run build --filter=@startclaw/shared
     - pnpm generate:env --check
 
-# ── Test stage ────────────────────────────────────────────────────
-
 test-api:
-  stage: test
+  stage: validate
+  needs: [install]
   image: node:20
   services:
     - postgres:16
@@ -98,7 +99,8 @@ test-api:
         - .gitlab-ci.yml
 
 test-web:
-  stage: test
+  stage: validate
+  needs: [install]
   script:
     - turbo run test --filter=@startclaw/web
   rules:
@@ -116,7 +118,7 @@ test-web:
         - .gitlab-ci.yml
   allow_failure: true
 
-# ── Build stage ───────────────────────────────────────────────────
+# ── Build stage (waits for ALL validate jobs to pass) ─────────────
 
 build-api:
   stage: build
@@ -171,7 +173,7 @@ build-bot:
         - bot/**/*
         - .gitlab-ci.yml
 
-# ── Deploy stage ──────────────────────────────────────────────────
+# ── Deploy stage (waits for ALL build jobs to pass) ───────────────
 
 deploy-api:
   stage: deploy
