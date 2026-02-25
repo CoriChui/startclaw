@@ -1,7 +1,5 @@
 import { useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Loader2 } from 'lucide-react';
-
 import { DashboardHeader } from '@/components/dashboard/dashboard-header';
 import { DeployDialog } from '@/components/dashboard/deploy-dialog';
 import DeploymentList from '@/components/dashboard/deployment-list';
@@ -15,7 +13,7 @@ import type { DeployFormValues } from '@/components/dashboard/deploy-form';
 const PRO_PRICE_ID = import.meta.env.VITE_STRIPE_PRO_PRICE_ID ?? '';
 
 export default function BotsPage() {
-  const { showOnboarding, isLoading, clearOnboarding } = useOnboarding();
+  const { showOnboarding, isLoading } = useOnboarding();
   const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {

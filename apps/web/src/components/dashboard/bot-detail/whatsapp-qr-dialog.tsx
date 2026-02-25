@@ -103,7 +103,6 @@ export function WhatsAppQrDialog({ deploymentId, open, onOpenChange }: WhatsAppQ
           {state === 'scanning' && !isPending && (
             <>
               <div className="rounded-lg border bg-white p-2">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={qrDataUrl} alt="WhatsApp QR Code" className="h-64 w-64" />
               </div>
               <div className="text-center space-y-1">
