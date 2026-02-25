@@ -12,6 +12,7 @@ default:
     - corepack enable
     - pnpm config set store-dir /cache/pnpm-store
     - pnpm install --frozen-lockfile
+    - export PATH="$PWD/node_modules/.bin:$PATH"
 
 # ── Validate stage ────────────────────────────────────────────────────
 

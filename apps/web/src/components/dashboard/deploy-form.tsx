@@ -76,7 +76,7 @@ interface DeployFormProps {
   onSuccess?: () => void;
   mode?: 'default' | 'onboarding';
   defaultValues?: Partial<DeployFormValues>;
-  onOnboardingSubmit?: (values: DeployFormValues) => void;
+  onOnboardingSubmit?: (values: DeployFormValues) => void | Promise<void>;
 }
 
 export function DeployForm({
@@ -131,13 +131,22 @@ export function DeployForm({
   async function onSubmit(values: DeployFormValues) {
     const payload = cleanPayload(values);
 
-    if (mode === 'onboarding' && onOnboardingSubmit) {
-      onOnboardingSubmit(payload);
-      return;
-    }
-
     setSubmitError(null);
     setIsSubmitting(true);
+
+    if (mode === 'onboarding' && onOnboardingSubmit) {
+      try {
+        await onOnboardingSubmit(payload);
+      } catch (error) {
+        setIsSubmitting(false);
+        if (error instanceof ApiClientError) {
+          setSubmitError(error.message);
+        } else {
+          setSubmitError('Something went wrong. Please try again.');
+        }
+      }
+      return;
+    }
     try {
       if (isAdmin) {
         // Admin: register() on backend calls deploy() directly — no payment

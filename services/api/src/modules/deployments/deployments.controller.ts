@@ -225,16 +225,20 @@ export class DeploymentsController {
 
   @Delete(':id')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Cancel a pending-payment deployment' })
+  @ApiOperation({ summary: 'Delete a deployment (admin) or cancel a pending-payment deployment' })
   @ApiResponse({ status: 200 })
   @ApiResponse({ status: 400 })
   @ApiResponse({ status: 401 })
   @ApiResponse({ status: 404 })
-  async cancelPending(
+  async deleteDeployment(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: User,
   ): Promise<ApiResponseDto<null>> {
-    await this.deploymentsService.cancelPending(user.id, id);
+    if (user.role === 'ADMIN') {
+      await this.deploymentsService.remove(user.id, id);
+    } else {
+      await this.deploymentsService.cancelPending(user.id, id);
+    }
     return ApiResponseDto.ok(null);
   }
 

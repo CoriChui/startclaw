@@ -12,7 +12,7 @@ import { useAuth } from '@/lib/auth-context';
 import type { DeployFormValues } from '@/components/dashboard/deploy-form';
 
 interface OnboardingModalProps {
-  onSubmit: (values: DeployFormValues) => void;
+  onSubmit: (values: DeployFormValues) => void | Promise<void>;
 }
 
 export function OnboardingModal({ onSubmit }: OnboardingModalProps) {

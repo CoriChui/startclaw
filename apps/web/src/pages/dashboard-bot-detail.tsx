@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CreditCard, RotateCcw, Loader2, Smartphone } from 'lucide-react';
+import { Link, useParams, useNavigate } from 'react-router-dom';
+import { ArrowLeft, CreditCard, RotateCcw, Loader2, Smartphone, Trash2 } from 'lucide-react';
 import { DeploymentStatus, Platform } from '@startclaw/shared';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -12,6 +12,7 @@ import {
   useWhatsAppLinked,
 } from '@/lib/hooks/use-deployments';
 import { useAuth } from '@/lib/auth-context';
+import { deploymentsApi } from '@/lib/api-client';
 import { StatusBadge } from '@/components/dashboard/bot-detail/status-badge';
 import { PlatformBadge } from '@/components/dashboard/bot-detail/platform-badge';
 import { ConversationStatsSection } from '@/components/dashboard/bot-detail/conversation-stats';
@@ -26,11 +27,14 @@ import { OnboardingTips } from '@/components/dashboard/bot-detail/onboarding-tip
 
 export default function BotDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const { data: deployments, isLoading } = useDeployments();
   const { user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
   const { mutate: restart, isPending: isRestarting } = useRestartDeployment();
   const checkoutMutation = useCreateCheckoutSession();
   const [whatsappDialogOpen, setWhatsappDialogOpen] = useState(false);
+  const [isRemoving, setIsRemoving] = useState(false);
 
   const deployment = deployments?.find((d) => d.id === id);
   const isWhatsApp = deployment?.platform === Platform.WHATSAPP;
@@ -87,6 +91,18 @@ export default function BotDetailPage() {
     window.location.href = result.url;
   };
 
+  const handleRemove = async () => {
+    if (!confirm(`Remove "${deployment.botName}"? This will stop the bot and delete all data.`))
+      return;
+    setIsRemoving(true);
+    try {
+      await deploymentsApi.cancelPending(deployment.id);
+      navigate('/dashboard', { replace: true });
+    } catch {
+      setIsRemoving(false);
+    }
+  };
+
   return (
     <>
       <DashboardHeader title={deployment.botName} />
@@ -136,6 +152,22 @@ export default function BotDetailPage() {
                   <RotateCcw className="h-4 w-4 mr-1" />
                 )}
                 Restart
+              </Button>
+            )}
+            {isAdmin && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={isRemoving}
+                onClick={handleRemove}
+                className="text-destructive hover:text-destructive"
+              >
+                {isRemoving ? (
+                  <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                ) : (
+                  <Trash2 className="h-4 w-4 mr-1" />
+                )}
+                Remove
               </Button>
             )}
           </div>
