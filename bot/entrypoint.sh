@@ -15,7 +15,7 @@ case "$AI_MODEL" in
     AI_PROVIDER_KEY="ANTHROPIC_API_KEY"
     ;;
   gpt)
-    OPENCLAW_MODEL="openai/gpt-5.2o"
+    OPENCLAW_MODEL="openai/gpt-5.2"
     AI_PROVIDER_KEY="OPENAI_API_KEY"
     ;;
   gemini)
