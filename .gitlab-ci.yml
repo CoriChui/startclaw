@@ -189,11 +189,12 @@ deploy-api:
 
 deploy-web:
   stage: deploy
-  image: alpine:latest
+  image: docker:27
   before_script: []
   script:
-    - rm -rf /var/www/startclaw/web/*
-    - cp -r apps/web/dist/* /var/www/startclaw/web/
+    - tar -cf - -C apps/web/dist . |
+      docker run --rm -i -v /var/www/startclaw/web:/target alpine
+      sh -c "rm -rf /target/* && cd /target && tar xf -"
   needs:
     - job: build-web
       artifacts: true
