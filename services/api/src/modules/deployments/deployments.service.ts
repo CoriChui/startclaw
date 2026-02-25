@@ -1,6 +1,7 @@
 import {
   Injectable,
   BadRequestException,
+  ForbiddenException,
   NotFoundException,
   ConflictException,
   Logger,
@@ -560,6 +561,24 @@ export class DeploymentsService {
           },
         ],
       });
+    }
+
+    // Require an active subscription (or admin role) before restarting
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    if (user.role !== 'ADMIN') {
+      const subscription = await this.prisma.subscription.findUnique({
+        where: { deploymentId },
+      });
+      if (!subscription || subscription.status !== 'active') {
+        throw new ForbiddenException({
+          errors: [
+            {
+              code: ErrorCodes.DEPLOY.PAYMENT_REQUIRED,
+              message: 'An active subscription is required to restart this bot',
+            },
+          ],
+        });
+      }
     }
 
     return this.recreateContainer(deployment, 'Bot restarting...');
