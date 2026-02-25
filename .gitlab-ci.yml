@@ -182,8 +182,8 @@ deploy-web:
   image: alpine:latest
   before_script: []
   script:
-    - rm -rf /opt/startclaw/apps/web/dist
-    - cp -r apps/web/dist /opt/startclaw/apps/web/dist
+    - rm -rf /var/www/startclaw/web/*
+    - cp -r apps/web/dist/* /var/www/startclaw/web/
   needs:
     - job: build-web
       artifacts: true
