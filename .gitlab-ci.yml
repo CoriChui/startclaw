@@ -164,7 +164,7 @@ deploy-api:
   script:
     - git -C /opt/startclaw pull origin main
     - docker compose -f /opt/startclaw/docker-compose.yml --profile production run --rm api
-      node_modules/.bin/prisma migrate deploy --schema services/api/prisma/schema.prisma
+      services/api/node_modules/.bin/prisma migrate deploy --schema services/api/prisma/schema.prisma
     - docker compose -f /opt/startclaw/docker-compose.yml --profile production up -d --force-recreate api
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
