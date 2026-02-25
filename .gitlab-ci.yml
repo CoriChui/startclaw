@@ -14,6 +14,7 @@ default:
     - pnpm config set store-dir /cache/pnpm-store
     - pnpm install --frozen-lockfile
     - export PATH="$PWD/node_modules/.bin:$PATH"
+    - pnpm --filter @startclaw/api exec prisma generate
 
 # ── Validate stage ────────────────────────────────────────────────────
 
