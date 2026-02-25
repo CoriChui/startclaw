@@ -9,6 +9,7 @@ default:
     - self-hosted
   image: node:20-alpine
   before_script:
+    - apk add --no-cache git
     - corepack enable
     - pnpm config set store-dir /cache/pnpm-store
     - pnpm install --frozen-lockfile
