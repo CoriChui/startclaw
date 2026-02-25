@@ -1,4 +1,4 @@
-# StartClaw Bot — OpenClaw container image
+# StartClaw Bot
 FROM node:22-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends jq git openssh-client ca-certificates curl python3 make g++ && rm -rf /var/lib/apt/lists/*
 RUN npm install -g openclaw@2026.2.21 clawhub@latest
