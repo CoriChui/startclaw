@@ -11,9 +11,10 @@ default:
   before_script:
     - apk add --no-cache git
     - corepack enable
+    - '[ -f /cache/node_modules.tar ] && tar xf /cache/node_modules.tar || true'
     - export PATH="$PWD/node_modules/.bin:$PATH"
 
-# ── Install stage (single pnpm install, shared via artifact) ──────
+# ── Install stage (single pnpm install, shared via cache volume) ──
 
 install:
   stage: install
@@ -24,14 +25,11 @@ install:
     - pnpm config set store-dir /cache/pnpm-store
     - pnpm install --frozen-lockfile
     - pnpm --filter @startclaw/api exec prisma generate
-  artifacts:
-    paths:
-      - node_modules/
-      - apps/*/node_modules/
-      - services/*/node_modules/
-      - packages/*/node_modules/
-      - services/api/node_modules/.prisma/
-    expire_in: 1 hour
+    - tar cf /cache/node_modules.tar
+      node_modules/
+      apps/*/node_modules/
+      services/*/node_modules/
+      packages/*/node_modules/
 
 # ── Validate stage (all jobs start right after install, in parallel) ──
 
@@ -65,6 +63,7 @@ test-api:
   image: node:20
   before_script:
     - corepack enable
+    - '[ -f /cache/node_modules.tar ] && tar xf /cache/node_modules.tar || true'
     - export PATH="$PWD/node_modules/.bin:$PATH"
   services:
     - postgres:16
@@ -129,6 +128,7 @@ build-api:
   before_script: []
   script:
     - docker build -f services/api/Dockerfile
+      --cache-from startclaw-api:latest
       -t startclaw-api:$CI_COMMIT_SHORT_SHA
       -t startclaw-api:latest .
   rules:
@@ -168,6 +168,7 @@ build-bot:
   before_script: []
   script:
     - docker build -f bot/Dockerfile
+      --cache-from openclaw-bot:latest
       -t openclaw-bot:$CI_COMMIT_SHORT_SHA
       -t openclaw-bot:latest ./bot/
   rules:
