@@ -37,11 +37,39 @@ install:
 
 # ── Validate stage (all jobs start right after install, in parallel) ──
 
-lint-and-typecheck:
+lint-api:
   stage: validate
   needs: [install]
   script:
-    - turbo run lint check-types
+    - turbo run lint check-types --filter=@startclaw/api
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - services/api/**/*
+        - packages/shared/**/*
+        - pnpm-lock.yaml
+    - if: $CI_MERGE_REQUEST_IID
+      changes:
+        - services/api/**/*
+        - packages/shared/**/*
+        - pnpm-lock.yaml
+
+lint-web:
+  stage: validate
+  needs: [install]
+  script:
+    - turbo run lint check-types --filter=@startclaw/web
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - apps/web/**/*
+        - packages/shared/**/*
+        - pnpm-lock.yaml
+    - if: $CI_MERGE_REQUEST_IID
+      changes:
+        - apps/web/**/*
+        - packages/shared/**/*
+        - pnpm-lock.yaml
 
 commitlint:
   stage: validate
@@ -60,6 +88,19 @@ env-validation:
   script:
     - turbo run build --filter=@startclaw/shared
     - pnpm generate:env --check
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - packages/shared/**/*
+        - services/api/.env.example
+        - apps/web/.env.example
+        - .env.example
+    - if: $CI_MERGE_REQUEST_IID
+      changes:
+        - packages/shared/**/*
+        - services/api/.env.example
+        - apps/web/.env.example
+        - .env.example
 
 test-api:
   stage: validate
@@ -96,13 +137,11 @@ test-api:
         - services/api/**/*
         - packages/shared/**/*
         - pnpm-lock.yaml
-        - .gitlab-ci.yml
     - if: $CI_MERGE_REQUEST_IID
       changes:
         - services/api/**/*
         - packages/shared/**/*
         - pnpm-lock.yaml
-        - .gitlab-ci.yml
 
 test-web:
   stage: validate
@@ -115,13 +154,11 @@ test-web:
         - apps/web/**/*
         - packages/shared/**/*
         - pnpm-lock.yaml
-        - .gitlab-ci.yml
     - if: $CI_MERGE_REQUEST_IID
       changes:
         - apps/web/**/*
         - packages/shared/**/*
         - pnpm-lock.yaml
-        - .gitlab-ci.yml
   allow_failure: true
 
 # ── Build stage (waits for ALL validate jobs to pass) ─────────────
@@ -142,7 +179,6 @@ build-api:
         - packages/shared/**/*
         - pnpm-lock.yaml
         - docker-compose.yml
-        - .gitlab-ci.yml
 
 build-web:
   stage: build
@@ -164,7 +200,6 @@ build-web:
         - apps/web/**/*
         - packages/shared/**/*
         - pnpm-lock.yaml
-        - .gitlab-ci.yml
 
 build-bot:
   stage: build
@@ -179,7 +214,6 @@ build-bot:
     - if: $CI_COMMIT_BRANCH == "main"
       changes:
         - bot/**/*
-        - .gitlab-ci.yml
 
 # ── Deploy stage (waits for ALL build jobs to pass) ───────────────
 
@@ -199,7 +233,6 @@ deploy-api:
         - packages/shared/**/*
         - pnpm-lock.yaml
         - docker-compose.yml
-        - .gitlab-ci.yml
   environment:
     name: production/api
     url: https://api.startclaw.ai
@@ -221,7 +254,6 @@ deploy-web:
         - apps/web/**/*
         - packages/shared/**/*
         - pnpm-lock.yaml
-        - .gitlab-ci.yml
   environment:
     name: production/web
     url: https://app.startclaw.ai
@@ -237,6 +269,5 @@ deploy-bot:
     - if: $CI_COMMIT_BRANCH == "main"
       changes:
         - bot/**/*
-        - .gitlab-ci.yml
   environment:
     name: production/bot
