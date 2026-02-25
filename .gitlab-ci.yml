@@ -71,6 +71,7 @@ test-api:
     - corepack enable
     - pnpm config set store-dir /cache/pnpm-store
     - pnpm install --frozen-lockfile
+    - export PATH="$PWD/node_modules/.bin:$PATH"
     - turbo run build --filter=@startclaw/api
     - pnpm --filter @startclaw/api exec prisma generate
     - pnpm --filter @startclaw/api exec prisma migrate deploy
