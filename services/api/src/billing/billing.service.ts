@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AppConfig } from '../config/configuration.js';
 import { DeploymentsService } from '../modules/deployments/deployments.service.js';
 import { ActivityService } from '../modules/deployments/activity.service.js';
+import { AdminBotService } from '../modules/admin-bot/admin-bot.service.js';
 
 @Injectable()
 export class BillingService {
@@ -17,6 +18,7 @@ export class BillingService {
     private readonly configService: ConfigService<AppConfig, true>,
     private readonly deploymentsService: DeploymentsService,
     private readonly activityService: ActivityService,
+    private readonly adminBotService: AdminBotService,
   ) {
     const secretKey = this.configService.get('stripe.secretKey', {
       infer: true,
@@ -199,6 +201,15 @@ export class BillingService {
                   deploymentId,
                   'STARTED',
                   'Container auto-started after payment',
+                );
+
+                const user = await this.prisma.user.findUnique({
+                  where: { id: deployment.userId },
+                });
+                void this.adminBotService.notifyNewBot(
+                  deployment.botName,
+                  deployment.platform,
+                  user?.email ?? 'unknown',
                 );
               } catch (error) {
                 this.logger.error(

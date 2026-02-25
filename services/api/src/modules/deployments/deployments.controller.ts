@@ -32,6 +32,7 @@ import {
   WhatsAppStatusResponseDto,
   WhatsAppLinkedResponseDto,
 } from './dto/whatsapp-qr.dto.js';
+import { AdminBotService } from '../admin-bot/admin-bot.service.js';
 
 @ApiTags('deployments')
 @ApiBearerAuth()
@@ -41,6 +42,7 @@ export class DeploymentsController {
   constructor(
     private readonly deploymentsService: DeploymentsService,
     private readonly activityService: ActivityService,
+    private readonly adminBotService: AdminBotService,
   ) {}
 
   @Post()
@@ -69,6 +71,7 @@ export class DeploymentsController {
     // Admin users skip payment — deploy directly
     if (user.role === 'ADMIN') {
       const result = await this.deploymentsService.deploy(user.id, dto);
+      void this.adminBotService.notifyNewBot(result.botName, result.platform, user.email);
       return ApiResponseDto.ok(DeploymentResponseDto.fromEntity(result));
     }
 

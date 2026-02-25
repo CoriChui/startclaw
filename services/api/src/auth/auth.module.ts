@@ -4,6 +4,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import type { AppConfig } from '../config/configuration.js';
 import { UsersModule } from '../users/users.module.js';
+import { AdminBotModule } from '../modules/admin-bot/admin-bot.module.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { JwtStrategy } from './strategies/jwt.strategy.js';
@@ -21,6 +22,7 @@ import { JwtStrategy } from './strategies/jwt.strategy.js';
       }),
     }),
     UsersModule,
+    AdminBotModule,
   ],
   controllers: [AuthController],
   providers: [AuthService, JwtStrategy],

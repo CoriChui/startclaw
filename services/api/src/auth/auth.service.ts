@@ -9,6 +9,7 @@ import { ErrorCodes } from '@startclaw/shared';
 import type { AppConfig } from '../config/configuration.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { UsersService } from '../users/users.service.js';
+import { AdminBotService } from '../modules/admin-bot/admin-bot.service.js';
 
 interface AuthResult {
   token: string;
@@ -35,6 +36,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService<AppConfig, true>,
     private readonly prisma: PrismaService,
+    private readonly adminBotService: AdminBotService,
   ) {
     this.googleClient = new OAuth2Client(
       this.configService.get('google.clientId', { infer: true }),
@@ -158,6 +160,10 @@ export class AuthService {
   }
 
   private async buildAuthResult(user: User, isNewUser: boolean): Promise<AuthResult> {
+    if (isNewUser) {
+      void this.adminBotService.notifyNewUser(user.email, user.name);
+    }
+
     const jwtPayload: JwtPayload = { sub: user.id, email: user.email };
     const token = await this.jwtService.signAsync(jwtPayload);
 

@@ -38,6 +38,10 @@ export const ApiEnvSchema = z.object({
   // Brave Search (optional)
   BRAVE_API_KEY: z.string().optional(),
 
+  // Admin Bot (optional)
+  ADMIN_BOT_TOKEN: z.string().optional(),
+  ADMIN_BOT_CHAT_IDS: z.string().optional(),
+
   // Server
   PORT: z
     .string()

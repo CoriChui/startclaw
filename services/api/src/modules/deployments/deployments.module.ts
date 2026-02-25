@@ -6,8 +6,10 @@ import { GatewayService } from './gateway.service.js';
 import { TelegramService } from './telegram.service.js';
 import { ActivityService } from './activity.service.js';
 import { DeploymentHealthCronService } from './deployment-health-cron.service.js';
+import { AdminBotModule } from '../admin-bot/admin-bot.module.js';
 
 @Module({
+  imports: [AdminBotModule],
   controllers: [DeploymentsController],
   providers: [
     DeploymentsService,

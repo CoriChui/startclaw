@@ -47,6 +47,10 @@ export interface AppConfig {
     dataDir: string;
     braveApiKey: string;
   };
+  adminBot: {
+    token: string;
+    chatIds: string;
+  };
 }
 
 export const configuration = (): AppConfig => ({
@@ -85,5 +89,9 @@ export const configuration = (): AppConfig => ({
     botImage: env.OPENCLAW_BOT_IMAGE,
     dataDir: env.OPENCLAW_DATA_DIR,
     braveApiKey: env.BRAVE_API_KEY ?? '',
+  },
+  adminBot: {
+    token: env.ADMIN_BOT_TOKEN ?? '',
+    chatIds: env.ADMIN_BOT_CHAT_IDS ?? '',
   },
 });

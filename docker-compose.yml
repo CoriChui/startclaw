@@ -28,6 +28,31 @@ services:
   # Migrations must be run separately before first start:
   #   docker compose --profile production run --rm api \
   #     node_modules/.bin/prisma migrate deploy --schema services/api/prisma/schema.prisma
+  # ── Portainer (production only) ──────────────────────────────
+  #
+  # Usage:
+  #   docker compose --profile production up -d
+  #
+  # Access: https://startclaw.ai:9443 (or http://<host>:9000)
+  portainer:
+    image: portainer/portainer-ce:latest
+    restart: unless-stopped
+    ports:
+      - '9443:9443'
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+    profiles:
+      - production
+
+  # ── API (production only — run via "turbo dev" for local dev) ──
+  #
+  # Usage:
+  #   docker compose --profile production up -d
+  #
+  # Migrations must be run separately before first start:
+  #   docker compose --profile production run --rm api \
+  #     node_modules/.bin/prisma migrate deploy --schema services/api/prisma/schema.prisma
   api:
     build:
       context: .
@@ -57,6 +82,7 @@ services:
 # ── Volumes ────────────────────────────────────────────────────
 volumes:
   pgdata:
+  portainer_data:
 
 # ── Networks ───────────────────────────────────────────────────
 # startclaw-internal: shared by postgres + api.
