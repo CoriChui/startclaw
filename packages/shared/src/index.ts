@@ -66,3 +66,5 @@ export { ClawHubSkillSchema, ClawHubSkillsResponseSchema } from './schemas/skill
 export type { ClawHubSkill, ClawHubSkillsResponse } from './schemas/skills.js';
 
 export { ErrorCodes } from './errors/codes.js';
+
+export const SHARED_VERSION = '1.0.0' as const;
