@@ -173,7 +173,6 @@ deploy-api:
         - packages/shared/**/*
         - pnpm-lock.yaml
         - docker-compose.yml
-      when: manual
   environment:
     name: production/api
     url: https://api.startclaw.ai
@@ -194,7 +193,6 @@ deploy-web:
         - apps/web/**/*
         - packages/shared/**/*
         - pnpm-lock.yaml
-      when: manual
   environment:
     name: production/web
     url: https://app.startclaw.ai
@@ -210,6 +208,5 @@ deploy-bot:
     - if: $CI_COMMIT_BRANCH == "main"
       changes:
         - bot/**/*
-      when: manual
   environment:
     name: production/bot
