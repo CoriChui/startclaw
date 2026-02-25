@@ -65,7 +65,7 @@ export default function BotDetailPage() {
             <ArrowLeft className="h-4 w-4" />
             Back to Bots
           </Link>
-          <p className="text-center text-muted-foreground py-12">Bot not found.</p>
+          <p className="text-center text-muted-foreground py-12">Bot not found</p>
         </div>
       </>
     );
