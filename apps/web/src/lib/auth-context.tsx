@@ -8,6 +8,7 @@ interface AuthContextValue {
   user: AuthUser | null;
   isLoading: boolean;
   isAuthenticated: boolean;
+  isAdmin: boolean;
   loginWithGoogle: (idToken: string) => Promise<{ isNewUser: boolean }>;
   loginWithEmail: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string, name?: string) => Promise<void>;
@@ -70,6 +71,7 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
       user,
       isLoading,
       isAuthenticated: user !== null,
+      isAdmin: user?.role === 'ADMIN',
       loginWithGoogle,
       loginWithEmail,
       register,

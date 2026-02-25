@@ -16,7 +16,7 @@ interface OnboardingModalProps {
 }
 
 export function OnboardingModal({ onSubmit }: OnboardingModalProps) {
-  const { logout } = useAuth();
+  const { logout, isAdmin } = useAuth();
 
   return (
     <Dialog open onOpenChange={() => {}}>
@@ -29,8 +29,9 @@ export function OnboardingModal({ onSubmit }: OnboardingModalProps) {
         <DialogHeader className="shrink-0">
           <DialogTitle>Deploy Your First Bot</DialogTitle>
           <DialogDescription>
-            Configure your bot below. You&apos;ll be redirected to complete payment before
-            deployment.
+            {isAdmin
+              ? 'Configure your bot below. It will deploy immediately.'
+              : "Configure your bot below. You'll be redirected to complete payment before deployment."}
           </DialogDescription>
         </DialogHeader>
         <DeployForm mode="onboarding" onOnboardingSubmit={onSubmit} />

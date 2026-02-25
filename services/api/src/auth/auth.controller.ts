@@ -149,6 +149,7 @@ export class AuthController {
       email: user.email,
       name: user.name,
       avatarUrl: user.avatarUrl,
+      role: user.role,
       activeSubscriptionCount: activeSubscriptions.length,
       subscriptions: subscriptions.map((s) => ({
         id: s.id,

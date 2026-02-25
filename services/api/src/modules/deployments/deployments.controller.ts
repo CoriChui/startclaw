@@ -66,6 +66,12 @@ export class DeploymentsController {
     @Body() dto: CreateDeploymentDto,
     @CurrentUser() user: User,
   ): Promise<ApiResponseDto<DeploymentResponseDto>> {
+    // Admin users skip payment — deploy directly
+    if (user.role === 'ADMIN') {
+      const result = await this.deploymentsService.deploy(user.id, dto);
+      return ApiResponseDto.ok(DeploymentResponseDto.fromEntity(result));
+    }
+
     const result = await this.deploymentsService.register(user.id, dto);
     return ApiResponseDto.ok(DeploymentResponseDto.fromEntity(result));
   }

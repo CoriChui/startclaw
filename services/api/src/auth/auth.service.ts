@@ -17,6 +17,7 @@ interface AuthResult {
     email: string;
     name: string | null;
     avatarUrl: string | null;
+    role: string;
     activeSubscriptionCount: number;
     subscriptions: AuthUserSubscription[];
   };
@@ -176,6 +177,7 @@ export class AuthService {
         email: user.email,
         name: user.name,
         avatarUrl: user.avatarUrl,
+        role: user.role,
         activeSubscriptionCount: activeSubscriptions.length,
         subscriptions: subscriptions.map((s) => ({
           id: s.id,

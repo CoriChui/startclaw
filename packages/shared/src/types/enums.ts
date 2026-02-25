@@ -29,6 +29,13 @@ export type Platform = (typeof Platform)[keyof typeof Platform];
 
 export const PlatformSchema = z.enum(['TELEGRAM', 'DISCORD', 'WHATSAPP', 'SLACK']);
 
+export const UserRole = {
+  USER: 'USER',
+  ADMIN: 'ADMIN',
+} as const;
+
+export type UserRole = (typeof UserRole)[keyof typeof UserRole];
+
 export const DeploymentEventType = {
   DEPLOYED: 'DEPLOYED',
   RESTARTED: 'RESTARTED',

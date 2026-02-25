@@ -37,6 +37,7 @@ export class UsageService {
   async collectUsageForDeployment(deploymentId: string): Promise<void> {
     const deployment = await this.prisma.deployment.findUnique({
       where: { id: deploymentId },
+      include: { user: { select: { role: true } } },
     });
 
     if (!deployment?.volumePath || deployment.status !== 'RUNNING') return;
@@ -74,6 +75,9 @@ export class UsageService {
         model: deployment.model,
       },
     });
+
+    // Admin users: usage is recorded but limits are not enforced
+    if (deployment.user.role === 'ADMIN') return;
 
     // Check soft limit (base + bonus)
     const monthlyUsage = await this.getMonthlyUsage(deploymentId);
@@ -133,9 +137,16 @@ export class UsageService {
   /** Get monthly usage summary for a deployment. */
   async getMonthlyUsage(deploymentId: string): Promise<MonthlyUsage> {
     // Get current billing period from linked subscription
+    const deployment = await this.prisma.deployment.findUnique({
+      where: { id: deploymentId },
+      include: { user: { select: { role: true } } },
+    });
+
     const subscription = await this.prisma.subscription.findUnique({
       where: { deploymentId },
     });
+
+    const isAdmin = deployment?.user?.role === 'ADMIN';
 
     const periodStart =
       subscription?.currentPeriodStart ??
@@ -167,8 +178,8 @@ export class UsageService {
     }
 
     const bonusLimitUsd = subscription?.bonusLimitUsd ?? 0;
-    const effectiveLimit = MONTHLY_LIMIT_USD + bonusLimitUsd;
-    const usagePercent = (totalCost / effectiveLimit) * 100;
+    const effectiveLimit = isAdmin ? 0 : MONTHLY_LIMIT_USD + bonusLimitUsd;
+    const usagePercent = isAdmin ? 0 : (totalCost / effectiveLimit) * 100;
 
     return {
       deploymentId,
@@ -177,7 +188,7 @@ export class UsageService {
       cacheReadTokens: totalCacheReadTokens,
       estimatedCostUsd: totalCost,
       limitUsd: effectiveLimit,
-      bonusLimitUsd,
+      bonusLimitUsd: isAdmin ? 0 : bonusLimitUsd,
       usagePercent: Math.min(usagePercent, 100),
     };
   }

@@ -108,7 +108,7 @@ export default function BotDetailPage() {
             <StatusBadge status={deployment.status} />
           </div>
           <div className="flex items-center gap-2">
-            {isPendingPayment && (
+            {isPendingPayment && user?.role !== 'ADMIN' && (
               <Button
                 size="sm"
                 disabled={checkoutMutation.isPending}

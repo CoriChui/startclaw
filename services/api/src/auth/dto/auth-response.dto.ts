@@ -34,6 +34,9 @@ export class AuthUserDto {
   avatarUrl!: string | null;
 
   @ApiProperty()
+  role!: string;
+
+  @ApiProperty()
   activeSubscriptionCount!: number;
 
   @ApiProperty({ type: [AuthUserSubscriptionDto] })

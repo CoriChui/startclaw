@@ -99,6 +99,7 @@ export function UsageSection({
   }
 
   const hasNonZeroCost = history?.some((item) => item.cost > 0);
+  const isUnlimited = usage && usage.limitUsd === 0;
   const baseLimit = usage ? usage.limitUsd - (usage.bonusLimitUsd ?? 0) : 0;
 
   return (
@@ -110,26 +111,42 @@ export function UsageSection({
         {/* Donut + cost summary */}
         {usage && (
           <div className="flex items-center gap-5">
-            <DonutProgress percent={usage.usagePercent} />
+            {isUnlimited ? (
+              <div
+                className="flex flex-col items-center justify-center shrink-0"
+                style={{ width: 100, height: 100 }}
+              >
+                <span className="text-2xl font-bold leading-none">∞</span>
+                <span className="text-[10px] text-muted-foreground">unlimited</span>
+              </div>
+            ) : (
+              <DonutProgress percent={usage.usagePercent} />
+            )}
             <div className="flex-1 space-y-1.5">
               <div>
                 <span
                   className={`text-2xl font-bold ${
-                    usage.usagePercent >= 100
+                    !isUnlimited && usage.usagePercent >= 100
                       ? 'text-red-500'
-                      : usage.usagePercent >= 80
+                      : !isUnlimited && usage.usagePercent >= 80
                         ? 'text-yellow-500'
                         : ''
                   }`}
                 >
                   ${usage.estimatedCostUsd.toFixed(2)}
                 </span>
-                <span className="text-sm text-muted-foreground ml-1">/ ${baseLimit}</span>
-                {(usage.bonusLimitUsd ?? 0) > 0 && (
-                  <span className="text-xs text-green-500 ml-1">+${usage.bonusLimitUsd}</span>
+                {!isUnlimited && (
+                  <>
+                    <span className="text-sm text-muted-foreground ml-1">/ ${baseLimit}</span>
+                    {(usage.bonusLimitUsd ?? 0) > 0 && (
+                      <span className="text-xs text-green-500 ml-1">+${usage.bonusLimitUsd}</span>
+                    )}
+                  </>
                 )}
               </div>
-              <p className="text-xs text-muted-foreground">Current billing period</p>
+              <p className="text-xs text-muted-foreground">
+                {isUnlimited ? 'Admin — no usage limit' : 'Current billing period'}
+              </p>
             </div>
           </div>
         )}

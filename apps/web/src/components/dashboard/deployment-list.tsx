@@ -74,6 +74,15 @@ function UsageBadge({ deploymentId }: { deploymentId: string }) {
 
   if (!usage) return null;
 
+  // Admin: limitUsd === 0 means unlimited — show cost only
+  if (usage.limitUsd === 0) {
+    return (
+      <div className="flex items-center gap-1 text-xs text-muted-foreground">
+        <DollarSign className="h-3 w-3" />${usage.estimatedCostUsd.toFixed(2)}
+      </div>
+    );
+  }
+
   const isWarning = usage.usagePercent >= 80;
   const isExceeded = usage.usagePercent >= 100;
 

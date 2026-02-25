@@ -20,6 +20,7 @@ export const AuthUserSchema = z.object({
   email: z.string().email(),
   name: z.string().nullable(),
   avatarUrl: z.string().url().nullable(),
+  role: z.string(),
   activeSubscriptionCount: z.number().int().min(0),
   subscriptions: z.array(AuthUserSubscriptionSchema),
 });

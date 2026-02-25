@@ -15,6 +15,7 @@ export {
   Platform,
   PlatformSchema,
   DeploymentEventType,
+  UserRole,
 } from './types/enums.js';
 
 export type {

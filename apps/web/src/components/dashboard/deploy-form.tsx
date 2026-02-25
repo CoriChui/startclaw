@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { useModels, useTemplates, useCreateCheckoutSession } from '@/lib/hooks/use-deployments';
 import { useUserSkills } from '@/lib/hooks/use-skills';
 import { ApiClientError, deploymentsApi } from '@/lib/api-client';
+import { useAuth } from '@/lib/auth-context';
 import { SkillSelector } from '@/components/dashboard/skill-selector';
 
 const deployFormSchema = z
@@ -84,6 +85,7 @@ export function DeployForm({
   defaultValues: defaultValuesProp,
   onOnboardingSubmit,
 }: DeployFormProps) {
+  const { isAdmin } = useAuth();
   const { data: models } = useModels();
   const { data: templates } = useTemplates();
   const { data: savedSkills } = useUserSkills();
@@ -134,16 +136,24 @@ export function DeployForm({
       return;
     }
 
-    // Default mode: register deployment → redirect to Stripe checkout
     setSubmitError(null);
     setIsSubmitting(true);
     try {
-      const deployment = await deploymentsApi.register(payload);
-      const result = await checkoutMutation.mutateAsync({
-        priceId: PRO_PRICE_ID,
-        deploymentId: deployment.id,
-      });
-      window.location.href = result.url;
+      if (isAdmin) {
+        // Admin: register() on backend calls deploy() directly — no payment
+        await deploymentsApi.register(payload);
+        setIsSubmitting(false);
+        reset();
+        onSuccess?.();
+      } else {
+        // Normal user: register deployment → redirect to Stripe checkout
+        const deployment = await deploymentsApi.register(payload);
+        const result = await checkoutMutation.mutateAsync({
+          priceId: PRO_PRICE_ID,
+          deploymentId: deployment.id,
+        });
+        window.location.href = result.url;
+      }
     } catch (error) {
       setIsSubmitting(false);
       if (error instanceof ApiClientError) {
@@ -499,7 +509,12 @@ export function DeployForm({
           {isSubmitting ? (
             <>
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Redirecting to payment...
+              {isAdmin ? 'Deploying...' : 'Redirecting to payment...'}
+            </>
+          ) : isAdmin ? (
+            <>
+              <Bot className="mr-2 h-4 w-4" />
+              Deploy Bot
             </>
           ) : (
             <>
