@@ -8,6 +8,9 @@ default:
   tags:
     - self-hosted
   image: node:20-alpine
+  variables:
+    TURBO_NO_REMOTE_CACHE: 'true'
+    TURBO_CACHE_DIR: /cache/turbo
   before_script:
     - apk add --no-cache git
     - corepack enable
