@@ -9,6 +9,10 @@ default:
   tags:
     - self-hosted
   image: node:20-alpine
+  before_script:
+    - apk add --no-cache git
+    - corepack enable
+    - export PATH="$PWD/node_modules/.bin:$PATH"
 
 # ── Install stage (single pnpm install, shared via artifact) ──────
 
@@ -34,17 +38,11 @@ install:
 
 lint-and-typecheck:
   stage: validate
-  needs: [install]
-  before_script:
-    - export PATH="$PWD/node_modules/.bin:$PATH"
   script:
-    - turbo run lint check-types --affected
+    - turbo run lint check-types
 
 commitlint:
   stage: validate
-  needs: [install]
-  before_script:
-    - export PATH="$PWD/node_modules/.bin:$PATH"
   script:
     - |
       if [ "$CI_MERGE_REQUEST_IID" ]; then
@@ -55,9 +53,6 @@ commitlint:
 
 env-validation:
   stage: validate
-  needs: [install]
-  before_script:
-    - export PATH="$PWD/node_modules/.bin:$PATH"
   script:
     - turbo run build --filter=@startclaw/shared
     - pnpm generate:env --check
@@ -66,10 +61,7 @@ env-validation:
 
 test-api:
   stage: test
-  needs: [install]
   image: node:20
-  before_script:
-    - export PATH="$PWD/node_modules/.bin:$PATH"
   services:
     - postgres:16
   variables:
@@ -107,9 +99,6 @@ test-api:
 
 test-web:
   stage: test
-  needs: [install]
-  before_script:
-    - export PATH="$PWD/node_modules/.bin:$PATH"
   script:
     - turbo run test --filter=@startclaw/web
   rules:
@@ -132,7 +121,6 @@ test-web:
 build-api:
   stage: build
   image: docker:27
-  needs: [lint-and-typecheck]
   before_script: []
   script:
     - docker build -f services/api/Dockerfile
@@ -149,9 +137,6 @@ build-api:
 
 build-web:
   stage: build
-  needs: [install]
-  before_script:
-    - export PATH="$PWD/node_modules/.bin:$PATH"
   variables:
     VITE_API_URL: https://api.startclaw.ai/api
     VITE_GOOGLE_CLIENT_ID: $GOOGLE_CLIENT_ID
@@ -175,7 +160,6 @@ build-web:
 build-bot:
   stage: build
   image: docker:27
-  needs: []
   before_script: []
   script:
     - docker build -f bot/Dockerfile
@@ -214,13 +198,13 @@ deploy-web:
   stage: deploy
   image: docker:27
   before_script: []
+  needs:
+    - job: build-web
+      artifacts: true
   script:
     - tar -cf - -C apps/web/dist . |
       docker run --rm -i -v /var/www/startclaw/web:/target alpine
       sh -c "rm -rf /target/* && cd /target && tar xf -"
-  needs:
-    - job: build-web
-      artifacts: true
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
       changes:
