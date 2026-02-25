@@ -42,6 +42,10 @@ export const ApiEnvSchema = z.object({
   ADMIN_BOT_TOKEN: z.string().optional(),
   ADMIN_BOT_CHAT_IDS: z.string().optional(),
 
+  // Meta Conversions API (optional)
+  META_PIXEL_ID: z.string().optional(),
+  META_ACCESS_TOKEN: z.string().optional(),
+
   // Server
   PORT: z
     .string()

@@ -7,6 +7,7 @@ import { AppConfig } from '../config/configuration.js';
 import { DeploymentsService } from '../modules/deployments/deployments.service.js';
 import { ActivityService } from '../modules/deployments/activity.service.js';
 import { AdminBotService } from '../modules/admin-bot/admin-bot.service.js';
+import { MetaConversionsService } from '../modules/meta/meta-conversions.service.js';
 
 @Injectable()
 export class BillingService {
@@ -19,6 +20,7 @@ export class BillingService {
     private readonly deploymentsService: DeploymentsService,
     private readonly activityService: ActivityService,
     private readonly adminBotService: AdminBotService,
+    private readonly metaConversions: MetaConversionsService,
   ) {
     const secretKey = this.configService.get('stripe.secretKey', {
       infer: true,
@@ -179,6 +181,21 @@ export class BillingService {
           const deploymentId = session.metadata?.deploymentId ?? undefined;
           const checkoutUserId = session.metadata?.userId ?? undefined;
           await this.upsertSubscription(subscription, deploymentId, checkoutUserId);
+
+          // Send Subscribe event to Meta Conversions API
+          if (checkoutUserId) {
+            const subscriber = await this.prisma.user.findUnique({
+              where: { id: checkoutUserId },
+            });
+            if (subscriber) {
+              void this.metaConversions.sendSubscribeEvent({
+                email: subscriber.email,
+                userId: subscriber.id,
+                valueCents: session.amount_total ?? 0,
+                currency: session.currency ?? 'usd',
+              });
+            }
+          }
 
           // Auto-start container for new deployments after successful checkout
           if (deploymentId) {

@@ -51,6 +51,10 @@ export interface AppConfig {
     token: string;
     chatIds: string;
   };
+  meta: {
+    pixelId: string;
+    accessToken: string;
+  };
 }
 
 export const configuration = (): AppConfig => ({
@@ -93,5 +97,9 @@ export const configuration = (): AppConfig => ({
   adminBot: {
     token: env.ADMIN_BOT_TOKEN ?? '',
     chatIds: env.ADMIN_BOT_CHAT_IDS ?? '',
+  },
+  meta: {
+    pixelId: env.META_PIXEL_ID ?? '',
+    accessToken: env.META_ACCESS_TOKEN ?? '',
   },
 });
