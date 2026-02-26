@@ -33,9 +33,6 @@ export class PricingService {
     return Array.from(cache.values());
   }
 
-  /** Cached input tokens are charged at 10% of the full input rate (90% discount). */
-  private static readonly CACHE_READ_DISCOUNT = 0.1;
-
   /** Calculate the cost in USD for a given number of tokens. */
   async calculateCost(
     modelId: string,
@@ -48,8 +45,7 @@ export class PricingService {
 
     const inputCost = (inputTokens / 1_000_000) * pricing.inputPer1M;
     const outputCost = (outputTokens / 1_000_000) * pricing.outputPer1M;
-    const cacheReadCost =
-      (cacheReadTokens / 1_000_000) * pricing.inputPer1M * PricingService.CACHE_READ_DISCOUNT;
+    const cacheReadCost = (cacheReadTokens / 1_000_000) * pricing.cacheReadPer1M;
     return inputCost + outputCost + cacheReadCost;
   }
 

@@ -166,12 +166,13 @@ model StripeEvent {
 }
 
 model ModelPrice {
-  id          String   @id @map("id")
-  name        String   @map("name")
-  provider    String   @map("provider")
-  inputPer1M  Float    @map("input_per_1m")
-  outputPer1M Float    @map("output_per_1m")
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  id             String   @id @map("id")
+  name           String   @map("name")
+  provider       String   @map("provider")
+  inputPer1M     Float    @map("input_per_1m")
+  outputPer1M    Float    @map("output_per_1m")
+  cacheReadPer1M Float    @default(0) @map("cache_read_per_1m")
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("model_prices")
 }
