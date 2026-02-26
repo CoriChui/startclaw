@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -118,6 +118,7 @@ export function DeployForm({
 
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   function cleanPayload(values: DeployFormValues): DeployFormValues {
     const { ownerChatId, slackAppToken, ...rest } = values;
@@ -129,6 +130,9 @@ export function DeployForm({
   }
 
   async function onSubmit(values: DeployFormValues) {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+
     const payload = cleanPayload(values);
 
     setSubmitError(null);
@@ -138,6 +142,7 @@ export function DeployForm({
       try {
         await onOnboardingSubmit(payload);
       } catch (error) {
+        submittingRef.current = false;
         setIsSubmitting(false);
         if (error instanceof ApiClientError) {
           setSubmitError(error.message);
@@ -151,6 +156,7 @@ export function DeployForm({
       if (isAdmin) {
         // Admin: register() on backend calls deploy() directly — no payment
         await deploymentsApi.register(payload);
+        submittingRef.current = false;
         setIsSubmitting(false);
         reset();
         onSuccess?.();
@@ -164,6 +170,7 @@ export function DeployForm({
         window.location.href = result.url;
       }
     } catch (error) {
+      submittingRef.current = false;
       setIsSubmitting(false);
       if (error instanceof ApiClientError) {
         setSubmitError(error.message);
