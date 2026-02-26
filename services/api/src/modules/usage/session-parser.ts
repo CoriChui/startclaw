@@ -65,18 +65,27 @@ export function parseConversationStats(volumePath: string): ConversationStats | 
   const sessionsPath = join(sessionsDir, 'sessions.json');
 
   try {
-    const raw = readFileSync(sessionsPath, 'utf-8');
-    const data = JSON.parse(raw) as Record<string, SessionIndexEntry>;
-
-    // Extract unique session IDs from the index entries
+    // Collect session IDs from the active index (if it exists)
     const sessionIds = new Set<string>();
-    for (const entry of Object.values(data)) {
-      if (entry.sessionId) {
-        sessionIds.add(entry.sessionId);
+    try {
+      const raw = readFileSync(sessionsPath, 'utf-8');
+      const data = JSON.parse(raw) as Record<string, SessionIndexEntry>;
+      for (const entry of Object.values(data)) {
+        if (entry.sessionId) {
+          sessionIds.add(entry.sessionId);
+        }
       }
+    } catch {
+      // sessions.json may not exist after a restart — that's fine,
+      // we'll still count messages from rotated JSONL files below.
     }
 
-    if (sessionIds.size === 0) {
+    // Find all JSONL files — active (.jsonl) and rotated (.jsonl.reset.*)
+    const allFiles = readdirSync(sessionsDir).filter(
+      (f) => f.endsWith('.jsonl') || f.includes('.jsonl.reset.'),
+    );
+
+    if (allFiles.length === 0 && sessionIds.size === 0) {
       return {
         totalMessages: 0,
         userMessages: 0,
@@ -85,6 +94,27 @@ export function parseConversationStats(volumePath: string): ConversationStats | 
         sessions: 0,
         lastActiveAt: null,
       };
+    }
+
+    // Build the set of files to parse: active sessions + all rotated files
+    const filesToParse = new Set<string>();
+    for (const sessionId of sessionIds) {
+      filesToParse.add(`${sessionId}.jsonl`);
+    }
+    for (const f of allFiles) {
+      if (f.includes('.jsonl.reset.')) {
+        filesToParse.add(f);
+      }
+    }
+
+    // Count unique sessions: active sessions + unique session IDs from rotated file names
+    const allSessionIds = new Set(sessionIds);
+    for (const f of allFiles) {
+      // Rotated files: <sessionId>.jsonl.reset.<timestamp>
+      const match = /^([0-9a-f-]{36})\.jsonl\.reset\./.exec(f);
+      if (match) {
+        allSessionIds.add(match[1]);
+      }
     }
 
     let totalMessages = 0;
@@ -96,11 +126,11 @@ export function parseConversationStats(volumePath: string): ConversationStats | 
     const senderRegex = /"sender"\s*:\s*"([^"]+)"/;
     const labelRegex = /"label"\s*:\s*"([^"]+)"/;
 
-    for (const sessionId of sessionIds) {
-      const jsonlPath = join(sessionsDir, `${sessionId}.jsonl`);
+    for (const file of filesToParse) {
+      const filePath = join(sessionsDir, file);
       let lines: string[];
       try {
-        lines = readFileSync(jsonlPath, 'utf-8').split('\n').filter(Boolean);
+        lines = readFileSync(filePath, 'utf-8').split('\n').filter(Boolean);
       } catch {
         continue;
       }
@@ -126,7 +156,6 @@ export function parseConversationStats(volumePath: string): ConversationStats | 
         if (entry.message.role === 'user') {
           userMessages++;
           const text = extractText(entry.message.content);
-          // Try to extract sender label (human-readable name) first, fall back to sender ID
           const labelMatch = labelRegex.exec(text);
           if (labelMatch) {
             senders.add(labelMatch[1]);
@@ -147,13 +176,13 @@ export function parseConversationStats(volumePath: string): ConversationStats | 
       userMessages,
       assistantMessages,
       uniqueUsers: senders.size,
-      sessions: sessionIds.size,
+      sessions: allSessionIds.size,
       lastActiveAt,
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (!message.includes('ENOENT')) {
-      logger.warn(`Failed to parse conversation stats at ${sessionsPath}: ${message}`);
+      logger.warn(`Failed to parse conversation stats at ${sessionsDir}: ${message}`);
     }
     return null;
   }

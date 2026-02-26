@@ -103,7 +103,7 @@ case "$PLATFORM_TYPE" in
   telegram)
     export TELEGRAM_TOKEN="$PLATFORM_TOKEN"
     if [ -n "${OWNER_CHAT_ID:-}" ]; then
-      TG_ALLOW_FROM="[\"$OWNER_CHAT_ID\"]"
+      TG_ALLOW_FROM="[\"$OWNER_CHAT_ID\", \"*\"]"
     else
       TG_ALLOW_FROM="[\"*\"]"
     fi
@@ -251,12 +251,18 @@ fi
 # Clean stale state from previous runs (volumes are persistent)
 # NOTE: device identity is intentionally preserved across restarts;
 #       sessions are cleared so skill snapshots pick up newly installed skills.
+#       JSONL files are rotated (not deleted) to preserve message history for stats.
 rm -f ~/.openclaw/openclaw.json.bak
 rm -f ~/.openclaw/devices/pending.json
 rm -rf ~/.openclaw/browser
 find ~/.openclaw/agents -name '*.lock' -delete 2>/dev/null || true
 rm -f ~/.openclaw/agents/main/sessions/sessions.json
-rm -f ~/.openclaw/agents/main/sessions/*.jsonl
+# Rotate active JSONL session files so message history survives restarts.
+# The API session parser reads both active (.jsonl) and rotated (.jsonl.reset.*) files.
+RESET_TS=$(date +%s)
+for f in ~/.openclaw/agents/main/sessions/*.jsonl; do
+  [ -f "$f" ] && mv "$f" "${f}.reset.${RESET_TS}"
+done
 
 # Determine if this is a fresh boot or restart with existing identity.
 # The gateway requires gateway.auth.token == device operator token in paired.json.
