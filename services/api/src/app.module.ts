@@ -12,6 +12,7 @@ import { UsageModule } from './modules/usage/usage.module.js';
 import { TemplatesModule } from './modules/templates/templates.module.js';
 import { ClawHubModule } from './modules/clawhub/clawhub.module.js';
 import { AdminBotModule } from './modules/admin-bot/admin-bot.module.js';
+import { AdminModule } from './modules/admin/admin.module.js';
 import { configuration } from './config/configuration.js';
 
 @Module({
@@ -32,6 +33,7 @@ import { configuration } from './config/configuration.js';
     TemplatesModule,
     ClawHubModule,
     AdminBotModule,
+    AdminModule,
   ],
 })
 export class AppModule {}

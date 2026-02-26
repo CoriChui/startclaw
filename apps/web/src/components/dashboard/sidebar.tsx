@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { Bot, BookOpen, Puzzle, LogOut } from 'lucide-react';
+import { Bot, BookOpen, Puzzle, Shield, LogOut } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -7,7 +7,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { ThemeToggle } from '@/components/dashboard/theme-toggle';
 import { cn } from '@/lib/utils';
 
-const navItems = [
+const baseNavItems = [
   { icon: Bot, label: 'Bots', href: '/dashboard' },
   { icon: Puzzle, label: 'Skills', href: '/dashboard/skills' },
   { icon: BookOpen, label: 'Knowledge Base', href: '/dashboard/support' },
@@ -15,7 +15,11 @@ const navItems = [
 
 export function Sidebar() {
   const { pathname } = useLocation();
-  const { user, logout } = useAuth();
+  const { user, isAdmin, logout } = useAuth();
+
+  const navItems = isAdmin
+    ? [...baseNavItems, { icon: Shield, label: 'Admin', href: '/dashboard/admin' }]
+    : baseNavItems;
 
   function handleSignOut() {
     logout();

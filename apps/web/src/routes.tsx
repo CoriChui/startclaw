@@ -7,6 +7,7 @@ import DashboardPage from '@/pages/dashboard';
 import SkillsPage from '@/pages/dashboard-skills';
 import SupportPage from '@/pages/dashboard-support';
 import BotDetailPage from '@/pages/dashboard-bot-detail';
+import AdminPage from '@/pages/dashboard-admin';
 
 export function AppRoutes() {
   return (
@@ -20,6 +21,7 @@ export function AppRoutes() {
         <Route path="skills" element={<SkillsPage />} />
         <Route path="support" element={<SupportPage />} />
         <Route path="bots/:id" element={<BotDetailPage />} />
+        <Route path="admin" element={<AdminPage />} />
       </Route>
     </Routes>
   );

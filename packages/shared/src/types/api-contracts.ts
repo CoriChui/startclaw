@@ -123,3 +123,10 @@ export interface PromptTemplateResponse {
   category: string;
   sortOrder: number;
 }
+
+export interface AdminDeploymentResponse extends DeploymentResponse {
+  userId: string;
+  ownerEmail: string;
+  ownerName: string | null;
+  containerId: string | null;
+}

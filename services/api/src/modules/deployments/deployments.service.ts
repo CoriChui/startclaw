@@ -443,6 +443,21 @@ export class DeploymentsService {
     return { deployments, total };
   }
 
+  /** Find a single deployment by ID (no user filter — admin use). */
+  async findOneById(deploymentId: string): Promise<Deployment> {
+    const deployment = await this.prisma.deployment.findUnique({
+      where: { id: deploymentId },
+    });
+
+    if (!deployment) {
+      throw new NotFoundException({
+        errors: [{ code: ErrorCodes.DEPLOY.NOT_FOUND, message: 'Deployment not found' }],
+      });
+    }
+
+    return deployment;
+  }
+
   /** Find a single deployment belonging to a user. */
   async findOneByUser(userId: string, deploymentId: string): Promise<Deployment> {
     const deployment = await this.prisma.deployment.findFirst({
@@ -1061,6 +1076,80 @@ export class DeploymentsService {
     } catch {
       return { linked: false, running: false };
     }
+  }
+
+  /** Restart any deployment (admin — no userId filter). */
+  async adminRestart(deploymentId: string): Promise<Deployment> {
+    const deployment = await this.findOneById(deploymentId);
+
+    if (deployment.status === 'RUNNING') {
+      throw new BadRequestException({
+        errors: [
+          {
+            code: ErrorCodes.DEPLOY.ALREADY_RUNNING,
+            message: 'Bot is already running',
+          },
+        ],
+      });
+    }
+
+    return this.recreateContainer(deployment, 'Bot restarted by admin');
+  }
+
+  /** Stop any deployment (admin — no userId filter). */
+  async adminStop(deploymentId: string): Promise<Deployment> {
+    const deployment = await this.findOneById(deploymentId);
+
+    if (deployment.status === 'STOPPED') {
+      throw new ConflictException({
+        errors: [
+          { code: ErrorCodes.DEPLOY.ALREADY_STOPPED, message: 'Deployment is already stopped' },
+        ],
+      });
+    }
+
+    if (deployment.containerId) {
+      await this.dockerService.stopContainer(deployment.containerId);
+      await this.dockerService.removeContainer(deployment.containerId);
+    }
+    await this.dockerService.removeNetwork(this.networkName(deployment.id));
+
+    const updated = await this.prisma.deployment.update({
+      where: { id: deployment.id },
+      data: {
+        status: 'STOPPED',
+        containerId: null,
+        webhookUrl: null,
+      },
+    });
+    await this.activityService.logEvent(deployment.id, 'STOPPED', 'Bot stopped by admin');
+    return updated;
+  }
+
+  /** Remove any deployment (admin — no userId filter). */
+  async adminRemove(deploymentId: string): Promise<Deployment> {
+    const deployment = await this.findOneById(deploymentId);
+
+    const subscription = await this.prisma.subscription.findUnique({
+      where: { deploymentId },
+    });
+    if (subscription) {
+      await this.prisma.subscription.delete({ where: { id: subscription.id } });
+    }
+
+    await this.prisma.usageRecord.deleteMany({ where: { deploymentId } });
+
+    if (deployment.containerId) {
+      await this.dockerService.stopContainer(deployment.containerId);
+      await this.dockerService.removeContainer(deployment.containerId);
+    }
+    await this.dockerService.removeNetwork(this.networkName(deployment.id));
+
+    this.cleanupVolume(deployment.id);
+
+    return this.prisma.deployment.delete({
+      where: { id: deployment.id },
+    });
   }
 
   /** Remove a deployment: stop container, clean up data, delete DB record. Called by billing webhook on subscription cancel. */

@@ -17,6 +17,7 @@ import type {
   UsageHistoryItem,
   ModelInfo,
   PromptTemplateResponse,
+  AdminDeploymentResponse,
   ClawHubSkill,
   ClawHubSkillsResponse,
 } from '@startclaw/shared';
@@ -36,6 +37,7 @@ export type {
   UsageHistoryItem,
   ModelInfo,
   PromptTemplateResponse,
+  AdminDeploymentResponse,
   ClawHubSkillsResponse,
 };
 
@@ -212,6 +214,23 @@ export const userSkillsApi = {
   },
   save(slugs: string[]): Promise<ClawHubSkill[]> {
     return apiClient<ClawHubSkill[]>('/users/me/skills', { method: 'PUT', body: { slugs } });
+  },
+};
+
+export const adminApi = {
+  listDeployments(offset = 0, limit = 50): Promise<AdminDeploymentResponse[]> {
+    return apiClient<AdminDeploymentResponse[]>(
+      `/admin/deployments?offset=${offset}&limit=${limit}`,
+    );
+  },
+  restartDeployment(id: string): Promise<void> {
+    return apiClient<void>(`/admin/deployments/${id}/restart`, { method: 'POST' });
+  },
+  stopDeployment(id: string): Promise<void> {
+    return apiClient<void>(`/admin/deployments/${id}/stop`, { method: 'POST' });
+  },
+  deleteDeployment(id: string): Promise<void> {
+    return apiClient<void>(`/admin/deployments/${id}`, { method: 'DELETE' });
   },
 };
 

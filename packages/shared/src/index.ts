@@ -60,6 +60,7 @@ export type {
   UsageHistoryItem,
   ModelInfo,
   PromptTemplateResponse,
+  AdminDeploymentResponse,
 } from './types/api-contracts.js';
 
 export { ClawHubSkillSchema, ClawHubSkillsResponseSchema } from './schemas/skills.js';
