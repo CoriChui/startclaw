@@ -1078,21 +1078,9 @@ export class DeploymentsService {
     }
   }
 
-  /** Restart any deployment (admin — no userId filter). */
+  /** Restart any deployment (admin — no userId filter, works on any status). */
   async adminRestart(deploymentId: string): Promise<Deployment> {
     const deployment = await this.findOneById(deploymentId);
-
-    if (deployment.status === 'RUNNING') {
-      throw new BadRequestException({
-        errors: [
-          {
-            code: ErrorCodes.DEPLOY.ALREADY_RUNNING,
-            message: 'Bot is already running',
-          },
-        ],
-      });
-    }
-
     return this.recreateContainer(deployment, 'Bot restarted by admin');
   }
 

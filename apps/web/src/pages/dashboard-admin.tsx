@@ -1,5 +1,5 @@
 import { Navigate } from 'react-router-dom';
-import { Play, Square, Trash2, Loader2 } from 'lucide-react';
+import { RotateCw, Square, Trash2, Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { DashboardHeader } from '@/components/dashboard/dashboard-header';
 import { useAuth } from '@/lib/auth-context';
@@ -109,15 +109,11 @@ export default function AdminPage() {
                           variant="ghost"
                           size="icon"
                           className="h-8 w-8"
-                          disabled={
-                            d.status === 'RUNNING' ||
-                            d.status === 'DEPLOYING' ||
-                            restartMutation.isPending
-                          }
+                          disabled={d.status === 'DEPLOYING' || restartMutation.isPending}
                           onClick={() => restartMutation.mutate(d.id)}
                           title="Restart"
                         >
-                          <Play className="h-4 w-4" />
+                          <RotateCw className="h-4 w-4" />
                         </Button>
                         <Button
                           variant="ghost"
