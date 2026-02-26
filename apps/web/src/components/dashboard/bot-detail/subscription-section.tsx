@@ -31,7 +31,7 @@ export function SubscriptionSection({ subscription }: { subscription: AuthUserSu
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="flex items-center gap-2">
-          <span className="text-sm">$50/mo</span>
+          <span className="text-sm">$49/mo</span>
           <SubscriptionBadge subscription={subscription} />
         </div>
         <p className="text-xs text-muted-foreground">

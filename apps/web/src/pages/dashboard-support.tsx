@@ -59,7 +59,7 @@ export default function SupportPage() {
                 <li>Click &quot;Deploy New Bot&quot; on the dashboard</li>
                 <li>Choose a platform and provide the required credentials</li>
                 <li>Select an AI model and optionally set a system prompt</li>
-                <li>Subscribe to activate your bot ($50/mo per bot)</li>
+                <li>Subscribe to activate your bot ($49/mo per bot)</li>
                 <li>Your bot is live — start chatting!</li>
               </ol>
             </div>
@@ -94,7 +94,7 @@ export default function SupportPage() {
           >
             <p>
               Each bot requires its own subscription at{' '}
-              <strong className="text-foreground">$50/month</strong>, billed through Stripe.
+              <strong className="text-foreground">$49/month</strong>, billed through Stripe.
             </p>
 
             <div>

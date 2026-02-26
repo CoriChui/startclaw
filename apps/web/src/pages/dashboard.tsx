@@ -20,7 +20,7 @@ export default function BotsPage() {
     const checkout = searchParams.get('checkout');
 
     if (checkout === 'success') {
-      fbq('track', 'Subscribe', { currency: 'USD', value: 50.0 });
+      fbq('track', 'Subscribe', { currency: 'USD', value: 49.0 });
       searchParams.delete('checkout');
       setSearchParams(searchParams, { replace: true });
     }
