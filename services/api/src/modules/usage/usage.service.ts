@@ -176,17 +176,36 @@ export class UsageService {
     let totalCacheReadTokens = 0;
     let totalCost = 0;
 
-    // Sum up costs from usage records (each record stores the delta cost)
-    for (const record of records) {
-      totalCost += record.estimatedCostUsd;
-    }
+    // Sort by collected_at to compute deltas between consecutive records.
+    // Each record stores cumulative file totals — after a container restart
+    // these can reset to a lower value, so we detect resets and sum deltas.
+    const sorted = [...records].sort((a, b) => a.collectedAt.getTime() - b.collectedAt.getTime());
 
-    // Get the latest absolute token counts
-    if (records.length > 0) {
-      const latest = records.reduce((a, b) => (a.collectedAt > b.collectedAt ? a : b));
-      totalInputTokens = latest.inputTokens;
-      totalOutputTokens = latest.outputTokens;
-      totalCacheReadTokens = latest.cacheReadTokens;
+    for (let i = 0; i < sorted.length; i++) {
+      totalCost += sorted[i].estimatedCostUsd;
+
+      if (i === 0) {
+        // First record in period: its stored tokens are cumulative from file start,
+        // but the delta cost already accounts for only the new tokens.
+        // We need to add the delta tokens (same logic as collection).
+        totalInputTokens += sorted[i].inputTokens;
+        totalOutputTokens += sorted[i].outputTokens;
+        totalCacheReadTokens += sorted[i].cacheReadTokens;
+      } else {
+        const prev = sorted[i - 1];
+        const cur = sorted[i];
+        // Detect reset: current cumulative < previous means files were cleared
+        const wasReset = cur.inputTokens < prev.inputTokens || cur.outputTokens < prev.outputTokens;
+        if (wasReset) {
+          totalInputTokens += cur.inputTokens;
+          totalOutputTokens += cur.outputTokens;
+          totalCacheReadTokens += cur.cacheReadTokens;
+        } else {
+          totalInputTokens += Math.max(0, cur.inputTokens - prev.inputTokens);
+          totalOutputTokens += Math.max(0, cur.outputTokens - prev.outputTokens);
+          totalCacheReadTokens += Math.max(0, cur.cacheReadTokens - prev.cacheReadTokens);
+        }
+      }
     }
 
     const bonusLimitUsd = subscription?.bonusLimitUsd ?? 0;
