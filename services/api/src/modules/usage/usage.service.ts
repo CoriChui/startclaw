@@ -51,9 +51,21 @@ export class UsageService {
       orderBy: { collectedAt: 'desc' },
     });
 
-    const deltaInput = Math.max(0, usage.inputTokens - (lastRecord?.inputTokens ?? 0));
-    const deltaOutput = Math.max(0, usage.outputTokens - (lastRecord?.outputTokens ?? 0));
-    const deltaCacheRead = Math.max(0, usage.cacheReadTokens - (lastRecord?.cacheReadTokens ?? 0));
+    // If current totals are lower than last record, session files were reset
+    // (container restart). Treat current totals as the delta from zero.
+    const wasReset =
+      lastRecord &&
+      (usage.inputTokens < lastRecord.inputTokens || usage.outputTokens < lastRecord.outputTokens);
+
+    const deltaInput = wasReset
+      ? usage.inputTokens
+      : Math.max(0, usage.inputTokens - (lastRecord?.inputTokens ?? 0));
+    const deltaOutput = wasReset
+      ? usage.outputTokens
+      : Math.max(0, usage.outputTokens - (lastRecord?.outputTokens ?? 0));
+    const deltaCacheRead = wasReset
+      ? usage.cacheReadTokens
+      : Math.max(0, usage.cacheReadTokens - (lastRecord?.cacheReadTokens ?? 0));
 
     // No new usage since last collection
     if (deltaInput === 0 && deltaOutput === 0 && deltaCacheRead === 0) return;
