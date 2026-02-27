@@ -32,9 +32,14 @@ export default function SignupPage() {
     try {
       setError(null);
       setIsSubmitting(true);
-      const { isNewUser } = await loginWithGoogle(idToken);
+      const { isNewUser, metaEventId } = await loginWithGoogle(idToken);
       if (isNewUser) {
-        fbq('track', 'CompleteRegistration');
+        fbq(
+          'track',
+          'CompleteRegistration',
+          {},
+          metaEventId ? { eventID: metaEventId } : undefined,
+        );
       }
       navigate('/dashboard', { replace: true });
     } catch {
@@ -67,8 +72,8 @@ export default function SignupPage() {
     try {
       setError(null);
       setIsSubmitting(true);
-      await register(email, password, name || undefined);
-      fbq('track', 'CompleteRegistration');
+      const { metaEventId } = await register(email, password, name || undefined);
+      fbq('track', 'CompleteRegistration', {}, metaEventId ? { eventID: metaEventId } : undefined);
       navigate('/dashboard', { replace: true });
     } catch (err) {
       if (err instanceof ApiClientError) {

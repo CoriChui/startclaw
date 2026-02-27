@@ -32,9 +32,14 @@ export default function LoginPage() {
     try {
       setError(null);
       setIsSubmitting(true);
-      const { isNewUser } = await loginWithGoogle(idToken);
+      const { isNewUser, metaEventId } = await loginWithGoogle(idToken);
       if (isNewUser) {
-        fbq('track', 'CompleteRegistration');
+        fbq(
+          'track',
+          'CompleteRegistration',
+          {},
+          metaEventId ? { eventID: metaEventId } : undefined,
+        );
       }
       navigate('/dashboard', { replace: true });
     } catch {

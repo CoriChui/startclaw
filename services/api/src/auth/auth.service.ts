@@ -10,6 +10,7 @@ import type { AppConfig } from '../config/configuration.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { UsersService } from '../users/users.service.js';
 import { AdminBotService } from '../modules/admin-bot/admin-bot.service.js';
+import { MetaConversionsService } from '../modules/meta/meta-conversions.service.js';
 
 interface AuthResult {
   token: string;
@@ -23,6 +24,7 @@ interface AuthResult {
     subscriptions: AuthUserSubscription[];
   };
   isNewUser: boolean;
+  metaEventId?: string | null;
 }
 
 const BCRYPT_ROUNDS = 12;
@@ -37,6 +39,7 @@ export class AuthService {
     private readonly configService: ConfigService<AppConfig, true>,
     private readonly prisma: PrismaService,
     private readonly adminBotService: AdminBotService,
+    private readonly metaConversionsService: MetaConversionsService,
   ) {
     this.googleClient = new OAuth2Client(
       this.configService.get('google.clientId', { infer: true }),
@@ -160,8 +163,13 @@ export class AuthService {
   }
 
   private async buildAuthResult(user: User, isNewUser: boolean): Promise<AuthResult> {
+    let metaEventId: string | null = null;
+
     if (isNewUser) {
       void this.adminBotService.notifyNewUser(user.email, user.name);
+      metaEventId = await this.metaConversionsService
+        .sendCompleteRegistrationEvent({ email: user.email, userId: user.id })
+        .catch(() => null);
     }
 
     const jwtPayload: JwtPayload = { sub: user.id, email: user.email };
@@ -178,6 +186,7 @@ export class AuthService {
     return {
       token,
       isNewUser,
+      metaEventId,
       user: {
         id: user.id,
         email: user.email,

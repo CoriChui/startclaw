@@ -13,4 +13,9 @@ interface ImportMeta {
 }
 
 // Meta Pixel (loaded in index.html)
-declare function fbq(action: string, event: string, params?: Record<string, unknown>): void;
+declare function fbq(
+  action: string,
+  event: string,
+  params?: Record<string, unknown>,
+  options?: { eventID?: string },
+): void;

@@ -9,9 +9,15 @@ interface AuthContextValue {
   isLoading: boolean;
   isAuthenticated: boolean;
   isAdmin: boolean;
-  loginWithGoogle: (idToken: string) => Promise<{ isNewUser: boolean }>;
+  loginWithGoogle: (
+    idToken: string,
+  ) => Promise<{ isNewUser: boolean; metaEventId?: string | null }>;
   loginWithEmail: (email: string, password: string) => Promise<void>;
-  register: (email: string, password: string, name?: string) => Promise<void>;
+  register: (
+    email: string,
+    password: string,
+    name?: string,
+  ) => Promise<{ metaEventId?: string | null }>;
   refreshUser: () => Promise<void>;
   logout: () => void;
 }
@@ -39,7 +45,7 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
   const loginWithGoogle = useCallback(async (idToken: string) => {
     const response = await authApi.loginWithGoogle(idToken);
     setUser(response.user);
-    return { isNewUser: response.isNewUser };
+    return { isNewUser: response.isNewUser, metaEventId: response.metaEventId };
   }, []);
 
   const loginWithEmail = useCallback(async (email: string, password: string) => {
@@ -50,6 +56,7 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
   const register = useCallback(async (email: string, password: string, name?: string) => {
     const response = await authApi.register(email, password, name);
     setUser(response.user);
+    return { metaEventId: response.metaEventId };
   }, []);
 
   const refreshUser = useCallback(async () => {
