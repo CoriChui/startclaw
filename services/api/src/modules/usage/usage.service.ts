@@ -9,20 +9,36 @@ import { NotificationService } from './notification.service.js';
 import { DockerService } from '../deployments/docker.service.js';
 import { ActivityService } from '../deployments/activity.service.js';
 
+/**
+ * Compute the delta for a single token counter, handling resets independently.
+ * If the current value is less than the previous, the counter was reset (e.g. container
+ * restart with file loss) — treat the current value as the delta from zero.
+ */
+export function computeTokenDelta(current: number, previous: number | undefined): number {
+  if (previous === undefined) return current;
+  if (current < previous) return current; // counter reset for this specific type
+  return current - previous;
+}
+
 interface MonthlyUsage {
   deploymentId: string;
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
+  cacheWriteTokens: number;
   estimatedCostUsd: number;
   limitUsd: number;
   bonusLimitUsd: number;
   usagePercent: number;
 }
 
+/** Minimum interval between warning notifications per deployment (6 hours). */
+const WARNING_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+
 @Injectable()
 export class UsageService {
   private readonly logger = new Logger(UsageService.name);
+  private readonly lastWarningAt = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -51,30 +67,23 @@ export class UsageService {
       orderBy: { collectedAt: 'desc' },
     });
 
-    // If current totals are lower than last record, session files were reset
-    // (container restart). Treat current totals as the delta from zero.
-    const wasReset =
-      lastRecord &&
-      (usage.inputTokens < lastRecord.inputTokens || usage.outputTokens < lastRecord.outputTokens);
-
-    const deltaInput = wasReset
-      ? usage.inputTokens
-      : Math.max(0, usage.inputTokens - (lastRecord?.inputTokens ?? 0));
-    const deltaOutput = wasReset
-      ? usage.outputTokens
-      : Math.max(0, usage.outputTokens - (lastRecord?.outputTokens ?? 0));
-    const deltaCacheRead = wasReset
-      ? usage.cacheReadTokens
-      : Math.max(0, usage.cacheReadTokens - (lastRecord?.cacheReadTokens ?? 0));
+    // Compute per-counter deltas. Each counter is handled independently so that
+    // a reset in one type (e.g. input) doesn't cause other types to be overcounted.
+    const deltaInput = computeTokenDelta(usage.inputTokens, lastRecord?.inputTokens);
+    const deltaOutput = computeTokenDelta(usage.outputTokens, lastRecord?.outputTokens);
+    const deltaCacheRead = computeTokenDelta(usage.cacheReadTokens, lastRecord?.cacheReadTokens);
+    const deltaCacheWrite = computeTokenDelta(usage.cacheWriteTokens, lastRecord?.cacheWriteTokens);
 
     // No new usage since last collection
-    if (deltaInput === 0 && deltaOutput === 0 && deltaCacheRead === 0) return;
+    if (deltaInput === 0 && deltaOutput === 0 && deltaCacheRead === 0 && deltaCacheWrite === 0)
+      return;
 
     const cost = await this.pricingService.calculateCost(
       deployment.model,
       deltaInput,
       deltaOutput,
       deltaCacheRead,
+      deltaCacheWrite,
     );
 
     await this.prisma.usageRecord.create({
@@ -83,6 +92,7 @@ export class UsageService {
         inputTokens: usage.inputTokens,
         outputTokens: usage.outputTokens,
         cacheReadTokens: usage.cacheReadTokens,
+        cacheWriteTokens: usage.cacheWriteTokens,
         estimatedCostUsd: cost,
         model: deployment.model,
       },
@@ -133,16 +143,25 @@ export class UsageService {
       const message = `Your bot has been stopped because it exceeded the monthly AI usage limit of $${effectiveLimit}. Current usage: $${monthlyUsage.estimatedCostUsd.toFixed(2)}. The limit resets at the start of your next billing period. You can purchase top-up credits to resume.`;
       await this.sendNotification(deployment.platform, plainToken, deployment.volumePath, message);
     } else if (monthlyUsage.estimatedCostUsd >= warningAmount) {
-      // Send warning
-      await this.activityService.logEvent(
-        deploymentId,
-        'USAGE_WARNING',
-        `Usage at ${monthlyUsage.usagePercent.toFixed(0)}% ($${monthlyUsage.estimatedCostUsd.toFixed(2)} / $${effectiveLimit})`,
-      );
-      const encKey = this.configService.get('encryptionKey', { infer: true });
-      const plainToken = decrypt(deployment.platformToken, encKey);
-      const message = `Warning: Your bot has used $${monthlyUsage.estimatedCostUsd.toFixed(2)} of the $${effectiveLimit} monthly AI usage limit (${monthlyUsage.usagePercent.toFixed(0)}%). Consider monitoring your usage to avoid service interruption.`;
-      await this.sendNotification(deployment.platform, plainToken, deployment.volumePath, message);
+      // Debounce: skip if a warning was sent recently for this deployment
+      const lastWarning = this.lastWarningAt.get(deploymentId);
+      if (!lastWarning || Date.now() - lastWarning >= WARNING_COOLDOWN_MS) {
+        await this.activityService.logEvent(
+          deploymentId,
+          'USAGE_WARNING',
+          `Usage at ${monthlyUsage.usagePercent.toFixed(0)}% ($${monthlyUsage.estimatedCostUsd.toFixed(2)} / $${effectiveLimit})`,
+        );
+        const encKey = this.configService.get('encryptionKey', { infer: true });
+        const plainToken = decrypt(deployment.platformToken, encKey);
+        const message = `Warning: Your bot has used $${monthlyUsage.estimatedCostUsd.toFixed(2)} of the $${effectiveLimit} monthly AI usage limit (${monthlyUsage.usagePercent.toFixed(0)}%). Consider monitoring your usage to avoid service interruption.`;
+        await this.sendNotification(
+          deployment.platform,
+          plainToken,
+          deployment.volumePath,
+          message,
+        );
+        this.lastWarningAt.set(deploymentId, Date.now());
+      }
     }
   }
 
@@ -160,9 +179,10 @@ export class UsageService {
 
     const isAdmin = deployment?.user?.role === 'ADMIN';
 
+    const now = new Date();
     const periodStart =
       subscription?.currentPeriodStart ??
-      new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+      new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 
     const records = await this.prisma.usageRecord.findMany({
       where: {
@@ -171,9 +191,21 @@ export class UsageService {
       },
     });
 
+    // Fetch the last record BEFORE the period start as baseline for delta computation.
+    // Without this, the first record's cumulative tokens would be added as-is,
+    // overcounting tokens that belonged to the previous billing period.
+    const baselineRecord = await this.prisma.usageRecord.findFirst({
+      where: {
+        deploymentId,
+        collectedAt: { lt: periodStart },
+      },
+      orderBy: { collectedAt: 'desc' },
+    });
+
     let totalInputTokens = 0;
     let totalOutputTokens = 0;
     let totalCacheReadTokens = 0;
+    let totalCacheWriteTokens = 0;
     let totalCost = 0;
 
     // Sort by collected_at to compute deltas between consecutive records.
@@ -184,43 +216,33 @@ export class UsageService {
     for (let i = 0; i < sorted.length; i++) {
       totalCost += sorted[i].estimatedCostUsd;
 
-      if (i === 0) {
-        // First record in period: its stored tokens are cumulative from file start,
-        // but the delta cost already accounts for only the new tokens.
-        // We need to add the delta tokens (same logic as collection).
-        totalInputTokens += sorted[i].inputTokens;
-        totalOutputTokens += sorted[i].outputTokens;
-        totalCacheReadTokens += sorted[i].cacheReadTokens;
-      } else {
-        const prev = sorted[i - 1];
-        const cur = sorted[i];
-        // Detect reset: current cumulative < previous means files were cleared
-        const wasReset = cur.inputTokens < prev.inputTokens || cur.outputTokens < prev.outputTokens;
-        if (wasReset) {
-          totalInputTokens += cur.inputTokens;
-          totalOutputTokens += cur.outputTokens;
-          totalCacheReadTokens += cur.cacheReadTokens;
-        } else {
-          totalInputTokens += Math.max(0, cur.inputTokens - prev.inputTokens);
-          totalOutputTokens += Math.max(0, cur.outputTokens - prev.outputTokens);
-          totalCacheReadTokens += Math.max(0, cur.cacheReadTokens - prev.cacheReadTokens);
-        }
-      }
+      // Use the baseline record (last record before period) as the predecessor
+      // for the first record in the period, so we only count the delta tokens.
+      // Each counter is handled independently to avoid overcounting when only
+      // some counters reset (e.g. partial file loss).
+      const prev = i === 0 ? baselineRecord : sorted[i - 1];
+      const cur = sorted[i];
+
+      totalInputTokens += computeTokenDelta(cur.inputTokens, prev?.inputTokens);
+      totalOutputTokens += computeTokenDelta(cur.outputTokens, prev?.outputTokens);
+      totalCacheReadTokens += computeTokenDelta(cur.cacheReadTokens, prev?.cacheReadTokens);
+      totalCacheWriteTokens += computeTokenDelta(cur.cacheWriteTokens, prev?.cacheWriteTokens);
     }
 
     const bonusLimitUsd = subscription?.bonusLimitUsd ?? 0;
     const effectiveLimit = isAdmin ? 0 : MONTHLY_LIMIT_USD + bonusLimitUsd;
-    const usagePercent = isAdmin ? 0 : (totalCost / effectiveLimit) * 100;
+    const usagePercent = isAdmin || effectiveLimit === 0 ? 0 : (totalCost / effectiveLimit) * 100;
 
     return {
       deploymentId,
       inputTokens: totalInputTokens,
       outputTokens: totalOutputTokens,
       cacheReadTokens: totalCacheReadTokens,
+      cacheWriteTokens: totalCacheWriteTokens,
       estimatedCostUsd: totalCost,
       limitUsd: effectiveLimit,
       bonusLimitUsd: isAdmin ? 0 : bonusLimitUsd,
-      usagePercent: Math.min(usagePercent, 100),
+      usagePercent,
     };
   }
 
@@ -230,9 +252,10 @@ export class UsageService {
       where: { deploymentId },
     });
 
+    const now = new Date();
     const periodStart =
       subscription?.currentPeriodStart ??
-      new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+      new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 
     const records = await this.prisma.usageRecord.findMany({
       where: {

@@ -75,7 +75,9 @@ export default function BotDetailPage() {
   const subscription = subscriptions.find((s) => s.deploymentId === deployment.id);
   const isPendingPayment = deployment.status === DeploymentStatus.PENDING_PAYMENT;
   const canRestart =
-    deployment.status === DeploymentStatus.STOPPED || deployment.status === DeploymentStatus.FAILED;
+    deployment.status === DeploymentStatus.RUNNING ||
+    deployment.status === DeploymentStatus.STOPPED ||
+    deployment.status === DeploymentStatus.FAILED;
   const canLinkWhatsApp = isWhatsApp && isRunning && whatsAppLinked?.linked === false;
 
   const handleRestart = () => {

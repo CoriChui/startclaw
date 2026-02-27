@@ -81,8 +81,7 @@ export function UsageSection({
   const portalMutation = useCreatePortalSession();
   const [topupError, setTopupError] = useState<string | null>(null);
 
-  const isDev = process.env.NODE_ENV === 'development';
-  const showTopUp = subscription && (isDev || (usage && usage.usagePercent >= 80));
+  const showTopUp = !!subscription;
 
   async function handleTopup(amount: 5 | 10 | 20) {
     setTopupError(null);
@@ -153,7 +152,9 @@ export function UsageSection({
 
         {/* Token breakdown */}
         {usage && (usage.inputTokens > 0 || usage.outputTokens > 0) && (
-          <div className="grid grid-cols-3 gap-3">
+          <div
+            className={`grid gap-3 ${usage.cacheWriteTokens > 0 ? 'grid-cols-4' : 'grid-cols-3'}`}
+          >
             <div className="rounded-lg bg-muted/50 p-2.5 text-center">
               <p className="text-sm font-semibold">{formatTokens(usage.inputTokens)}</p>
               <p className="text-[10px] text-muted-foreground">Input</p>
@@ -164,8 +165,16 @@ export function UsageSection({
             </div>
             <div className="rounded-lg bg-muted/50 p-2.5 text-center">
               <p className="text-sm font-semibold">{formatTokens(usage.cacheReadTokens)}</p>
-              <p className="text-[10px] text-muted-foreground">Cache</p>
+              <p className="text-[10px] text-muted-foreground">
+                {usage.cacheWriteTokens > 0 ? 'Cache R' : 'Cache'}
+              </p>
             </div>
+            {usage.cacheWriteTokens > 0 && (
+              <div className="rounded-lg bg-muted/50 p-2.5 text-center">
+                <p className="text-sm font-semibold">{formatTokens(usage.cacheWriteTokens)}</p>
+                <p className="text-[10px] text-muted-foreground">Cache W</p>
+              </div>
+            )}
           </div>
         )}
 

@@ -1,5 +1,5 @@
 import { Navigate } from 'react-router-dom';
-import { RotateCw, Square, Trash2, Loader2 } from 'lucide-react';
+import { RotateCw, Square, Trash2, Loader2, Copy, Check } from 'lucide-react';
 import { useState } from 'react';
 import { DashboardHeader } from '@/components/dashboard/dashboard-header';
 import { useAuth } from '@/lib/auth-context';
@@ -45,6 +45,7 @@ export default function AdminPage() {
   const stopMutation = useAdminStopDeployment();
   const deleteMutation = useAdminDeleteDeployment();
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   if (!isAdmin) return <Navigate to="/dashboard" replace />;
 
@@ -73,6 +74,7 @@ export default function AdminPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Bot Name</TableHead>
+                  <TableHead>Container</TableHead>
                   <TableHead>Owner</TableHead>
                   <TableHead>Platform</TableHead>
                   <TableHead>Model</TableHead>
@@ -85,6 +87,32 @@ export default function AdminPage() {
                 {deployments.map((d) => (
                   <TableRow key={d.id}>
                     <TableCell className="font-medium">{d.botName}</TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-1">
+                        <code className="text-xs text-muted-foreground">
+                          bot_{d.id.slice(0, 8)}
+                        </code>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-6 w-6"
+                          onClick={() => {
+                            const name = `bot_${d.id}`;
+                            void navigator.clipboard.writeText(name).then(() => {
+                              setCopiedId(d.id);
+                              setTimeout(() => setCopiedId(null), 2000);
+                            });
+                          }}
+                          title="Copy full container name"
+                        >
+                          {copiedId === d.id ? (
+                            <Check className="h-3 w-3 text-green-500" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                        </Button>
+                      </div>
+                    </TableCell>
                     <TableCell>
                       <div className="flex flex-col">
                         <span className="text-sm">{d.ownerEmail}</span>

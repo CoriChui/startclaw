@@ -5,7 +5,7 @@ import prettierPlugin from 'eslint-plugin-prettier/recommended';
 
 export default tseslint.config(
   {
-    ignores: ['**/dist/**', '**/node_modules/**', '**/.next/**', 'apps/**', '**/prisma/seed*.ts', '**/prisma/migrate*.ts', 'scripts/**'],
+    ignores: ['**/dist/**', '**/node_modules/**', '**/.next/**', 'apps/**', '**/prisma/seed*.ts', '**/prisma/migrate*.ts', 'scripts/**', '**/jest.config.ts'],
   },
   eslint.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,

@@ -14,6 +14,8 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:seed": "prisma db seed",
     "stripe:seed": "ts-node prisma/seed-stripe.ts",
+    "test": "jest",
+    "test:cov": "jest --coverage",
     "migrate:encrypt-tokens": "ts-node prisma/migrate-encrypt-tokens.ts"
   },
   "prisma": {
@@ -51,8 +53,11 @@
     "@types/cookie-parser": "^1.4.10",
     "@types/dockerode": "^4.0.1",
     "@types/express": "^5.0.0",
+    "@types/jest": "^30.0.0",
     "@types/passport-jwt": "^4.0.1",
+    "jest": "^30.2.0",
     "prisma": "^6.4.1",
+    "ts-jest": "^29.4.6",
     "ts-node": "^10.9.2",
     "typescript": "~5.7.3"
   }

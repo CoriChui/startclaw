@@ -1,4 +1,4 @@
 packages:
-  - "services/*"
-  - "apps/*"
-  - "packages/*"
+  - 'services/*'
+  - 'apps/*'
+  - 'packages/*'

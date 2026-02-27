@@ -264,6 +264,15 @@ for f in ~/.openclaw/agents/main/sessions/*.jsonl; do
   [ -f "$f" ] && mv "$f" "${f}.reset.${RESET_TS}"
 done
 
+# Symlink media directory into workspace so the agent can read inbound images
+# under the workspaceOnly sandbox (tools.fs.workspaceOnly: true restricts
+# read/write/edit to ~/.openclaw/workspace/ only).
+mkdir -p ~/.openclaw/media
+if [ ! -L ~/.openclaw/workspace/media ]; then
+  rm -rf ~/.openclaw/workspace/media
+  ln -s ~/.openclaw/media ~/.openclaw/workspace/media
+fi
+
 # Determine if this is a fresh boot or restart with existing identity.
 # The gateway requires gateway.auth.token == device operator token in paired.json.
 # On restart: reuse the existing token. On first boot: generate fresh.
@@ -387,7 +396,7 @@ cat > ~/.openclaw/openclaw.json <<EOF
     "headless": true,
     "noSandbox": true,
     "attachOnly": true,
-    "evaluateEnabled": false,
+    "evaluateEnabled": true,
     "remoteCdpTimeoutMs": 5000,
     "remoteCdpHandshakeTimeoutMs": 10000,
     "defaultProfile": "openclaw",

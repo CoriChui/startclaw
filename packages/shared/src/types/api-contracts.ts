@@ -89,6 +89,7 @@ export interface UsageInfo {
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
+  cacheWriteTokens: number;
   estimatedCostUsd: number;
   limitUsd: number;
   bonusLimitUsd: number;

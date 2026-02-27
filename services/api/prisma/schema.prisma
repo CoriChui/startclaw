@@ -120,14 +120,14 @@ model UsageRecord {
   inputTokens      Int      @default(0) @map("input_tokens")
   outputTokens     Int      @default(0) @map("output_tokens")
   cacheReadTokens  Int      @default(0) @map("cache_read_tokens")
+  cacheWriteTokens Int      @default(0) @map("cache_write_tokens")
   estimatedCostUsd Float    @default(0) @map("estimated_cost_usd")
   model            String   @map("model")
   collectedAt      DateTime @default(now()) @map("collected_at") @db.Timestamptz
 
   deployment Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
 
-  @@index([deploymentId])
-  @@index([collectedAt])
+  @@index([deploymentId, collectedAt])
   @@map("usage_records")
 }
 
@@ -171,8 +171,9 @@ model ModelPrice {
   provider       String   @map("provider")
   inputPer1M     Float    @map("input_per_1m")
   outputPer1M    Float    @map("output_per_1m")
-  cacheReadPer1M Float    @default(0) @map("cache_read_per_1m")
-  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  cacheReadPer1M  Float    @default(0) @map("cache_read_per_1m")
+  cacheWritePer1M Float    @default(0) @map("cache_write_per_1m")
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("model_prices")
 }

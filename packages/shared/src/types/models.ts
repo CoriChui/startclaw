@@ -59,6 +59,7 @@ export interface UsageRecord {
   deploymentId: string;
   inputTokens: number;
   outputTokens: number;
+  cacheReadTokens: number;
   estimatedCostUsd: number;
   model: string;
   collectedAt: Date;

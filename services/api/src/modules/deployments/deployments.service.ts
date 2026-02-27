@@ -566,13 +566,13 @@ export class DeploymentsService {
   async restart(userId: string, deploymentId: string): Promise<Deployment> {
     const deployment = await this.findOneByUser(userId, deploymentId);
 
-    // Only allow restart for FAILED or STOPPED bots
-    if (deployment.status === 'RUNNING') {
+    // Block restart only while a deploy is in progress
+    if (deployment.status === 'DEPLOYING') {
       throw new BadRequestException({
         errors: [
           {
             code: ErrorCodes.DEPLOY.ALREADY_RUNNING,
-            message: 'Bot is already running',
+            message: 'Bot is currently deploying, please wait',
           },
         ],
       });

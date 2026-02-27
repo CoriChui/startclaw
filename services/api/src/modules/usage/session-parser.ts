@@ -8,6 +8,7 @@ interface SessionTokenUsage {
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
+  cacheWriteTokens: number;
 }
 
 interface MessageUsage {
@@ -203,6 +204,8 @@ export function parseSessionsFile(volumePath: string): SessionTokenUsage | null 
     let totalInput = 0;
     let totalOutput = 0;
     let totalCacheRead = 0;
+    let totalCacheWrite = 0;
+    let skippedLines = 0;
 
     for (const file of files) {
       const filePath = join(sessionsDir, file);
@@ -225,14 +228,27 @@ export function parseSessionsFile(volumePath: string): SessionTokenUsage | null 
             totalInput += entry.message.usage.input ?? 0;
             totalOutput += entry.message.usage.output ?? 0;
             totalCacheRead += entry.message.usage.cacheRead ?? 0;
+            totalCacheWrite += entry.message.usage.cacheWrite ?? 0;
           }
         } catch {
+          skippedLines++;
           continue;
         }
       }
     }
 
-    return { inputTokens: totalInput, outputTokens: totalOutput, cacheReadTokens: totalCacheRead };
+    if (skippedLines > 0) {
+      logger.warn(
+        `Skipped ${skippedLines} malformed JSONL line(s) in ${sessionsDir} — token usage from these lines is not counted`,
+      );
+    }
+
+    return {
+      inputTokens: totalInput,
+      outputTokens: totalOutput,
+      cacheReadTokens: totalCacheRead,
+      cacheWriteTokens: totalCacheWrite,
+    };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (!message.includes('ENOENT')) {

@@ -87,9 +87,33 @@ async function main() {
 
   // Seed model prices
   const modelPrices = [
-    { id: 'claude', name: 'Claude', provider: 'Anthropic', inputPer1M: 5.0, outputPer1M: 25.0 },
-    { id: 'gpt', name: 'GPT', provider: 'OpenAI', inputPer1M: 1.75, outputPer1M: 14.0 },
-    { id: 'gemini', name: 'Gemini', provider: 'Google', inputPer1M: 2.0, outputPer1M: 12.0 },
+    {
+      id: 'claude',
+      name: 'Claude',
+      provider: 'Anthropic',
+      inputPer1M: 5.0,
+      outputPer1M: 25.0,
+      cacheReadPer1M: 0.5,
+      cacheWritePer1M: 6.25,
+    },
+    {
+      id: 'gpt',
+      name: 'GPT',
+      provider: 'OpenAI',
+      inputPer1M: 1.75,
+      outputPer1M: 14.0,
+      cacheReadPer1M: 0.175,
+      cacheWritePer1M: 0,
+    },
+    {
+      id: 'gemini',
+      name: 'Gemini',
+      provider: 'Google',
+      inputPer1M: 2.0,
+      outputPer1M: 12.0,
+      cacheReadPer1M: 0.2,
+      cacheWritePer1M: 2.5,
+    },
   ];
 
   for (const model of modelPrices) {
@@ -100,6 +124,8 @@ async function main() {
         provider: model.provider,
         inputPer1M: model.inputPer1M,
         outputPer1M: model.outputPer1M,
+        cacheReadPer1M: model.cacheReadPer1M,
+        cacheWritePer1M: model.cacheWritePer1M,
       },
       create: model,
     });

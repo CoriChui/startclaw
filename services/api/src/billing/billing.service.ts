@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Stripe from 'stripe';
+import type { Prisma } from '@prisma/client';
 import { ErrorCodes } from '@startclaw/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AppConfig } from '../config/configuration.js';
@@ -264,18 +265,27 @@ export class BillingService {
           });
           if (existing) {
             const subscription = await this.getStripe().subscriptions.retrieve(subscriptionId);
-            await this.upsertSubscription(subscription);
 
-            // Reset bonus credits on new billing period
-            if (existing.bonusLimitUsd > 0) {
-              await this.prisma.subscription.update({
+            // Update period and reset bonus credits atomically to prevent
+            // bonus credits persisting into a new period on partial failure.
+            await this.prisma.$transaction(async (tx) => {
+              await this.upsertSubscriptionInTx(tx, subscription);
+
+              // Re-read inside transaction to avoid race with concurrent top-up webhooks
+              const current = await tx.subscription.findUnique({
                 where: { id: existing.id },
-                data: { bonusLimitUsd: 0 },
+                select: { bonusLimitUsd: true },
               });
-              this.logger.log(
-                `Reset bonus credits for subscription ${existing.id} (was $${existing.bonusLimitUsd})`,
-              );
-            }
+              if (current && current.bonusLimitUsd > 0) {
+                await tx.subscription.update({
+                  where: { id: existing.id },
+                  data: { bonusLimitUsd: 0 },
+                });
+                this.logger.log(
+                  `Reset bonus credits for subscription ${existing.id} (was $${current.bonusLimitUsd})`,
+                );
+              }
+            });
           }
         }
         break;
@@ -389,11 +399,6 @@ export class BillingService {
           currentPeriodEnd: periodEnd,
         },
       });
-
-      // Delete existing usage data for this deployment (fresh subscription period)
-      await this.prisma.usageRecord.deleteMany({
-        where: { deploymentId },
-      });
     } else if (checkoutUserId) {
       // Fallback: link to most recent deployment without a subscription
       const unlinkedDeployment = await this.prisma.deployment.findFirst({
@@ -428,6 +433,43 @@ export class BillingService {
         `Cannot create subscription ${stripeSubscription.id}: no deploymentId and no existing record`,
       );
     }
+  }
+
+  /** Update an existing subscription inside a Prisma interactive transaction. */
+  private async upsertSubscriptionInTx(
+    tx: Prisma.TransactionClient,
+    stripeSubscription: Stripe.Subscription,
+  ): Promise<void> {
+    const firstItem = stripeSubscription.items.data[0];
+    const priceId = firstItem?.price.id ?? '';
+
+    const sub = stripeSubscription as unknown as Record<string, unknown>;
+    const item = firstItem as unknown as Record<string, unknown> | undefined;
+    const periodStartRaw = (item?.['current_period_start'] ?? sub['current_period_start']) as
+      | number
+      | undefined;
+    const periodEndRaw = (item?.['current_period_end'] ?? sub['current_period_end']) as
+      | number
+      | undefined;
+    const periodStart = periodStartRaw ? new Date(periodStartRaw * 1000) : new Date();
+    const periodEnd = periodEndRaw ? new Date(periodEndRaw * 1000) : new Date();
+
+    const cancelAt = stripeSubscription.cancel_at
+      ? new Date(stripeSubscription.cancel_at * 1000)
+      : null;
+    const isCanceling = stripeSubscription.cancel_at_period_end || cancelAt !== null;
+
+    await tx.subscription.update({
+      where: { stripeSubscriptionId: stripeSubscription.id },
+      data: {
+        stripePriceId: priceId,
+        status: stripeSubscription.status,
+        cancelAtPeriodEnd: isCanceling,
+        cancelAt,
+        currentPeriodStart: periodStart,
+        currentPeriodEnd: periodEnd,
+      },
+    });
   }
 
   /** Extract subscription ID from an invoice (Stripe SDK v20+ uses parent.subscription_details). */
@@ -522,6 +564,10 @@ export class BillingService {
     }
 
     const numericAmount = parseFloat(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      this.logger.error(`Invalid top-up amount in metadata: "${amount}"`);
+      return;
+    }
 
     await this.prisma.subscription.update({
       where: { deploymentId },
