@@ -114,9 +114,9 @@ export default function SkillsPage() {
   return (
     <>
       <DashboardHeader title="Skills" />
-      <div className="p-6">
+      <div className="p-4 sm:p-6">
         <div className="mb-6">
-          <h1 className="text-2xl font-bold tracking-tight md:text-3xl">Skills Marketplace</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Skills Marketplace</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Save up to {MAX_SKILLS} skills. Activate them per bot in deploy settings.
           </p>

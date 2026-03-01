@@ -56,15 +56,17 @@ export function ConversationStatsSection({ deploymentId }: { deploymentId: strin
   };
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
       {statConfig.map(({ key, label, icon: Icon, color, bg }) => (
         <Card key={key} className="border-0 bg-muted/40">
-          <CardContent className="flex items-center gap-3 py-3.5 px-4">
-            <div className={`rounded-lg p-2 ${bg}`}>
+          <CardContent className="flex items-center gap-2 sm:gap-3 py-3 px-3 sm:py-3.5 sm:px-4">
+            <div className={`rounded-lg p-1.5 sm:p-2 ${bg}`}>
               <Icon className={`h-4 w-4 ${color}`} />
             </div>
             <div className="min-w-0">
-              <p className="text-xl font-semibold leading-none truncate">{values[key]}</p>
+              <p className="text-lg sm:text-xl font-semibold leading-none truncate">
+                {values[key]}
+              </p>
               <p className="text-[11px] text-muted-foreground mt-1">{label}</p>
             </div>
           </CardContent>

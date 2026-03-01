@@ -10,12 +10,12 @@ export function DashboardHeader({ title }: DashboardHeaderProps) {
   const { toggle } = useSidebar();
 
   return (
-    <header className="flex h-16 items-center gap-4 border-b border-border px-6 md:hidden">
-      <Button variant="ghost" size="icon" onClick={toggle}>
+    <header className="flex h-14 items-center gap-3 border-b border-border px-4 md:hidden">
+      <Button variant="ghost" size="icon" className="shrink-0" onClick={toggle}>
         <Menu className="h-5 w-5" />
         <span className="sr-only">Toggle sidebar</span>
       </Button>
-      <h1 className="text-lg font-semibold">{title}</h1>
+      <h1 className="text-lg font-semibold truncate">{title}</h1>
     </header>
   );
 }

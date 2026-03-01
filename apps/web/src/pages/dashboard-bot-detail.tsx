@@ -72,7 +72,7 @@ export default function BotDetailPage() {
     return (
       <>
         <DashboardHeader title="Bot Details" />
-        <div className="p-6">
+        <div className="p-4 sm:p-6">
           <Link
             to="/dashboard"
             className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground mb-6"
@@ -135,12 +135,14 @@ export default function BotDetailPage() {
 
         {/* Header: name + badges + restart */}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-8">
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold tracking-tight">{deployment.botName}</h1>
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate max-w-[200px] sm:max-w-none">
+              {deployment.botName}
+            </h1>
             <PlatformBadge platform={deployment.platform} />
             <StatusBadge status={deployment.status} />
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {isPendingPayment && user?.role !== 'ADMIN' && (
               <Button
                 size="sm"
@@ -208,7 +210,7 @@ export default function BotDetailPage() {
 
         {/* Tabs */}
         <Tabs defaultValue="overview">
-          <TabsList>
+          <TabsList className="w-full justify-start">
             <TabsTrigger value="overview">Overview</TabsTrigger>
             <TabsTrigger value="skills">Skills</TabsTrigger>
             <TabsTrigger value="settings">Settings</TabsTrigger>

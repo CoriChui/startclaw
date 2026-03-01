@@ -3,7 +3,7 @@ import { Bot, BookOpen, Puzzle, Shield, LogOut } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Sheet, SheetContent } from '@/components/ui/sheet';
+import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { useSidebar } from '@/lib/sidebar-context';
 import { ThemeToggle } from '@/components/dashboard/theme-toggle';
 import { cn } from '@/lib/utils';
@@ -45,8 +45,9 @@ export function SidebarMobile() {
 
   return (
     <Sheet open={isOpen} onOpenChange={(open) => !open && close()}>
-      <SheetContent side="left" className="w-72 p-0">
-        <div className="flex h-16 items-center px-6">
+      <SheetContent side="left" className="w-72 p-0 flex flex-col" aria-describedby={undefined}>
+        <SheetTitle className="sr-only">Navigation</SheetTitle>
+        <div className="flex h-16 items-center px-6 shrink-0">
           <Link
             to="/dashboard"
             className="flex items-center gap-2 text-lg font-bold tracking-tight"
@@ -57,7 +58,7 @@ export function SidebarMobile() {
           </Link>
         </div>
 
-        <nav className="flex flex-col gap-1 px-3 py-2">
+        <nav className="flex flex-col gap-1 px-3 py-2 flex-1 overflow-y-auto">
           {navItems.map((item) => (
             <Link
               key={item.href}
@@ -76,7 +77,7 @@ export function SidebarMobile() {
           ))}
         </nav>
 
-        <div className="absolute bottom-0 left-0 right-0 border-t border-border p-4">
+        <div className="border-t border-border p-4 shrink-0">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">
               {initials}

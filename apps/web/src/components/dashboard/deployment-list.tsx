@@ -106,9 +106,9 @@ function DeploymentCard({
   return (
     <Link to={`/dashboard/bots/${deployment.id}`}>
       <Card className="transition-colors hover:border-primary/40 cursor-pointer">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-base font-semibold">{deployment.botName}</CardTitle>
-          <div className="flex items-center gap-2">
+        <CardHeader className="flex flex-col gap-2 space-y-0 pb-2 sm:flex-row sm:items-center sm:justify-between">
+          <CardTitle className="text-base font-semibold truncate">{deployment.botName}</CardTitle>
+          <div className="flex items-center gap-2 shrink-0">
             <PlatformBadge platform={deployment.platform} />
             <StatusBadge status={deployment.status} />
           </div>

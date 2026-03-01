@@ -39,8 +39,8 @@ export default function SupportPage() {
   return (
     <>
       <DashboardHeader title="Support" />
-      <div className="p-6">
-        <h1 className="mb-6 text-2xl font-bold tracking-tight md:text-3xl">Knowledge Base</h1>
+      <div className="p-4 sm:p-6">
+        <h1 className="mb-6 text-2xl font-bold tracking-tight">Knowledge Base</h1>
 
         <div className="space-y-3">
           <KbArticle

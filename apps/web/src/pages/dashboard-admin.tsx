@@ -52,9 +52,9 @@ export default function AdminPage() {
   return (
     <>
       <DashboardHeader title="Admin" />
-      <div className="p-6">
+      <div className="p-4 sm:p-6">
         <div className="mb-6 flex items-center gap-3">
-          <h1 className="text-2xl font-bold tracking-tight md:text-3xl">All Bots</h1>
+          <h1 className="text-2xl font-bold tracking-tight">All Bots</h1>
           {deployments && deployments.length > 0 && (
             <span className="rounded-full bg-muted px-2.5 py-0.5 text-sm font-medium text-muted-foreground">
               {deployments.length}
@@ -69,7 +69,7 @@ export default function AdminPage() {
         ) : !deployments || deployments.length === 0 ? (
           <p className="py-12 text-center text-muted-foreground">No deployments found.</p>
         ) : (
-          <div className="rounded-md border">
+          <div className="rounded-md border overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>

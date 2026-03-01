@@ -28,7 +28,7 @@ export function DashboardLayout() {
 
   return (
     <SidebarProvider>
-      <div className="flex h-screen overflow-hidden">
+      <div className="flex h-dvh overflow-hidden">
         <Sidebar />
         <SidebarMobile />
         <main className="flex-1 overflow-auto">
