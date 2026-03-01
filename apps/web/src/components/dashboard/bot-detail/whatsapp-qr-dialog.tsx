@@ -25,7 +25,7 @@ export function WhatsAppQrDialog({ deploymentId, open, onOpenChange }: WhatsAppQ
   const [errorMessage, setErrorMessage] = useState('');
 
   const queryClient = useQueryClient();
-  const { mutate: startQr, isPending } = useWhatsAppQr();
+  const { mutate: startQr } = useWhatsAppQr();
   const { data: status } = useWhatsAppStatus(deploymentId, open && state === 'scanning');
 
   const requestQr = useCallback(
