@@ -48,6 +48,15 @@ export class AdminDeploymentResponseDto implements AdminDeploymentResponse {
   @ApiPropertyOptional()
   containerId!: string | null;
 
+  @ApiPropertyOptional()
+  platformTokenHint!: string | null;
+
+  @ApiPropertyOptional()
+  slackAppTokenHint!: string | null;
+
+  @ApiPropertyOptional()
+  ownerChatId!: string | null;
+
   static fromEntity(deployment: Deployment & { user: User }): AdminDeploymentResponseDto {
     const dto = new AdminDeploymentResponseDto();
     dto.id = deployment.id;
@@ -65,6 +74,9 @@ export class AdminDeploymentResponseDto implements AdminDeploymentResponse {
     dto.ownerEmail = deployment.user.email;
     dto.ownerName = deployment.user.name;
     dto.containerId = deployment.containerId;
+    dto.platformTokenHint = deployment.platformToken ? '••••••••' : null;
+    dto.slackAppTokenHint = deployment.slackAppToken ? '••••••••' : null;
+    dto.ownerChatId = deployment.ownerChatId;
     return dto;
   }
 }

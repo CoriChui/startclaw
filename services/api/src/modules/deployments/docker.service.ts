@@ -224,29 +224,32 @@ export class DockerService {
     });
   }
 
-  /** Create an isolated bridge network. Idempotent — ignores "already exists". */
+  /** Create an isolated bridge network. Idempotent — skips creation if one already exists with this name. */
   async createNetwork(name: string): Promise<void> {
-    try {
-      await this.docker.createNetwork({ Name: name, Driver: 'bridge' });
-      this.logger.debug(`Network ${name} created`);
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (!message.includes('already exists')) {
-        throw error;
-      }
+    // Docker allows duplicate network names; list first to avoid creating duplicates.
+    const existing = await this.docker.listNetworks({ filters: { name: [name] } });
+    const exact = existing.filter((n) => n.Name === name);
+    if (exact.length > 0) {
+      this.logger.debug(`Network ${name} already exists — skipping create`);
+      return;
     }
+    await this.docker.createNetwork({ Name: name, Driver: 'bridge' });
+    this.logger.debug(`Network ${name} created`);
   }
 
-  /** Remove a network. Ignores "not found" errors. */
+  /** Remove a network by name. Removes all matches (guards against duplicate-name ambiguity). */
   async removeNetwork(name: string): Promise<void> {
-    try {
-      const network = this.docker.getNetwork(name);
-      await network.remove();
-      this.logger.debug(`Network ${name} removed`);
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (!message.includes('No such network')) {
-        throw error;
+    const existing = await this.docker.listNetworks({ filters: { name: [name] } });
+    const exact = existing.filter((n) => n.Name === name);
+    for (const n of exact) {
+      try {
+        await this.docker.getNetwork(n.Id).remove();
+        this.logger.debug(`Network ${n.Id} (${name}) removed`);
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (!message.includes('No such network')) {
+          throw error;
+        }
       }
     }
   }

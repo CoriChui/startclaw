@@ -39,6 +39,15 @@ export class DeploymentResponseDto implements DeploymentResponse {
   @ApiPropertyOptional()
   systemPrompt!: string | null;
 
+  @ApiPropertyOptional()
+  platformTokenHint!: string | null;
+
+  @ApiPropertyOptional()
+  slackAppTokenHint!: string | null;
+
+  @ApiPropertyOptional()
+  ownerChatId!: string | null;
+
   static fromEntity(deployment: Deployment): DeploymentResponseDto {
     const dto = new DeploymentResponseDto();
     dto.id = deployment.id;
@@ -53,6 +62,9 @@ export class DeploymentResponseDto implements DeploymentResponse {
     dto.createdAt = deployment.createdAt.toISOString();
     dto.updatedAt = deployment.updatedAt.toISOString();
     dto.systemPrompt = deployment.systemPrompt;
+    dto.platformTokenHint = deployment.platformToken ? '••••••••' : null;
+    dto.slackAppTokenHint = deployment.slackAppToken ? '••••••••' : null;
+    dto.ownerChatId = deployment.ownerChatId;
     return dto;
   }
 }

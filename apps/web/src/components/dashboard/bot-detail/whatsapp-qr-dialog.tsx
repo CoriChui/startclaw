@@ -28,33 +28,46 @@ export function WhatsAppQrDialog({ deploymentId, open, onOpenChange }: WhatsAppQ
   const { mutate: startQr, isPending } = useWhatsAppQr();
   const { data: status } = useWhatsAppStatus(deploymentId, open && state === 'scanning');
 
-  const requestQr = useCallback(() => {
-    setState('loading');
-    setErrorMessage('');
-    startQr(deploymentId, {
-      onSuccess: (data) => {
-        if (data.alreadyLinked) {
-          setState('connected');
-        } else if (data.qrDataUrl) {
-          setQrDataUrl(data.qrDataUrl);
-          setState('scanning');
-        } else {
-          setErrorMessage(data.message || 'No QR code received');
-          setState('error');
-        }
-      },
-      onError: (err) => {
-        setErrorMessage(err.message || 'Failed to start pairing');
-        setState('error');
-      },
-    });
-  }, [deploymentId, startQr]);
+  const requestQr = useCallback(
+    (options: { showLoading?: boolean; force?: boolean } = {}) => {
+      const { showLoading = true, force = false } = options;
+      if (showLoading) setState('loading');
+      setErrorMessage('');
+      startQr(
+        { id: deploymentId, force },
+        {
+          onSuccess: (data) => {
+            if (data.alreadyLinked) {
+              setState('connected');
+            } else if (data.qrDataUrl) {
+              setQrDataUrl(data.qrDataUrl);
+              setState('scanning');
+            } else if (force) {
+              // Only show error on explicit user actions (first open / retry),
+              // not on background auto-refreshes which may fail during container restart.
+              setErrorMessage(data.message || 'No QR code received');
+              setState('error');
+            }
+          },
+          onError: (err) => {
+            if (force) {
+              setErrorMessage(err.message || 'Failed to start pairing');
+              setState('error');
+            }
+            // Silently ignore auto-refresh errors — the QR stays visible and
+            // status polling will detect success even if the refresh failed.
+          },
+        },
+      );
+    },
+    [deploymentId, startQr],
+  );
 
-  // Request QR when dialog opens, clear stale cache on close
+  // Request QR when dialog opens (force=true to clear stale creds), reset on close
   useEffect(() => {
     if (open) {
       void queryClient.resetQueries({ queryKey: ['whatsapp-status', deploymentId] });
-      requestQr();
+      requestQr({ force: true });
     } else {
       setState('loading');
       setQrDataUrl('');
@@ -62,11 +75,11 @@ export function WhatsAppQrDialog({ deploymentId, open, onOpenChange }: WhatsAppQ
     }
   }, [open, requestQr, deploymentId, queryClient]);
 
-  // Auto-refresh QR every 15s (Baileys QR expires ~20s)
+  // Auto-refresh QR every 15s (Baileys QR expires ~20s) — no spinner, no force
   useEffect(() => {
     if (!open || state !== 'scanning') return;
     const interval = setInterval(() => {
-      requestQr();
+      requestQr({ showLoading: false, force: false });
     }, 15_000);
     return () => clearInterval(interval);
   }, [open, state, requestQr]);
@@ -92,7 +105,7 @@ export function WhatsAppQrDialog({ deploymentId, open, onOpenChange }: WhatsAppQ
 
         <div className="flex flex-col items-center gap-4 py-4">
           {/* Loading */}
-          {(state === 'loading' || isPending) && (
+          {state === 'loading' && (
             <div className="flex flex-col items-center gap-3 py-8">
               <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
               <p className="text-sm text-muted-foreground">Generating QR code...</p>
@@ -100,7 +113,7 @@ export function WhatsAppQrDialog({ deploymentId, open, onOpenChange }: WhatsAppQ
           )}
 
           {/* Scanning — show QR */}
-          {state === 'scanning' && !isPending && (
+          {state === 'scanning' && (
             <>
               <div className="rounded-lg border bg-white p-2">
                 <img src={qrDataUrl} alt="WhatsApp QR Code" className="h-64 w-64" />
@@ -131,7 +144,7 @@ export function WhatsAppQrDialog({ deploymentId, open, onOpenChange }: WhatsAppQ
               <AlertCircle className="h-12 w-12 text-destructive" />
               <p className="text-sm font-medium">Pairing failed</p>
               <p className="text-xs text-muted-foreground text-center">{errorMessage}</p>
-              <Button variant="outline" size="sm" onClick={requestQr}>
+              <Button variant="outline" size="sm" onClick={() => requestQr({ force: true })}>
                 <RefreshCw className="h-4 w-4 mr-1" />
                 Retry
               </Button>

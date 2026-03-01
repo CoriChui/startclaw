@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, CreditCard, RotateCcw, Loader2, Smartphone, Trash2 } from 'lucide-react';
 import { DeploymentStatus, Platform } from '@startclaw/shared';
@@ -34,6 +34,8 @@ export default function BotDetailPage() {
   const { mutate: restart, isPending: isRestarting } = useRestartDeployment();
   const checkoutMutation = useCreateCheckoutSession();
   const [whatsappDialogOpen, setWhatsappDialogOpen] = useState(false);
+  const [whatsappLinking, setWhatsappLinking] = useState(false);
+  const wasDialogOpen = useRef(false);
   const [isRemoving, setIsRemoving] = useState(false);
 
   const deployment = deployments?.find((d) => d.id === id);
@@ -41,6 +43,19 @@ export default function BotDetailPage() {
   const isRunning = deployment?.status === DeploymentStatus.RUNNING;
 
   const { data: whatsAppLinked } = useWhatsAppLinked(id, isWhatsApp && isRunning);
+
+  // After the QR dialog auto-closes on successful link, show "pending" for 30s
+  useEffect(() => {
+    if (whatsappDialogOpen) {
+      wasDialogOpen.current = true;
+      return;
+    }
+    if (!wasDialogOpen.current) return;
+    wasDialogOpen.current = false;
+    setWhatsappLinking(true);
+    const timer = setTimeout(() => setWhatsappLinking(false), 30_000);
+    return () => clearTimeout(timer);
+  }, [whatsappDialogOpen]);
 
   if (isLoading) {
     return (
@@ -78,7 +93,7 @@ export default function BotDetailPage() {
     deployment.status === DeploymentStatus.RUNNING ||
     deployment.status === DeploymentStatus.STOPPED ||
     deployment.status === DeploymentStatus.FAILED;
-  const canLinkWhatsApp = isWhatsApp && isRunning && whatsAppLinked?.linked === false;
+  const canLinkWhatsApp = isWhatsApp && isRunning;
 
   const handleRestart = () => {
     restart(deployment.id);
@@ -141,9 +156,22 @@ export default function BotDetailPage() {
               </Button>
             )}
             {canLinkWhatsApp && (
-              <Button variant="outline" size="sm" onClick={() => setWhatsappDialogOpen(true)}>
-                <Smartphone className="h-4 w-4 mr-1" />
-                Link WhatsApp
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={whatsappLinking}
+                onClick={() => setWhatsappDialogOpen(true)}
+              >
+                {whatsappLinking ? (
+                  <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                ) : (
+                  <Smartphone className="h-4 w-4 mr-1" />
+                )}
+                {whatsappLinking
+                  ? 'Linking...'
+                  : whatsAppLinked?.linked
+                    ? 'Re-link WhatsApp'
+                    : 'Link WhatsApp'}
               </Button>
             )}
             {canRestart && (

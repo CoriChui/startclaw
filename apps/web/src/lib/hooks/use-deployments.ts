@@ -82,19 +82,19 @@ export function useCreatePortalSession() {
   });
 }
 
-export function useDeploymentUsage(deploymentId: string | undefined) {
+export function useDeploymentUsage(deploymentId: string | undefined, month?: string) {
   return useQuery({
-    queryKey: ['usage', deploymentId],
-    queryFn: () => usageApi.getDeploymentUsage(deploymentId!),
+    queryKey: ['usage', deploymentId, month],
+    queryFn: () => usageApi.getDeploymentUsage(deploymentId!, month),
     enabled: !!deploymentId,
     refetchInterval: POLL_INTERVAL,
   });
 }
 
-export function useUsageHistory(deploymentId: string | undefined) {
+export function useUsageHistory(deploymentId: string | undefined, month?: string) {
   return useQuery<UsageHistoryItem[]>({
-    queryKey: ['usage-history', deploymentId],
-    queryFn: () => usageApi.getUsageHistory(deploymentId!),
+    queryKey: ['usage-history', deploymentId, month],
+    queryFn: () => usageApi.getUsageHistory(deploymentId!, month),
     enabled: !!deploymentId,
     refetchInterval: POLL_INTERVAL,
   });
@@ -146,8 +146,8 @@ export function useDeploymentActivity(deploymentId: string | undefined) {
 }
 
 export function useWhatsAppQr() {
-  return useMutation<WhatsAppQrResponse, Error, string>({
-    mutationFn: (id: string) => deploymentsApi.startWhatsAppQr(id),
+  return useMutation<WhatsAppQrResponse, Error, { id: string; force?: boolean }>({
+    mutationFn: ({ id, force }) => deploymentsApi.startWhatsAppQr(id, force),
   });
 }
 

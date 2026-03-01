@@ -3,8 +3,10 @@ import {
   ArrayMaxSize,
   IsArray,
   IsIn,
+  IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   ValidateIf,
 } from 'class-validator';
@@ -63,4 +65,21 @@ export class UpdateDeploymentDto {
   @IsString()
   @MaxLength(4000)
   userMd?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  platformToken?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  slackAppToken?: string;
+
+  @ApiPropertyOptional({ example: '123456789' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^(\d{5,15})?$/, { message: 'Owner Chat ID must be a numeric Telegram user ID' })
+  ownerChatId?: string;
 }

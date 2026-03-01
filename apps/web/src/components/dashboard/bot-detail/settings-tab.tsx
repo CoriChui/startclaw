@@ -3,7 +3,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Loader2 } from 'lucide-react';
-import type { Deployment } from '@startclaw/shared';
+import type { Deployment, DeploymentResponse } from '@startclaw/shared';
 
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -17,13 +17,81 @@ import {
 } from '@/lib/hooks/use-deployments';
 import { ApiClientError } from '@/lib/api-client';
 
-const editFormSchema = z.object({
-  botName: z.string().min(1, 'Bot name is required').max(64),
-  model: z.string().min(1, 'Select a model'),
-  systemPrompt: z.string().max(4000).optional().or(z.literal('')),
-  soulMd: z.string().max(4000).optional().or(z.literal('')),
-  userMd: z.string().max(4000).optional().or(z.literal('')),
-});
+const editFormSchema = z
+  .object({
+    botName: z.string().min(1, 'Bot name is required').max(64),
+    model: z.string().min(1, 'Select a model'),
+    systemPrompt: z.string().max(4000).optional().or(z.literal('')),
+    soulMd: z.string().max(4000).optional().or(z.literal('')),
+    userMd: z.string().max(4000).optional().or(z.literal('')),
+    platformToken: z.string().optional().or(z.literal('')),
+    slackAppToken: z.string().optional().or(z.literal('')),
+    ownerChatId: z.string().optional().or(z.literal('')),
+    _platform: z.string(),
+  })
+  .superRefine((data, ctx) => {
+    const token = data.platformToken;
+    if (!token) return;
+
+    switch (data._platform) {
+      case 'TELEGRAM':
+        if (!/^\d+:[A-Za-z0-9_-]{35,}$/.test(token)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['platformToken'],
+            message: 'Invalid Telegram bot token format',
+          });
+        }
+        break;
+      case 'DISCORD':
+        if (token.length < 50) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['platformToken'],
+            message: 'Invalid Discord bot token',
+          });
+        }
+        break;
+      case 'WHATSAPP':
+        if (!/^\+\d{10,15}$/.test(token)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['platformToken'],
+            message: 'Phone number must be in E.164 format (e.g. +1234567890)',
+          });
+        }
+        break;
+      case 'SLACK':
+        if (!token.startsWith('xoxb-')) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['platformToken'],
+            message: 'Slack bot token must start with xoxb-',
+          });
+        }
+        break;
+    }
+
+    if (
+      data._platform === 'SLACK' &&
+      data.slackAppToken &&
+      !data.slackAppToken.startsWith('xapp-')
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['slackAppToken'],
+        message: 'Slack app token must start with xapp-',
+      });
+    }
+
+    if (data.ownerChatId && !/^\d{5,15}$/.test(data.ownerChatId)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['ownerChatId'],
+        message: 'Must be a numeric Telegram user ID (5-15 digits)',
+      });
+    }
+  });
 
 type EditFormValues = z.infer<typeof editFormSchema>;
 
@@ -64,8 +132,14 @@ export function SettingsTab({ deployment }: SettingsTabProps) {
       systemPrompt: deployment.systemPrompt ?? '',
       soulMd: '',
       userMd: '',
+      platformToken: '',
+      slackAppToken: '',
+      ownerChatId: (deployment as unknown as DeploymentResponse).ownerChatId ?? '',
+      _platform: deployment.platform,
     },
   });
+
+  const dep = deployment as unknown as DeploymentResponse;
 
   // Reset form when deployment changes (e.g. after save + refetch)
   useEffect(() => {
@@ -75,8 +149,20 @@ export function SettingsTab({ deployment }: SettingsTabProps) {
       systemPrompt: deployment.systemPrompt ?? '',
       soulMd: stripDefaultContent(workspaceFiles?.soulMd ?? ''),
       userMd: stripDefaultContent(workspaceFiles?.userMd ?? ''),
+      platformToken: '',
+      slackAppToken: '',
+      ownerChatId: dep.ownerChatId ?? '',
+      _platform: deployment.platform,
     });
-  }, [deployment.botName, deployment.model, deployment.systemPrompt, workspaceFiles, reset]);
+  }, [
+    deployment.botName,
+    deployment.model,
+    deployment.systemPrompt,
+    deployment.platform,
+    dep.ownerChatId,
+    workspaceFiles,
+    reset,
+  ]);
 
   const systemPrompt = watch('systemPrompt') ?? '';
   const soulMd = watch('soulMd') ?? '';
@@ -85,15 +171,20 @@ export function SettingsTab({ deployment }: SettingsTabProps) {
   async function onSubmit(values: EditFormValues) {
     setSubmitError(null);
     try {
+      const input: Record<string, unknown> = {
+        botName: values.botName,
+        model: values.model,
+        systemPrompt: values.systemPrompt || null,
+        soulMd: values.soulMd || null,
+        userMd: values.userMd || null,
+      };
+      if (values.platformToken) input.platformToken = values.platformToken;
+      if (values.slackAppToken) input.slackAppToken = values.slackAppToken;
+      if (values.ownerChatId !== undefined) input.ownerChatId = values.ownerChatId;
+
       await updateMutation.mutateAsync({
         id: deployment.id,
-        input: {
-          botName: values.botName,
-          model: values.model,
-          systemPrompt: values.systemPrompt || null,
-          soulMd: values.soulMd || null,
-          userMd: values.userMd || null,
-        },
+        input: input as Parameters<typeof updateMutation.mutateAsync>[0]['input'],
       });
     } catch (error) {
       if (error instanceof ApiClientError) {
@@ -209,6 +300,76 @@ export function SettingsTab({ deployment }: SettingsTabProps) {
         />
         <p className="text-xs text-muted-foreground text-right">{userMd.length} / 4000</p>
         {errors.userMd && <p className="text-sm text-destructive">{errors.userMd.message}</p>}
+      </div>
+
+      {/* Platform Credentials */}
+      <div className="space-y-4 border-t pt-6">
+        <div>
+          <h3 className="text-sm font-medium">Platform Credentials</h3>
+          <p className="text-xs text-muted-foreground mt-1">
+            Leave empty to keep current. Changing tokens will restart your bot.
+          </p>
+        </div>
+
+        {/* Platform Token */}
+        <div className="space-y-2">
+          <Label htmlFor="settings-platformToken">
+            {deployment.platform === 'TELEGRAM' && 'Bot Token'}
+            {deployment.platform === 'DISCORD' && 'Bot Token'}
+            {deployment.platform === 'WHATSAPP' && 'Phone Number'}
+            {deployment.platform === 'SLACK' && 'Bot Token'}
+            {dep.platformTokenHint && (
+              <span className="text-muted-foreground font-normal ml-1">(current: ••••••••)</span>
+            )}
+          </Label>
+          <Input
+            id="settings-platformToken"
+            type="password"
+            placeholder={deployment.platform === 'WHATSAPP' ? '+1234567890' : 'Enter new token...'}
+            {...register('platformToken')}
+          />
+          {errors.platformToken && (
+            <p className="text-sm text-destructive">{errors.platformToken.message}</p>
+          )}
+        </div>
+
+        {/* Slack App Token */}
+        {deployment.platform === 'SLACK' && (
+          <div className="space-y-2">
+            <Label htmlFor="settings-slackAppToken">
+              App Token
+              {dep.slackAppTokenHint && (
+                <span className="text-muted-foreground font-normal ml-1">(current: ••••••••)</span>
+              )}
+            </Label>
+            <Input
+              id="settings-slackAppToken"
+              type="password"
+              placeholder="xapp-..."
+              {...register('slackAppToken')}
+            />
+            {errors.slackAppToken && (
+              <p className="text-sm text-destructive">{errors.slackAppToken.message}</p>
+            )}
+          </div>
+        )}
+
+        {/* Owner Chat ID (Telegram only) */}
+        {deployment.platform === 'TELEGRAM' && (
+          <div className="space-y-2">
+            <Label htmlFor="settings-ownerChatId">
+              Your Telegram User ID
+              <span className="text-muted-foreground font-normal ml-1">(optional)</span>
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              Used for admin notifications. Get it from @userinfobot on Telegram.
+            </p>
+            <Input id="settings-ownerChatId" placeholder="123456789" {...register('ownerChatId')} />
+            {errors.ownerChatId && (
+              <p className="text-sm text-destructive">{errors.ownerChatId.message}</p>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Error */}

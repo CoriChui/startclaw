@@ -155,8 +155,11 @@ export const deploymentsApi = {
       body: { jobs },
     });
   },
-  startWhatsAppQr(id: string): Promise<WhatsAppQrResponse> {
-    return apiClient<WhatsAppQrResponse>(`/deployments/${id}/whatsapp/qr`, { method: 'POST' });
+  startWhatsAppQr(id: string, force = false): Promise<WhatsAppQrResponse> {
+    const params = force ? '?force=true' : '';
+    return apiClient<WhatsAppQrResponse>(`/deployments/${id}/whatsapp/qr${params}`, {
+      method: 'POST',
+    });
   },
   getWhatsAppStatus(id: string): Promise<WhatsAppStatusResponse> {
     return apiClient<WhatsAppStatusResponse>(`/deployments/${id}/whatsapp/status`);
@@ -197,11 +200,13 @@ export const billingApi = {
 };
 
 export const usageApi = {
-  getDeploymentUsage(deploymentId: string): Promise<UsageInfo> {
-    return apiClient<UsageInfo>(`/deployments/${deploymentId}/usage`);
+  getDeploymentUsage(deploymentId: string, month?: string): Promise<UsageInfo> {
+    const qs = month ? `?month=${month}` : '';
+    return apiClient<UsageInfo>(`/deployments/${deploymentId}/usage${qs}`);
   },
-  getUsageHistory(deploymentId: string): Promise<UsageHistoryItem[]> {
-    return apiClient<UsageHistoryItem[]>(`/deployments/${deploymentId}/usage/history`);
+  getUsageHistory(deploymentId: string, month?: string): Promise<UsageHistoryItem[]> {
+    const qs = month ? `?month=${month}` : '';
+    return apiClient<UsageHistoryItem[]>(`/deployments/${deploymentId}/usage/history${qs}`);
   },
   getConversationStats(deploymentId: string): Promise<ConversationStats> {
     return apiClient<ConversationStats>(`/deployments/${deploymentId}/stats`);

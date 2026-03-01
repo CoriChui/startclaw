@@ -20,6 +20,9 @@ export interface UpdateDeploymentRequest {
   agentsMd?: string | null;
   toolsMd?: string | null;
   userMd?: string | null;
+  platformToken?: string;
+  slackAppToken?: string;
+  ownerChatId?: string;
 }
 
 // ── Response contracts ───────────────────────────────────────────────
@@ -36,6 +39,9 @@ export interface DeploymentResponse {
   createdAt: string;
   updatedAt: string;
   systemPrompt: string | null;
+  platformTokenHint: string | null;
+  slackAppTokenHint: string | null;
+  ownerChatId: string | null;
 }
 
 export interface ActivityEvent {

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Calendar, ExternalLink, Loader2 } from 'lucide-react';
+import { Calendar, ChevronLeft, ChevronRight, ExternalLink, Loader2 } from 'lucide-react';
 import { AreaChart, Area, Tooltip, ResponsiveContainer, XAxis, YAxis } from 'recharts';
 import type { AuthUserSubscription } from '@startclaw/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -68,6 +68,32 @@ function DonutProgress({
   );
 }
 
+function currentMonth(): string {
+  const now = new Date();
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function formatMonthLabel(month: string): string {
+  const [year, mon] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, mon - 1, 1)).toLocaleDateString('en-US', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+function prevMonth(month: string): string {
+  const [year, mon] = month.split('-').map(Number);
+  const d = new Date(Date.UTC(year, mon - 2, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function nextMonth(month: string): string {
+  const [year, mon] = month.split('-').map(Number);
+  const d = new Date(Date.UTC(year, mon, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
 export function UsageSection({
   deploymentId,
   subscription,
@@ -75,8 +101,11 @@ export function UsageSection({
   deploymentId: string;
   subscription?: AuthUserSubscription;
 }) {
-  const { data: usage } = useDeploymentUsage(deploymentId);
-  const { data: history, isLoading: historyLoading } = useUsageHistory(deploymentId);
+  const [selectedMonth, setSelectedMonth] = useState(currentMonth);
+  const isCurrentMonth = selectedMonth === currentMonth();
+
+  const { data: usage } = useDeploymentUsage(deploymentId, selectedMonth);
+  const { data: history, isLoading: historyLoading } = useUsageHistory(deploymentId, selectedMonth);
   const topupMutation = useCreateTopupSession();
   const portalMutation = useCreatePortalSession();
   const [topupError, setTopupError] = useState<string | null>(null);
@@ -103,8 +132,26 @@ export function UsageSection({
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex flex-row items-center justify-between pb-2">
         <CardTitle className="text-base">Usage</CardTitle>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => setSelectedMonth(prevMonth(selectedMonth))}
+            className="p-1 rounded hover:bg-muted transition-colors"
+          >
+            <ChevronLeft className="h-4 w-4 text-muted-foreground" />
+          </button>
+          <span className="text-xs text-muted-foreground w-24 text-center">
+            {formatMonthLabel(selectedMonth)}
+          </span>
+          <button
+            onClick={() => setSelectedMonth(nextMonth(selectedMonth))}
+            disabled={isCurrentMonth}
+            className="p-1 rounded hover:bg-muted transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+          >
+            <ChevronRight className="h-4 w-4 text-muted-foreground" />
+          </button>
+        </div>
       </CardHeader>
       <CardContent className="space-y-5">
         {/* Donut + cost summary */}
@@ -144,7 +191,11 @@ export function UsageSection({
                 )}
               </div>
               <p className="text-xs text-muted-foreground">
-                {isUnlimited ? 'Admin — no usage limit' : 'Current billing period'}
+                {isUnlimited
+                  ? 'Admin — no usage limit'
+                  : isCurrentMonth
+                    ? 'Current billing period'
+                    : formatMonthLabel(selectedMonth)}
               </p>
             </div>
           </div>
@@ -181,7 +232,7 @@ export function UsageSection({
         {/* Area chart */}
         {historyLoading ? null : !history || history.length === 0 || !hasNonZeroCost ? (
           <div className="h-[80px] w-full flex items-center justify-center rounded border border-dashed border-border">
-            <span className="text-xs text-muted-foreground">No usage yet this period</span>
+            <span className="text-xs text-muted-foreground">No usage yet</span>
           </div>
         ) : (
           <div className="h-[120px] w-full">

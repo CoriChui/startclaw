@@ -165,8 +165,8 @@ export class UsageService {
     }
   }
 
-  /** Get monthly usage summary for a deployment. */
-  async getMonthlyUsage(deploymentId: string): Promise<MonthlyUsage> {
+  /** Get monthly usage summary for a deployment. Pass `month` (YYYY-MM) to query a specific calendar month. */
+  async getMonthlyUsage(deploymentId: string, month?: string): Promise<MonthlyUsage> {
     // Get current billing period from linked subscription
     const deployment = await this.prisma.deployment.findUnique({
       where: { id: deploymentId },
@@ -180,14 +180,24 @@ export class UsageService {
     const isAdmin = deployment?.user?.role === 'ADMIN';
 
     const now = new Date();
-    const periodStart =
-      subscription?.currentPeriodStart ??
-      new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    let periodStart: Date;
+    let periodEnd: Date | undefined;
+
+    if (month) {
+      const [year, mon] = month.split('-').map(Number);
+      periodStart = new Date(Date.UTC(year, mon - 1, 1));
+      periodEnd = new Date(Date.UTC(year, mon, 1));
+    } else {
+      periodStart =
+        subscription?.currentPeriodStart ??
+        new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+      periodEnd = undefined;
+    }
 
     const records = await this.prisma.usageRecord.findMany({
       where: {
         deploymentId,
-        collectedAt: { gte: periodStart },
+        collectedAt: { gte: periodStart, ...(periodEnd ? { lt: periodEnd } : {}) },
       },
     });
 
@@ -246,21 +256,24 @@ export class UsageService {
     };
   }
 
-  /** Get daily usage history for a deployment in the current billing period. */
-  async getUsageHistory(deploymentId: string): Promise<{ date: string; cost: number }[]> {
-    const subscription = await this.prisma.subscription.findUnique({
-      where: { deploymentId },
-    });
+  /** Get daily usage history for a deployment. Pass `month` (YYYY-MM) to query a specific calendar month. */
+  async getUsageHistory(
+    deploymentId: string,
+    month?: string,
+  ): Promise<{ date: string; cost: number }[]> {
+    let periodStart: Date | undefined;
+    let periodEnd: Date | undefined;
 
-    const now = new Date();
-    const periodStart =
-      subscription?.currentPeriodStart ??
-      new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    if (month) {
+      const [year, mon] = month.split('-').map(Number);
+      periodStart = new Date(Date.UTC(year, mon - 1, 1));
+      periodEnd = new Date(Date.UTC(year, mon, 1));
+    }
 
     const records = await this.prisma.usageRecord.findMany({
       where: {
         deploymentId,
-        collectedAt: { gte: periodStart },
+        ...(periodStart ? { collectedAt: { gte: periodStart, lt: periodEnd } } : {}),
       },
       orderBy: { collectedAt: 'asc' },
     });

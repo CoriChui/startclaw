@@ -193,9 +193,10 @@ export class DeploymentsController {
   @ApiResponse({ status: 404 })
   async startWhatsAppQr(
     @Param('id', ParseUUIDPipe) id: string,
+    @Query('force') force: string | undefined,
     @CurrentUser() user: User,
   ): Promise<ApiResponseDto<WhatsAppQrResponseDto>> {
-    const result = await this.deploymentsService.startWhatsAppQr(user.id, id);
+    const result = await this.deploymentsService.startWhatsAppQr(user.id, id, force === 'true');
     return ApiResponseDto.ok(result);
   }
 

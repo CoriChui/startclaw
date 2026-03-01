@@ -1,4 +1,4 @@
-import { Controller, Get, Param, ParseUUIDPipe, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { User } from '@prisma/client';
 import { ApiResponseDto } from '../../common/dto/api-response.dto.js';
@@ -28,11 +28,12 @@ export class UsageController {
   async getUsage(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: User,
+    @Query('month') month?: string,
   ): Promise<ApiResponseDto<UsageResponseDto>> {
     // Verify ownership
     await this.deploymentsService.findOneByUser(user.id, id);
 
-    const usage = await this.usageService.getMonthlyUsage(id);
+    const usage = await this.usageService.getMonthlyUsage(id, month);
     return ApiResponseDto.ok(usage);
   }
 
@@ -62,17 +63,18 @@ export class UsageController {
   }
 
   @Get(':id/usage/history')
-  @ApiOperation({ summary: 'Get daily usage history for current billing period' })
+  @ApiOperation({ summary: 'Get daily usage history for a deployment' })
   @ApiResponse({ status: 200, type: [UsageHistoryItemDto] })
   @ApiResponse({ status: 401 })
   @ApiResponse({ status: 404 })
   async getUsageHistory(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: User,
+    @Query('month') month?: string,
   ): Promise<ApiResponseDto<UsageHistoryItemDto[]>> {
     await this.deploymentsService.findOneByUser(user.id, id);
 
-    const history = await this.usageService.getUsageHistory(id);
+    const history = await this.usageService.getUsageHistory(id, month);
     return ApiResponseDto.ok(history);
   }
 }

@@ -7,7 +7,15 @@ import {
   Logger,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { mkdirSync, rmSync, readFileSync, writeFileSync, existsSync, chownSync } from 'node:fs';
+import {
+  mkdirSync,
+  rmSync,
+  readFileSync,
+  writeFileSync,
+  existsSync,
+  chownSync,
+  statSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ErrorCodes } from '@startclaw/shared';
 import { encrypt, decrypt } from '../../common/crypto.js';
@@ -371,6 +379,18 @@ export class DeploymentsService {
     if (dto.systemPrompt !== undefined) updateData.systemPrompt = dto.systemPrompt;
     if (dto.skills !== undefined) updateData.skills = dto.skills;
     if (skillsChanged) updateData.lastSkillsChangedAt = new Date();
+    if (dto.platformToken !== undefined) {
+      updateData.platformToken = this.encryptToken(dto.platformToken);
+      needsRestart = true;
+    }
+    if (dto.slackAppToken !== undefined && deployment.platform === 'SLACK') {
+      updateData.slackAppToken = this.encryptToken(dto.slackAppToken);
+      needsRestart = true;
+    }
+    if (dto.ownerChatId !== undefined) {
+      updateData.ownerChatId = dto.ownerChatId || null;
+      needsRestart = true;
+    }
 
     const updated = await this.prisma.deployment.update({
       where: { id: deployment.id },
@@ -402,6 +422,10 @@ export class DeploymentsService {
     if (dto.agentsMd !== undefined) changes.push('agent instructions');
     if (dto.toolsMd !== undefined) changes.push('tool guidance');
     if (dto.userMd !== undefined) changes.push('user profile');
+    if (dto.platformToken !== undefined) changes.push('platform token');
+    if (dto.slackAppToken !== undefined && deployment.platform === 'SLACK')
+      changes.push('app token');
+    if (dto.ownerChatId !== undefined) changes.push('owner chat ID');
 
     if (changes.length > 0) {
       await this.activityService.logEvent(
@@ -855,9 +879,11 @@ export class DeploymentsService {
   }
 
   /** Initiate WhatsApp QR pairing for a deployment. */
+  /** Start WhatsApp QR pairing. Pass force=true to clear stale credentials first. */
   async startWhatsAppQr(
     userId: string,
     deploymentId: string,
+    force = false,
   ): Promise<{ qrDataUrl: string; alreadyLinked: boolean; message: string }> {
     const deployment = await this.findOneByUser(userId, deploymentId);
 
@@ -884,71 +910,55 @@ export class DeploymentsService {
     }
 
     try {
-      // Check if already connected before requesting a QR — web.login.start hangs
-      // for 30s on an already-linked account waiting for a QR that never comes.
+      // Check channels.status to determine if WhatsApp is actively connected.
+      let isConnected = false;
       try {
         const status = (await this.gatewayService.rpcCall(
           deployment.containerId,
           'channels.status',
           {},
         )) as {
-          channels?: { whatsapp?: { connected?: boolean; linked?: boolean } };
+          channels?: { whatsapp?: { connected?: boolean } };
         };
-        const waStatus = status?.channels?.whatsapp;
-        if (waStatus?.connected === true || waStatus?.linked === true) {
-          return { qrDataUrl: '', alreadyLinked: true, message: 'WhatsApp is already linked.' };
-        }
+        isConnected = status?.channels?.whatsapp?.connected === true;
       } catch {
-        // channels.status may fail if gateway is busy — proceed to web.login.start
+        // channels.status may fail if gateway is busy — assume not connected
       }
 
-      let payload = (await this.gatewayService.rpcCall(
+      if (isConnected) {
+        return { qrDataUrl: '', alreadyLinked: true, message: 'WhatsApp is already linked.' };
+      }
+
+      // When force=true (first click), clear stale credentials so Baileys doesn't
+      // loop on 401 reconnects. Auto-refreshes pass force=false to avoid destroying
+      // credentials that were just saved after a successful QR scan.
+      if (force) {
+        const credsPath = join(deployment.volumePath, 'credentials', 'whatsapp');
+        if (existsSync(credsPath)) {
+          this.logger.log(`Clearing stale WhatsApp credentials for ${deploymentId}`);
+          rmSync(credsPath, { recursive: true, force: true });
+        }
+        // Recreate the directory so Baileys can save fresh credentials after QR scan.
+        mkdirSync(join(credsPath, 'default'), { recursive: true });
+      }
+
+      // When force=true the container may be mid-401-retry with exponential backoff,
+      // so web.login.start can take 20-30s to respond. Use a longer timeout.
+      const payload = (await this.gatewayService.rpcCall(
         deployment.containerId,
         'web.login.start',
-        {},
+        { force },
+        force ? 45_000 : 15_000,
       )) as {
         qrDataUrl?: string;
         alreadyLinked?: boolean;
         message?: string;
       };
 
-      let message = payload?.message ?? '';
-
-      // Don't trust the "already linked" message from web.login.start — the gateway
-      // may report linked even when WhatsApp is actually disconnected (stale state).
-      // Only trust the explicit boolean flag, or verify via channels.status.
-      let alreadyLinked = payload?.alreadyLinked === true;
-      if (!alreadyLinked && message.toLowerCase().includes('already linked')) {
-        alreadyLinked = true;
-
-        // Stale "already linked" state — force a fresh QR by re-calling with force flag
-        try {
-          const verifyStatus = (await this.gatewayService.rpcCall(
-            deployment.containerId,
-            'channels.status',
-            {},
-          )) as { channels?: { whatsapp?: { connected?: boolean } } };
-          if (verifyStatus?.channels?.whatsapp?.connected !== true) {
-            alreadyLinked = false;
-            this.logger.warn(`Stale WhatsApp link detected for ${deploymentId}, forcing relink`);
-            payload = (await this.gatewayService.rpcCall(
-              deployment.containerId,
-              'web.login.start',
-              {
-                force: true,
-              },
-            )) as typeof payload;
-            message = payload?.message ?? '';
-          }
-        } catch {
-          // If verification fails, trust the "already linked" message
-        }
-      }
-
       return {
         qrDataUrl: payload?.qrDataUrl ?? '',
-        alreadyLinked,
-        message: alreadyLinked ? message : '',
+        alreadyLinked: payload?.alreadyLinked === true,
+        message: payload?.alreadyLinked === true ? (payload?.message ?? '') : '',
       };
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error);
@@ -1009,20 +1019,36 @@ export class DeploymentsService {
 
       let isConnected = payload?.connected ?? false;
 
-      // web.login.wait may return connected=false while the 515 reconnect is still
-      // in progress. Fall back to channels.status to detect the half-state:
-      // linked=true but running=false means credentials were saved but the provider
-      // didn't auto-start. In either case, restart the container.
-      if (!isConnected) {
+      // web.login.wait may return connected=false after a 515 reconnect even though
+      // credentials were saved. Fall back to channels.status, but only trust
+      // linked=true when credentials are fresh (< 2min old) to avoid false positives
+      // from stale credentials that would trigger 401 loops.
+      if (!isConnected && deployment.volumePath) {
         try {
           const status = (await this.gatewayService.rpcCall(
             deployment.containerId,
             'channels.status',
             {},
-          )) as { channels?: { whatsapp?: { linked?: boolean; running?: boolean } } };
-          const wa = status?.channels?.whatsapp;
-          if (wa?.linked === true) {
-            isConnected = true;
+          )) as { channels?: { whatsapp?: { linked?: boolean } } };
+          if (status?.channels?.whatsapp?.linked === true) {
+            const credsFile = join(
+              deployment.volumePath,
+              'credentials',
+              'whatsapp',
+              'default',
+              'creds.json',
+            );
+            try {
+              const ageMs = Date.now() - statSync(credsFile).mtimeMs;
+              if (ageMs < 120_000) {
+                this.logger.log(
+                  `Fresh WhatsApp credentials detected for ${deploymentId} (${Math.round(ageMs / 1000)}s old)`,
+                );
+                isConnected = true;
+              }
+            } catch {
+              // creds.json doesn't exist — not linked
+            }
           }
         } catch {
           // channels.status may fail during 515 reconnect — ignore
