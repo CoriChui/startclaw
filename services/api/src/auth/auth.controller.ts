@@ -6,6 +6,7 @@ import {
   Logger,
   Post,
   Query,
+  Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
@@ -18,7 +19,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { User } from '@prisma/client';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import type { AppConfig } from '../config/configuration.js';
 import { ApiResponseDto } from '../common/dto/api-response.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -61,9 +62,15 @@ export class AuthController {
   @ApiResponse({ status: 409 })
   async register(
     @Body() dto: RegisterDto,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<ApiResponseDto<AuthResponseDto>> {
-    const result = await this.authService.register(dto.email, dto.password, dto.name);
+    const result = await this.authService.register(dto.email, dto.password, dto.name, {
+      fbp: dto.fbp,
+      fbc: dto.fbc,
+      clientIp: req.ip,
+      userAgent: req.get('user-agent'),
+    });
     res.cookie(COOKIE_NAME, result.token, cookieOptions(process.env.NODE_ENV === 'production'));
     return ApiResponseDto.ok(result);
   }
@@ -90,21 +97,34 @@ export class AuthController {
   @ApiResponse({ status: 401 })
   async googleAuth(
     @Body() dto: GoogleAuthDto,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<ApiResponseDto<AuthResponseDto>> {
-    const result = await this.authService.validateGoogleToken(dto.idToken);
+    const result = await this.authService.validateGoogleToken(dto.idToken, {
+      fbp: dto.fbp,
+      fbc: dto.fbc,
+      clientIp: req.ip,
+      userAgent: req.get('user-agent'),
+    });
     res.cookie(COOKIE_NAME, result.token, cookieOptions(process.env.NODE_ENV === 'production'));
     return ApiResponseDto.ok(result);
   }
 
   @Get('google/redirect')
   @ApiExcludeEndpoint()
-  async googleRedirect(@Query('code') code: string, @Res() res: Response): Promise<void> {
+  async googleRedirect(
+    @Query('code') code: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ): Promise<void> {
     const frontendUrl = this.configService.get('frontendUrl', { infer: true });
     const isProduction = process.env.NODE_ENV === 'production';
 
     try {
-      const result = await this.authService.exchangeGoogleCode(code);
+      const result = await this.authService.exchangeGoogleCode(code, {
+        clientIp: req.ip,
+        userAgent: req.get('user-agent'),
+      });
       res.cookie(COOKIE_NAME, result.token, cookieOptions(isProduction));
       res.redirect(302, `${frontendUrl}/dashboard`);
     } catch (error) {

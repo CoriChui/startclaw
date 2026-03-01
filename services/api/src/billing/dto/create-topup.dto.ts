@@ -1,5 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsIn, IsUUID } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsIn, IsOptional, IsString, IsUUID } from 'class-validator';
 
 export class CreateTopupDto {
   @ApiProperty({ enum: [5, 10, 20], example: 5 })
@@ -9,4 +9,14 @@ export class CreateTopupDto {
   @ApiProperty()
   @IsUUID()
   deploymentId!: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @IsOptional()
+  fbp?: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @IsOptional()
+  fbc?: string;
 }

@@ -45,6 +45,7 @@ export const ApiEnvSchema = z.object({
   // Meta Conversions API (optional)
   META_PIXEL_ID: z.string().optional(),
   META_ACCESS_TOKEN: z.string().optional(),
+  META_TEST_EVENT_CODE: z.string().optional(),
 
   // Server
   PORT: z

@@ -20,8 +20,46 @@ export default function BotsPage() {
     const checkout = searchParams.get('checkout');
 
     if (checkout === 'success') {
-      fbq('track', 'Subscribe', { currency: 'USD', value: 49.0 });
+      const sessionId = searchParams.get('session_id') ?? '';
+      const amount = parseFloat(searchParams.get('amount') ?? '49');
+
+      // Meta Pixel — Subscribe event (deduped with CAPI via session_id as eventID)
+      fbq('track', 'Subscribe', { currency: 'USD', value: amount }, { eventID: sessionId });
+
+      // Google Ads — Purchase conversion
+      gtag('event', 'conversion', {
+        send_to: 'AW-17984095556/qZa_CIjq9oAcEMSKvv9C',
+        value: amount,
+        currency: 'USD',
+        transaction_id: sessionId,
+      });
+
       searchParams.delete('checkout');
+      searchParams.delete('session_id');
+      searchParams.delete('amount');
+      setSearchParams(searchParams, { replace: true });
+    }
+
+    if (checkout === 'topup_success') {
+      const sessionId = searchParams.get('session_id') ?? '';
+      const amount = parseFloat(searchParams.get('amount') ?? '0');
+
+      if (amount > 0) {
+        // Meta Pixel — Purchase event for top-up revenue (deduped with CAPI)
+        fbq('track', 'Purchase', { currency: 'USD', value: amount }, { eventID: sessionId });
+
+        // Google Ads — Purchase conversion for top-up
+        gtag('event', 'conversion', {
+          send_to: 'AW-17984095556/qZa_CIjq9oAcEMSKvv9C',
+          value: amount,
+          currency: 'USD',
+          transaction_id: sessionId,
+        });
+      }
+
+      searchParams.delete('checkout');
+      searchParams.delete('session_id');
+      searchParams.delete('amount');
       setSearchParams(searchParams, { replace: true });
     }
 
@@ -47,6 +85,8 @@ export default function BotsPage() {
     if (isAdmin) return; // Admin: bot is already deploying, no payment needed
 
     // 2. Redirect to Stripe checkout with deploymentId
+    fbq('track', 'InitiateCheckout', { currency: 'USD', value: 49.0 });
+    gtag('event', 'begin_checkout', { currency: 'USD', value: 49.0 });
     const result = await checkoutMutation.mutateAsync({
       priceId: PRO_PRICE_ID,
       deploymentId: deployment.id,

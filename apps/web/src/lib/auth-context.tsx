@@ -3,6 +3,7 @@ import { GoogleOAuthProvider } from '@react-oauth/google';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { AuthUser } from '@startclaw/shared';
 import { authApi } from '@/lib/api-client';
+import { identifyUser, clearUserData } from '@/lib/tracking';
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -33,7 +34,10 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     authApi
       .getMe()
-      .then(setUser)
+      .then((me) => {
+        setUser(me);
+        identifyUser(me.email, me.id);
+      })
       .catch(() => {
         // no session cookie — user stays null
       })
@@ -45,17 +49,20 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
   const loginWithGoogle = useCallback(async (idToken: string) => {
     const response = await authApi.loginWithGoogle(idToken);
     setUser(response.user);
+    identifyUser(response.user.email, response.user.id);
     return { isNewUser: response.isNewUser, metaEventId: response.metaEventId };
   }, []);
 
   const loginWithEmail = useCallback(async (email: string, password: string) => {
     const response = await authApi.login(email, password);
     setUser(response.user);
+    identifyUser(response.user.email, response.user.id);
   }, []);
 
   const register = useCallback(async (email: string, password: string, name?: string) => {
     const response = await authApi.register(email, password, name);
     setUser(response.user);
+    identifyUser(response.user.email, response.user.id);
     return { metaEventId: response.metaEventId };
   }, []);
 
@@ -71,6 +78,7 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
   const logout = useCallback(() => {
     void authApi.logout().catch(() => {});
     setUser(null);
+    clearUserData();
   }, []);
 
   const value = useMemo<AuthContextValue>(

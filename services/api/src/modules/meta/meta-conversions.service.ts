@@ -2,30 +2,45 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomUUID } from 'crypto';
 import { AppConfig } from '../../config/configuration.js';
+import type { RegistrationEventDto } from './dto/registration-event.dto.js';
+import type { PurchaseEventDto } from './dto/purchase-event.dto.js';
 
 @Injectable()
 export class MetaConversionsService {
   private readonly logger = new Logger(MetaConversionsService.name);
   private readonly pixelId: string;
   private readonly accessToken: string;
+  private readonly testEventCode: string;
   private readonly frontendUrl: string;
 
   constructor(private readonly configService: ConfigService<AppConfig, true>) {
     this.pixelId = this.configService.get('meta.pixelId', { infer: true });
     this.accessToken = this.configService.get('meta.accessToken', { infer: true });
+    this.testEventCode =
+      this.configService.get('nodeEnv', { infer: true }) === 'production'
+        ? ''
+        : this.configService.get('meta.testEventCode', { infer: true });
     this.frontendUrl = this.configService.get('frontendUrl', { infer: true });
   }
 
   /** Send a CompleteRegistration conversion event to Meta Conversions API. */
-  async sendCompleteRegistrationEvent(params: {
-    email: string;
-    userId: string;
-  }): Promise<string | null> {
+  async sendCompleteRegistrationEvent(params: RegistrationEventDto): Promise<string | null> {
     if (!this.pixelId || !this.accessToken) {
       return null;
     }
 
     const eventId = randomUUID();
+
+    const userData: Record<string, unknown> = {
+      em: [this.sha256(params.email.toLowerCase().trim())],
+      external_id: [this.sha256(params.userId)],
+    };
+    if (params.firstName) userData.fn = [this.sha256(params.firstName.toLowerCase().trim())];
+    if (params.lastName) userData.ln = [this.sha256(params.lastName.toLowerCase().trim())];
+    if (params.fbp) userData.fbp = params.fbp;
+    if (params.fbc) userData.fbc = params.fbc;
+    if (params.clientIp) userData.client_ip_address = params.clientIp;
+    if (params.userAgent) userData.client_user_agent = params.userAgent;
 
     const payload = {
       data: [
@@ -35,10 +50,7 @@ export class MetaConversionsService {
           event_id: eventId,
           action_source: 'website',
           event_source_url: this.frontendUrl + '/signup',
-          user_data: {
-            em: [this.sha256(params.email.toLowerCase().trim())],
-            external_id: [this.sha256(params.userId)],
-          },
+          user_data: userData,
         },
       ],
     };
@@ -55,43 +67,60 @@ export class MetaConversionsService {
     }
   }
 
-  /** Send a Subscribe conversion event to Meta Conversions API. */
-  async sendSubscribeEvent(params: {
-    email: string;
-    userId: string;
-    valueCents: number;
-    currency: string;
-  }): Promise<string | null> {
+  /** Send a Subscribe conversion event to Meta Conversions API (for subscription checkouts). */
+  async sendSubscribeEvent(params: PurchaseEventDto): Promise<string | null> {
+    return this.sendConversionEvent('Subscribe', params);
+  }
+
+  /** Send a Purchase conversion event to Meta Conversions API (for one-time payments like top-ups). */
+  async sendPurchaseEvent(params: PurchaseEventDto): Promise<string | null> {
+    return this.sendConversionEvent('Purchase', params);
+  }
+
+  private async sendConversionEvent(
+    eventName: string,
+    params: PurchaseEventDto,
+  ): Promise<string | null> {
     if (!this.pixelId || !this.accessToken) {
       return null;
     }
 
-    const eventId = randomUUID();
+    const userData: Record<string, unknown> = {
+      em: [this.sha256(params.email.toLowerCase().trim())],
+      external_id: [this.sha256(params.userId)],
+    };
+    if (params.firstName) userData.fn = [this.sha256(params.firstName.toLowerCase().trim())];
+    if (params.lastName) userData.ln = [this.sha256(params.lastName.toLowerCase().trim())];
+    if (params.fbp) userData.fbp = params.fbp;
+    if (params.fbc) userData.fbc = params.fbc;
+    if (params.clientIp) userData.client_ip_address = params.clientIp;
+    if (params.userAgent) userData.client_user_agent = params.userAgent;
+
+    const customData: Record<string, unknown> = {
+      value: params.valueCents / 100,
+      currency: params.currency.toUpperCase(),
+      content_type: 'product',
+    };
+    if (params.contentName) customData.content_name = params.contentName;
 
     const payload = {
       data: [
         {
-          event_name: 'Subscribe',
+          event_name: eventName,
           event_time: Math.floor(Date.now() / 1000),
-          event_id: eventId,
+          event_id: params.eventId,
           action_source: 'website',
           event_source_url: this.frontendUrl + '/dashboard',
-          user_data: {
-            em: [this.sha256(params.email.toLowerCase().trim())],
-            external_id: [this.sha256(params.userId)],
-          },
-          custom_data: {
-            value: params.valueCents / 100,
-            currency: params.currency.toUpperCase(),
-          },
+          user_data: userData,
+          custom_data: customData,
         },
       ],
     };
 
     try {
       await this.sendEvent(payload);
-      this.logger.log('Meta CAPI Subscribe event sent');
-      return eventId;
+      this.logger.log(`Meta CAPI ${eventName} event sent`);
+      return params.eventId;
     } catch (error) {
       this.logger.error(
         `Meta CAPI request failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -101,6 +130,10 @@ export class MetaConversionsService {
   }
 
   private async sendEvent(payload: Record<string, unknown>): Promise<void> {
+    if (this.testEventCode) {
+      payload.test_event_code = this.testEventCode;
+    }
+
     const url = `https://graph.facebook.com/v22.0/${this.pixelId}/events`;
     const response = await fetch(url, {
       method: 'POST',
@@ -111,9 +144,23 @@ export class MetaConversionsService {
       body: JSON.stringify(payload),
     });
 
+    const body = await response.text();
+
     if (!response.ok) {
-      const body = await response.text();
-      this.logger.error(`Meta CAPI error ${response.status}: ${body}`);
+      throw new Error(`Meta CAPI error ${response.status}: ${body}`);
+    }
+
+    // Parse response to verify event acceptance and log warnings
+    try {
+      const result = JSON.parse(body) as {
+        events_received?: number;
+        messages?: string[];
+      };
+      if (result.messages?.length) {
+        this.logger.warn(`Meta CAPI warnings: ${result.messages.join('; ')}`);
+      }
+    } catch {
+      // response parsed ok but wasn't JSON — unusual but not fatal
     }
   }
 

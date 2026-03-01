@@ -41,6 +41,9 @@ export type {
   ClawHubSkillsResponse,
 };
 
+import { getMetaCookies } from './meta-cookies.js';
+import { getUtmParams } from './utm.js';
+
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
 
 interface ApiClientOptions extends Omit<RequestInit, 'body'> {
@@ -94,7 +97,7 @@ export const authApi = {
   register(email: string, password: string, name?: string): Promise<AuthResponse> {
     return apiClient<AuthResponse>('/auth/register', {
       method: 'POST',
-      body: { email, password, name },
+      body: { email, password, name, ...getMetaCookies(), ...getUtmParams() },
     });
   },
 
@@ -108,7 +111,7 @@ export const authApi = {
   loginWithGoogle(idToken: string): Promise<AuthResponse> {
     return apiClient<AuthResponse>('/auth/google', {
       method: 'POST',
-      body: { idToken },
+      body: { idToken, ...getMetaCookies(), ...getUtmParams() },
     });
   },
 
@@ -185,7 +188,12 @@ export const billingApi = {
   createCheckoutSession(priceId: string, deploymentId?: string): Promise<{ url: string }> {
     return apiClient<{ url: string }>('/billing/checkout', {
       method: 'POST',
-      body: { priceId, ...(deploymentId ? { deploymentId } : {}) },
+      body: {
+        priceId,
+        ...(deploymentId ? { deploymentId } : {}),
+        ...getMetaCookies(),
+        ...getUtmParams(),
+      },
     });
   },
   createPortalSession(): Promise<{ url: string }> {
@@ -194,7 +202,7 @@ export const billingApi = {
   createTopupSession(amount: 5 | 10 | 20, deploymentId: string): Promise<{ url: string }> {
     return apiClient<{ url: string }>('/billing/topup', {
       method: 'POST',
-      body: { amount, deploymentId },
+      body: { amount, deploymentId, ...getMetaCookies() },
     });
   },
 };

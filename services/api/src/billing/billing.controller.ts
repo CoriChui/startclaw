@@ -27,11 +27,25 @@ export class BillingController {
   async createCheckout(
     @Body() dto: CreateCheckoutDto,
     @CurrentUser() user: User,
+    @Req() req: Request,
   ): Promise<ApiResponseDto<CheckoutResponseDto>> {
     const url = await this.billingService.createCheckoutSession(
       user.id,
       dto.priceId,
       dto.deploymentId,
+      {
+        fbp: dto.fbp,
+        fbc: dto.fbc,
+        clientIp: req.ip,
+        userAgent: req.get('user-agent'),
+      },
+      {
+        utm_source: dto.utm_source,
+        utm_medium: dto.utm_medium,
+        utm_campaign: dto.utm_campaign,
+        utm_term: dto.utm_term,
+        utm_content: dto.utm_content,
+      },
     );
     return ApiResponseDto.ok(CheckoutResponseDto.fromUrl(url));
   }
@@ -46,11 +60,18 @@ export class BillingController {
   async createTopup(
     @Body() dto: CreateTopupDto,
     @CurrentUser() user: User,
+    @Req() req: Request,
   ): Promise<ApiResponseDto<CheckoutResponseDto>> {
     const url = await this.billingService.createTopupCheckoutSession(
       user.id,
       dto.amount,
       dto.deploymentId,
+      {
+        fbp: dto.fbp,
+        fbc: dto.fbc,
+        clientIp: req.ip,
+        userAgent: req.get('user-agent'),
+      },
     );
     return ApiResponseDto.ok(CheckoutResponseDto.fromUrl(url));
   }

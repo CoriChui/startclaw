@@ -14,8 +14,16 @@ interface ImportMeta {
 
 // Meta Pixel (loaded in index.html)
 declare function fbq(
-  action: string,
+  action: 'track' | 'trackCustom',
   event: string,
   params?: Record<string, unknown>,
   options?: { eventID?: string },
 ): void;
+declare function fbq(
+  action: 'init',
+  pixelId: string,
+  advancedMatching?: { em?: string; fn?: string; ln?: string; ph?: string },
+): void;
+
+// Google Ads / GA4 (loaded in index.html)
+declare function gtag(command: string, ...args: unknown[]): void;

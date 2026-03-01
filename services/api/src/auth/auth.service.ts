@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { UsersService } from '../users/users.service.js';
 import { AdminBotService } from '../modules/admin-bot/admin-bot.service.js';
 import { MetaConversionsService } from '../modules/meta/meta-conversions.service.js';
+import type { MetaContextDto } from '../modules/meta/dto/meta-context.dto.js';
 
 interface AuthResult {
   token: string;
@@ -25,6 +26,15 @@ interface AuthResult {
   };
   isNewUser: boolean;
   metaEventId?: string | null;
+}
+
+function splitName(name: string | null): { firstName?: string; lastName?: string } {
+  if (!name) return {};
+  const parts = name.trim().split(/\s+/);
+  return {
+    firstName: parts[0],
+    lastName: parts.length > 1 ? parts.slice(1).join(' ') : undefined,
+  };
 }
 
 const BCRYPT_ROUNDS = 12;
@@ -47,7 +57,12 @@ export class AuthService {
   }
 
   /** Register a new user with email and password. */
-  async register(email: string, password: string, name?: string): Promise<AuthResult> {
+  async register(
+    email: string,
+    password: string,
+    name?: string,
+    meta?: MetaContextDto,
+  ): Promise<AuthResult> {
     const existing = await this.usersService.findByEmail(email);
     if (existing) {
       throw new ConflictException(ErrorCodes.AUTH.EMAIL_ALREADY_EXISTS);
@@ -60,7 +75,7 @@ export class AuthService {
       passwordHash,
     });
 
-    return this.buildAuthResult(user, true);
+    return this.buildAuthResult(user, true, meta);
   }
 
   /** Authenticate a user with email and password. */
@@ -79,7 +94,7 @@ export class AuthService {
   }
 
   /** Verify a Google ID token, find or create the user, and return a JWT. */
-  async validateGoogleToken(idToken: string): Promise<AuthResult> {
+  async validateGoogleToken(idToken: string, meta?: MetaContextDto): Promise<AuthResult> {
     const ticket = await this.googleClient
       .verifyIdToken({
         idToken,
@@ -94,11 +109,17 @@ export class AuthService {
       throw new UnauthorizedException(ErrorCodes.AUTH.GOOGLE_AUTH_FAILED);
     }
 
-    return this.findOrCreateGoogleUser(payload.sub, payload.email, payload.name, payload.picture);
+    return this.findOrCreateGoogleUser(
+      payload.sub,
+      payload.email,
+      payload.name,
+      payload.picture,
+      meta,
+    );
   }
 
   /** Exchange a Google authorization code for tokens, then find or create the user. */
-  async exchangeGoogleCode(code: string): Promise<AuthResult> {
+  async exchangeGoogleCode(code: string, meta?: MetaContextDto): Promise<AuthResult> {
     const clientId = this.configService.get('google.clientId', { infer: true });
     const clientSecret = this.configService.get('google.clientSecret', { infer: true });
     const frontendUrl = this.configService.get('frontendUrl', { infer: true });
@@ -132,7 +153,13 @@ export class AuthService {
       throw new UnauthorizedException(ErrorCodes.AUTH.GOOGLE_AUTH_FAILED);
     }
 
-    return this.findOrCreateGoogleUser(payload.sub, payload.email, payload.name, payload.picture);
+    return this.findOrCreateGoogleUser(
+      payload.sub,
+      payload.email,
+      payload.name,
+      payload.picture,
+      meta,
+    );
   }
 
   private async findOrCreateGoogleUser(
@@ -140,6 +167,7 @@ export class AuthService {
     email: string,
     name?: string | null,
     avatarUrl?: string | null,
+    meta?: MetaContextDto,
   ): Promise<AuthResult> {
     let user = await this.usersService.findByGoogleId(googleId);
     let isNewUser = false;
@@ -154,7 +182,7 @@ export class AuthService {
       isNewUser = true;
     }
 
-    return this.buildAuthResult(user, isNewUser);
+    return this.buildAuthResult(user, isNewUser, meta);
   }
 
   /** Validate a JWT payload by looking up the user. */
@@ -162,13 +190,27 @@ export class AuthService {
     return this.usersService.findById(payload.sub);
   }
 
-  private async buildAuthResult(user: User, isNewUser: boolean): Promise<AuthResult> {
+  private async buildAuthResult(
+    user: User,
+    isNewUser: boolean,
+    meta?: MetaContextDto,
+  ): Promise<AuthResult> {
     let metaEventId: string | null = null;
 
     if (isNewUser) {
       void this.adminBotService.notifyNewUser(user.email, user.name);
+      const { firstName, lastName } = splitName(user.name);
       metaEventId = await this.metaConversionsService
-        .sendCompleteRegistrationEvent({ email: user.email, userId: user.id })
+        .sendCompleteRegistrationEvent({
+          email: user.email,
+          userId: user.id,
+          firstName,
+          lastName,
+          fbp: meta?.fbp,
+          fbc: meta?.fbc,
+          clientIp: meta?.clientIp,
+          userAgent: meta?.userAgent,
+        })
         .catch(() => null);
     }
 

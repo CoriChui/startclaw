@@ -54,6 +54,7 @@ export interface AppConfig {
   meta: {
     pixelId: string;
     accessToken: string;
+    testEventCode: string;
   };
 }
 
@@ -101,5 +102,6 @@ export const configuration = (): AppConfig => ({
   meta: {
     pixelId: env.META_PIXEL_ID ?? '',
     accessToken: env.META_ACCESS_TOKEN ?? '',
+    testEventCode: env.META_TEST_EVENT_CODE ?? '',
   },
 });

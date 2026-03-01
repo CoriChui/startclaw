@@ -9,6 +9,7 @@ import { DeploymentsService } from '../modules/deployments/deployments.service.j
 import { ActivityService } from '../modules/deployments/activity.service.js';
 import { AdminBotService } from '../modules/admin-bot/admin-bot.service.js';
 import { MetaConversionsService } from '../modules/meta/meta-conversions.service.js';
+import type { MetaContextDto } from '../modules/meta/dto/meta-context.dto.js';
 
 @Injectable()
 export class BillingService {
@@ -50,6 +51,8 @@ export class BillingService {
     userId: string,
     priceId: string,
     deploymentId?: string,
+    meta?: MetaContextDto,
+    utmParams?: Record<string, string | undefined>,
   ): Promise<string> {
     this.validatePriceId(priceId);
 
@@ -78,13 +81,24 @@ export class BillingService {
     if (deploymentId) {
       metadata.deploymentId = deploymentId;
     }
+    metadata.planName = this.getPlanName(priceId);
+    if (meta?.fbp) metadata.fbp = meta.fbp;
+    if (meta?.fbc) metadata.fbc = meta.fbc;
+    if (meta?.clientIp) metadata.clientIp = meta.clientIp;
+    if (meta?.userAgent) metadata.userAgent = meta.userAgent;
+    if (utmParams?.utm_source) metadata.utm_source = utmParams.utm_source;
+    if (utmParams?.utm_medium) metadata.utm_medium = utmParams.utm_medium;
+    if (utmParams?.utm_campaign) metadata.utm_campaign = utmParams.utm_campaign;
+    if (utmParams?.utm_term) metadata.utm_term = utmParams.utm_term;
+    if (utmParams?.utm_content) metadata.utm_content = utmParams.utm_content;
 
+    const planPrice = this.getPlanPrice(priceId);
     const session = await this.getStripe().checkout.sessions.create({
       customer: customerId,
       mode: 'subscription',
       line_items: [{ price: priceId, quantity: 1 }],
       allow_promotion_codes: true,
-      success_url: `${this.frontendUrl}/dashboard?checkout=success`,
+      success_url: `${this.frontendUrl}/dashboard?checkout=success&session_id={CHECKOUT_SESSION_ID}&amount=${planPrice / 100}`,
       cancel_url: `${this.frontendUrl}/dashboard${deploymentId ? `?checkout=cancelled&deploymentId=${deploymentId}` : ''}`,
       metadata,
     });
@@ -189,11 +203,20 @@ export class BillingService {
               where: { id: checkoutUserId },
             });
             if (subscriber) {
+              const nameParts = subscriber.name?.trim().split(/\s+/) ?? [];
               void this.metaConversions.sendSubscribeEvent({
                 email: subscriber.email,
                 userId: subscriber.id,
                 valueCents: session.amount_total ?? 0,
                 currency: session.currency ?? 'usd',
+                eventId: session.id,
+                contentName: session.metadata?.planName,
+                firstName: nameParts[0],
+                lastName: nameParts.length > 1 ? nameParts.slice(1).join(' ') : undefined,
+                fbp: session.metadata?.fbp,
+                fbc: session.metadata?.fbc,
+                clientIp: session.metadata?.clientIp,
+                userAgent: session.metadata?.userAgent,
               });
             }
           }
@@ -484,6 +507,7 @@ export class BillingService {
     userId: string,
     amount: 5 | 10 | 20,
     deploymentId: string,
+    meta?: MetaContextDto,
   ): Promise<string> {
     // Validate deployment has active subscription
     const subscription = await this.prisma.subscription.findUnique({
@@ -530,18 +554,24 @@ export class BillingService {
       });
     }
 
+    const topupMetadata: Record<string, string> = {
+      type: 'topup',
+      userId,
+      deploymentId,
+      amount: String(amount),
+    };
+    if (meta?.fbp) topupMetadata.fbp = meta.fbp;
+    if (meta?.fbc) topupMetadata.fbc = meta.fbc;
+    if (meta?.clientIp) topupMetadata.clientIp = meta.clientIp;
+    if (meta?.userAgent) topupMetadata.userAgent = meta.userAgent;
+
     const session = await this.getStripe().checkout.sessions.create({
       customer: customerId,
       mode: 'payment',
       line_items: [{ price: priceId, quantity: 1 }],
-      success_url: `${this.frontendUrl}/dashboard`,
+      success_url: `${this.frontendUrl}/dashboard?checkout=topup_success&session_id={CHECKOUT_SESSION_ID}&amount=${amount}`,
       cancel_url: `${this.frontendUrl}/dashboard`,
-      metadata: {
-        type: 'topup',
-        userId,
-        deploymentId,
-        amount: String(amount),
-      },
+      metadata: topupMetadata,
     });
 
     if (!session.url) {
@@ -581,6 +611,26 @@ export class BillingService {
       `$${numericAmount} top-up credits added`,
     );
 
+    // Send Purchase event to Meta Conversions API for top-up revenue
+    const buyer = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (buyer) {
+      const nameParts = buyer.name?.trim().split(/\s+/) ?? [];
+      void this.metaConversions.sendPurchaseEvent({
+        email: buyer.email,
+        userId: buyer.id,
+        valueCents: numericAmount * 100,
+        currency: 'usd',
+        eventId: session.id,
+        contentName: `topup_$${numericAmount}`,
+        firstName: nameParts[0],
+        lastName: nameParts.length > 1 ? nameParts.slice(1).join(' ') : undefined,
+        fbp: session.metadata?.fbp,
+        fbc: session.metadata?.fbc,
+        clientIp: session.metadata?.clientIp,
+        userAgent: session.metadata?.userAgent,
+      });
+    }
+
     // Auto-restart bot if it was stopped due to usage limit
     const deployment = await this.prisma.deployment.findUnique({
       where: { id: deploymentId },
@@ -616,6 +666,24 @@ export class BillingService {
       });
     }
     return priceId;
+  }
+
+  /** Resolve a Stripe price ID to a human-readable plan name. */
+  private getPlanName(priceId: string): string {
+    const proPriceId = this.configService.get('stripe.proPriceId', { infer: true });
+    const enterprisePriceId = this.configService.get('stripe.enterprisePriceId', { infer: true });
+    if (priceId === proPriceId) return 'Pro';
+    if (priceId === enterprisePriceId) return 'Enterprise';
+    return 'Subscription';
+  }
+
+  /** Resolve a Stripe price ID to the plan price in cents. */
+  private getPlanPrice(priceId: string): number {
+    const proPriceId = this.configService.get('stripe.proPriceId', { infer: true });
+    const enterprisePriceId = this.configService.get('stripe.enterprisePriceId', { infer: true });
+    if (priceId === proPriceId) return 4900;
+    if (priceId === enterprisePriceId) return 9900;
+    return 4900; // fallback
   }
 
   /** Validate that the price ID matches a known plan. */

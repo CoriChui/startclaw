@@ -52,4 +52,7 @@ export class AuthResponseDto {
 
   @ApiProperty()
   isNewUser!: boolean;
+
+  @ApiPropertyOptional()
+  metaEventId?: string | null;
 }

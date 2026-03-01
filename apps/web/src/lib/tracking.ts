@@ -1,0 +1,30 @@
+const META_PIXEL_ID = '1644404593234503';
+const GA4_ID = 'G-CMBEFV9ZW3';
+
+/**
+ * Set user identity for Meta Pixel (Advanced Matching) and Google (Enhanced Conversions + GA4 user_id).
+ * Call after successful login or signup.
+ */
+export function identifyUser(email: string, userId: string): void {
+  // Meta Pixel — Advanced Matching: re-init with user data for better Pixel-side matching
+  if (typeof fbq === 'function') {
+    fbq('init', META_PIXEL_ID, { em: email });
+  }
+
+  // Google Ads — Enhanced Conversions: set user_data so conversion events include hashed email
+  if (typeof gtag === 'function') {
+    gtag('set', 'user_data', { email });
+  }
+
+  // GA4 — cross-device attribution via user_id
+  if (typeof gtag === 'function') {
+    gtag('config', GA4_ID, { user_id: userId });
+  }
+}
+
+/** Clear tracking identity on logout. */
+export function clearUserData(): void {
+  if (typeof gtag === 'function') {
+    gtag('config', GA4_ID, { user_id: undefined });
+  }
+}
