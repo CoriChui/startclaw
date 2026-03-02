@@ -939,7 +939,16 @@ export class DeploymentsService {
           rmSync(credsPath, { recursive: true, force: true });
         }
         // Recreate the directory so Baileys can save fresh credentials after QR scan.
-        mkdirSync(join(credsPath, 'default'), { recursive: true });
+        // Must chown to botuser (uid 1001) — mkdirSync creates as root (the API process user),
+        // but the bot container writes credentials as uid 1001.
+        const defaultPath = join(credsPath, 'default');
+        mkdirSync(defaultPath, { recursive: true });
+        try {
+          chownSync(credsPath, 1001, 1001);
+          chownSync(defaultPath, 1001, 1001);
+        } catch {
+          // chown requires root — safe to skip in local dev
+        }
       }
 
       // When force=true the container may be mid-401-retry with exponential backoff,
