@@ -163,7 +163,13 @@ export function DeployForm({
       } else {
         // Normal user: register deployment → redirect to Stripe checkout
         const deployment = await deploymentsApi.register(payload);
-        fbq('track', 'InitiateCheckout', { currency: 'USD', value: 49.0 });
+        fbq('track', 'InitiateCheckout', {
+          currency: 'USD',
+          value: 49.0,
+          content_name: 'Pro',
+          content_type: 'product',
+          num_items: 1,
+        });
         gtag('event', 'begin_checkout', { currency: 'USD', value: 49.0 });
         const result = await checkoutMutation.mutateAsync({
           priceId: PRO_PRICE_ID,

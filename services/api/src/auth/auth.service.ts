@@ -79,7 +79,11 @@ export class AuthService {
   }
 
   /** Authenticate a user with email and password. */
-  async loginWithEmail(email: string, password: string): Promise<AuthResult> {
+  async loginWithEmail(
+    email: string,
+    password: string,
+    meta?: MetaContextDto,
+  ): Promise<AuthResult> {
     const user = await this.usersService.findByEmail(email);
     if (!user?.passwordHash) {
       throw new UnauthorizedException(ErrorCodes.AUTH.INVALID_CREDENTIALS);
@@ -90,7 +94,7 @@ export class AuthService {
       throw new UnauthorizedException(ErrorCodes.AUTH.INVALID_CREDENTIALS);
     }
 
-    return this.buildAuthResult(user, false);
+    return this.buildAuthResult(user, false, meta);
   }
 
   /** Verify a Google ID token, find or create the user, and return a JWT. */
@@ -197,19 +201,27 @@ export class AuthService {
   ): Promise<AuthResult> {
     let metaEventId: string | null = null;
 
+    const { firstName, lastName } = splitName(user.name);
+
     if (isNewUser) {
       void this.adminBotService.notifyNewUser(user.email, user.name);
-      const { firstName, lastName } = splitName(user.name);
       metaEventId = await this.metaConversionsService
         .sendCompleteRegistrationEvent({
           email: user.email,
           userId: user.id,
           firstName,
           lastName,
-          fbp: meta?.fbp,
-          fbc: meta?.fbc,
-          clientIp: meta?.clientIp,
-          userAgent: meta?.userAgent,
+          ...meta,
+        })
+        .catch(() => null);
+    } else if (meta) {
+      metaEventId = await this.metaConversionsService
+        .sendLeadEvent({
+          email: user.email,
+          userId: user.id,
+          firstName,
+          lastName,
+          ...meta,
         })
         .catch(() => null);
     }

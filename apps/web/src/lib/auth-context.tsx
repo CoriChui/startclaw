@@ -13,7 +13,7 @@ interface AuthContextValue {
   loginWithGoogle: (
     idToken: string,
   ) => Promise<{ isNewUser: boolean; metaEventId?: string | null }>;
-  loginWithEmail: (email: string, password: string) => Promise<void>;
+  loginWithEmail: (email: string, password: string) => Promise<{ metaEventId?: string | null }>;
   register: (
     email: string,
     password: string,
@@ -57,6 +57,7 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
     const response = await authApi.login(email, password);
     setUser(response.user);
     identifyUser(response.user.email, response.user.id);
+    return { metaEventId: response.metaEventId };
   }, []);
 
   const register = useCallback(async (email: string, password: string, name?: string) => {

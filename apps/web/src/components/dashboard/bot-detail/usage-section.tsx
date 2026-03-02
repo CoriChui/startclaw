@@ -104,8 +104,11 @@ export function UsageSection({
   const [selectedMonth, setSelectedMonth] = useState(currentMonth);
   const isCurrentMonth = selectedMonth === currentMonth();
 
-  const { data: usage } = useDeploymentUsage(deploymentId, selectedMonth);
-  const { data: history, isLoading: historyLoading } = useUsageHistory(deploymentId, selectedMonth);
+  // Current month: omit `month` so the backend uses the billing cycle period, not calendar month.
+  // Historical months: pass the calendar month explicitly.
+  const monthParam = isCurrentMonth ? undefined : selectedMonth;
+  const { data: usage } = useDeploymentUsage(deploymentId, monthParam);
+  const { data: history, isLoading: historyLoading } = useUsageHistory(deploymentId, monthParam);
   const topupMutation = useCreateTopupSession();
   const portalMutation = useCreatePortalSession();
   const [topupError, setTopupError] = useState<string | null>(null);

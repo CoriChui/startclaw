@@ -256,24 +256,33 @@ export class UsageService {
     };
   }
 
-  /** Get daily usage history for a deployment. Pass `month` (YYYY-MM) to query a specific calendar month. */
+  /** Get daily usage history for a deployment. Pass `month` (YYYY-MM) to query a specific calendar month; omit for current billing period. */
   async getUsageHistory(
     deploymentId: string,
     month?: string,
   ): Promise<{ date: string; cost: number }[]> {
-    let periodStart: Date | undefined;
+    let periodStart: Date;
     let periodEnd: Date | undefined;
 
     if (month) {
       const [year, mon] = month.split('-').map(Number);
       periodStart = new Date(Date.UTC(year, mon - 1, 1));
       periodEnd = new Date(Date.UTC(year, mon, 1));
+    } else {
+      const subscription = await this.prisma.subscription.findUnique({
+        where: { deploymentId },
+      });
+      const now = new Date();
+      periodStart =
+        subscription?.currentPeriodStart ??
+        new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+      periodEnd = undefined;
     }
 
     const records = await this.prisma.usageRecord.findMany({
       where: {
         deploymentId,
-        ...(periodStart ? { collectedAt: { gte: periodStart, lt: periodEnd } } : {}),
+        collectedAt: { gte: periodStart, ...(periodEnd ? { lt: periodEnd } : {}) },
       },
       orderBy: { collectedAt: 'asc' },
     });

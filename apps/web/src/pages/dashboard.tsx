@@ -85,7 +85,13 @@ export default function BotsPage() {
     if (isAdmin) return; // Admin: bot is already deploying, no payment needed
 
     // 2. Redirect to Stripe checkout with deploymentId
-    fbq('track', 'InitiateCheckout', { currency: 'USD', value: 49.0 });
+    fbq('track', 'InitiateCheckout', {
+      currency: 'USD',
+      value: 49.0,
+      content_name: 'Pro',
+      content_type: 'product',
+      num_items: 1,
+    });
     gtag('event', 'begin_checkout', { currency: 'USD', value: 49.0 });
     const result = await checkoutMutation.mutateAsync({
       priceId: PRO_PRICE_ID,

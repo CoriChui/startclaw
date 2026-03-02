@@ -47,6 +47,16 @@ export const ApiEnvSchema = z.object({
   META_ACCESS_TOKEN: z.string().optional(),
   META_TEST_EVENT_CODE: z.string().optional(),
 
+  // GA4 Measurement Protocol (optional — server-side events)
+  GA4_MEASUREMENT_ID: z.string().optional(),
+  GA4_API_SECRET: z.string().optional(),
+
+  // Google Ads Conversions API (optional — server-side offline conversions)
+  GOOGLE_ADS_CUSTOMER_ID: z.string().optional(),
+  GOOGLE_ADS_CONVERSION_ACTION_ID: z.string().optional(),
+  GOOGLE_ADS_DEVELOPER_TOKEN: z.string().optional(),
+  GOOGLE_ADS_REFRESH_TOKEN: z.string().optional(),
+
   // Server
   PORT: z
     .string()

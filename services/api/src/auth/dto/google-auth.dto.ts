@@ -41,4 +41,19 @@ export class GoogleAuthDto {
   @IsString()
   @IsOptional()
   utm_content?: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @IsOptional()
+  eventSourceUrl?: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @IsOptional()
+  gaClientId?: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @IsOptional()
+  gclid?: string;
 }

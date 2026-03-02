@@ -97,21 +97,39 @@ export const authApi = {
   register(email: string, password: string, name?: string): Promise<AuthResponse> {
     return apiClient<AuthResponse>('/auth/register', {
       method: 'POST',
-      body: { email, password, name, ...getMetaCookies(), ...getUtmParams() },
+      body: {
+        email,
+        password,
+        name,
+        ...getMetaCookies(),
+        ...getUtmParams(),
+        eventSourceUrl: window.location.href,
+      },
     });
   },
 
   login(email: string, password: string): Promise<AuthResponse> {
     return apiClient<AuthResponse>('/auth/login', {
       method: 'POST',
-      body: { email, password },
+      body: {
+        email,
+        password,
+        ...getMetaCookies(),
+        ...getUtmParams(),
+        eventSourceUrl: window.location.href,
+      },
     });
   },
 
   loginWithGoogle(idToken: string): Promise<AuthResponse> {
     return apiClient<AuthResponse>('/auth/google', {
       method: 'POST',
-      body: { idToken, ...getMetaCookies(), ...getUtmParams() },
+      body: {
+        idToken,
+        ...getMetaCookies(),
+        ...getUtmParams(),
+        eventSourceUrl: window.location.href,
+      },
     });
   },
 
@@ -193,6 +211,7 @@ export const billingApi = {
         ...(deploymentId ? { deploymentId } : {}),
         ...getMetaCookies(),
         ...getUtmParams(),
+        eventSourceUrl: window.location.href,
       },
     });
   },

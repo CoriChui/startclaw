@@ -56,6 +56,18 @@ export interface AppConfig {
     accessToken: string;
     testEventCode: string;
   };
+  ga4: {
+    measurementId: string;
+    apiSecret: string;
+  };
+  googleAds: {
+    customerId: string;
+    conversionActionId: string;
+    developerToken: string;
+    refreshToken: string;
+    clientId: string;
+    clientSecret: string;
+  };
 }
 
 export const configuration = (): AppConfig => ({
@@ -103,5 +115,17 @@ export const configuration = (): AppConfig => ({
     pixelId: env.META_PIXEL_ID ?? '',
     accessToken: env.META_ACCESS_TOKEN ?? '',
     testEventCode: env.META_TEST_EVENT_CODE ?? '',
+  },
+  ga4: {
+    measurementId: env.GA4_MEASUREMENT_ID ?? '',
+    apiSecret: env.GA4_API_SECRET ?? '',
+  },
+  googleAds: {
+    customerId: env.GOOGLE_ADS_CUSTOMER_ID ?? '',
+    conversionActionId: env.GOOGLE_ADS_CONVERSION_ACTION_ID ?? '',
+    developerToken: env.GOOGLE_ADS_DEVELOPER_TOKEN ?? '',
+    refreshToken: env.GOOGLE_ADS_REFRESH_TOKEN ?? '',
+    clientId: env.GOOGLE_CLIENT_ID,
+    clientSecret: env.GOOGLE_CLIENT_SECRET,
   },
 });

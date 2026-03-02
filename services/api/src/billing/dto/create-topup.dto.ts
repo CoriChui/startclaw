@@ -19,4 +19,14 @@ export class CreateTopupDto {
   @IsString()
   @IsOptional()
   fbc?: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @IsOptional()
+  gaClientId?: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @IsOptional()
+  gclid?: string;
 }

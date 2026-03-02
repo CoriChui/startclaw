@@ -1,0 +1,78 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { AppConfig } from '../../config/configuration.js';
+
+interface GA4PurchaseParams {
+  clientId: string;
+  userId: string;
+  transactionId: string;
+  valueCents: number;
+  currency: string;
+  contentName?: string;
+}
+
+@Injectable()
+export class GA4Service {
+  private readonly logger = new Logger(GA4Service.name);
+  private readonly measurementId: string;
+  private readonly apiSecret: string;
+
+  constructor(private readonly configService: ConfigService<AppConfig, true>) {
+    this.measurementId = this.configService.get('ga4.measurementId', { infer: true });
+    this.apiSecret = this.configService.get('ga4.apiSecret', { infer: true });
+  }
+
+  private get isConfigured(): boolean {
+    return Boolean(this.measurementId && this.apiSecret);
+  }
+
+  /** Send a purchase event to GA4 via the Measurement Protocol. */
+  async sendPurchaseEvent(params: GA4PurchaseParams): Promise<void> {
+    if (!this.isConfigured) return;
+
+    const payload = {
+      client_id: params.clientId,
+      user_id: params.userId,
+      events: [
+        {
+          name: 'purchase',
+          params: {
+            transaction_id: params.transactionId,
+            value: params.valueCents / 100,
+            currency: params.currency.toUpperCase(),
+            items: [
+              {
+                item_name: params.contentName ?? 'Subscription',
+                quantity: 1,
+                price: params.valueCents / 100,
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    const url = `https://www.google-analytics.com/mp/collect?measurement_id=${this.measurementId}&api_secret=${this.apiSecret}`;
+
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      if (!response.ok) {
+        const body = await response.text();
+        this.logger.error(`GA4 Measurement Protocol error ${response.status}: ${body}`);
+      } else {
+        this.logger.log(
+          `GA4 purchase event sent: transaction_id=${params.transactionId}, value=$${params.valueCents / 100}`,
+        );
+      }
+    } catch (error) {
+      this.logger.error(
+        `GA4 Measurement Protocol request failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+}

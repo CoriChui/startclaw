@@ -10,6 +10,8 @@ import { ActivityService } from '../modules/deployments/activity.service.js';
 import { AdminBotService } from '../modules/admin-bot/admin-bot.service.js';
 import { MetaConversionsService } from '../modules/meta/meta-conversions.service.js';
 import type { MetaContextDto } from '../modules/meta/dto/meta-context.dto.js';
+import { GA4Service } from '../modules/ga4/ga4.service.js';
+import { GoogleAdsService } from '../modules/google-ads/google-ads.service.js';
 
 @Injectable()
 export class BillingService {
@@ -23,6 +25,8 @@ export class BillingService {
     private readonly activityService: ActivityService,
     private readonly adminBotService: AdminBotService,
     private readonly metaConversions: MetaConversionsService,
+    private readonly ga4Service: GA4Service,
+    private readonly googleAdsService: GoogleAdsService,
   ) {
     const secretKey = this.configService.get('stripe.secretKey', {
       infer: true,
@@ -86,6 +90,9 @@ export class BillingService {
     if (meta?.fbc) metadata.fbc = meta.fbc;
     if (meta?.clientIp) metadata.clientIp = meta.clientIp;
     if (meta?.userAgent) metadata.userAgent = meta.userAgent;
+    if (meta?.gaClientId) metadata.gaClientId = meta.gaClientId;
+    if (meta?.gclid) metadata.gclid = meta.gclid;
+    if (meta?.eventSourceUrl) metadata.eventSourceUrl = meta.eventSourceUrl;
     if (utmParams?.utm_source) metadata.utm_source = utmParams.utm_source;
     if (utmParams?.utm_medium) metadata.utm_medium = utmParams.utm_medium;
     if (utmParams?.utm_campaign) metadata.utm_campaign = utmParams.utm_campaign;
@@ -217,6 +224,31 @@ export class BillingService {
                 fbc: session.metadata?.fbc,
                 clientIp: session.metadata?.clientIp,
                 userAgent: session.metadata?.userAgent,
+                utm_source: session.metadata?.utm_source,
+                utm_medium: session.metadata?.utm_medium,
+                utm_campaign: session.metadata?.utm_campaign,
+                utm_term: session.metadata?.utm_term,
+                utm_content: session.metadata?.utm_content,
+                eventSourceUrl: session.metadata?.eventSourceUrl,
+              });
+
+              // GA4 Measurement Protocol — server-side purchase event
+              void this.ga4Service.sendPurchaseEvent({
+                clientId: session.metadata?.gaClientId || subscriber.id,
+                userId: subscriber.id,
+                transactionId: session.id,
+                valueCents: session.amount_total ?? 0,
+                currency: session.currency ?? 'usd',
+                contentName: session.metadata?.planName,
+              });
+
+              // Google Ads — server-side click conversion upload
+              void this.googleAdsService.uploadClickConversion({
+                gclid: session.metadata?.gclid,
+                email: subscriber.email,
+                transactionId: session.id,
+                valueCents: session.amount_total ?? 0,
+                currency: session.currency ?? 'usd',
               });
             }
           }
@@ -564,6 +596,8 @@ export class BillingService {
     if (meta?.fbc) topupMetadata.fbc = meta.fbc;
     if (meta?.clientIp) topupMetadata.clientIp = meta.clientIp;
     if (meta?.userAgent) topupMetadata.userAgent = meta.userAgent;
+    if (meta?.gaClientId) topupMetadata.gaClientId = meta.gaClientId;
+    if (meta?.gclid) topupMetadata.gclid = meta.gclid;
 
     const session = await this.getStripe().checkout.sessions.create({
       customer: customerId,
@@ -628,6 +662,25 @@ export class BillingService {
         fbc: session.metadata?.fbc,
         clientIp: session.metadata?.clientIp,
         userAgent: session.metadata?.userAgent,
+      });
+
+      // GA4 Measurement Protocol — server-side purchase event for top-up
+      void this.ga4Service.sendPurchaseEvent({
+        clientId: session.metadata?.gaClientId || buyer.id,
+        userId: buyer.id,
+        transactionId: session.id,
+        valueCents: numericAmount * 100,
+        currency: 'usd',
+        contentName: `topup_$${numericAmount}`,
+      });
+
+      // Google Ads — server-side click conversion for top-up
+      void this.googleAdsService.uploadClickConversion({
+        gclid: session.metadata?.gclid,
+        email: buyer.email,
+        transactionId: session.id,
+        valueCents: numericAmount * 100,
+        currency: 'usd',
       });
     }
 

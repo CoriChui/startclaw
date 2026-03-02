@@ -38,6 +38,9 @@ export class BillingController {
         fbc: dto.fbc,
         clientIp: req.ip,
         userAgent: req.get('user-agent'),
+        eventSourceUrl: dto.eventSourceUrl,
+        gaClientId: dto.gaClientId,
+        gclid: dto.gclid,
       },
       {
         utm_source: dto.utm_source,
@@ -71,6 +74,8 @@ export class BillingController {
         fbc: dto.fbc,
         clientIp: req.ip,
         userAgent: req.get('user-agent'),
+        gaClientId: dto.gaClientId,
+        gclid: dto.gclid,
       },
     );
     return ApiResponseDto.ok(CheckoutResponseDto.fromUrl(url));

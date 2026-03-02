@@ -46,9 +46,13 @@ export default function LoginPage() {
           metaEventId ? { eventID: metaEventId } : undefined,
         );
         gtag('event', 'sign_up', { method: 'google' });
-        // TODO: replace label with real Google Ads conversion label
-        gtag('event', 'conversion', { send_to: 'AW-17984095556/SIGNUP_LABEL' });
       } else {
+        fbq(
+          'track',
+          'Lead',
+          { content_name: 'returning_login' },
+          metaEventId ? { eventID: metaEventId } : undefined,
+        );
         gtag('event', 'login', { method: 'google' });
       }
       navigate('/dashboard', { replace: true });
@@ -76,8 +80,13 @@ export default function LoginPage() {
     try {
       setError(null);
       setIsSubmitting(true);
-      await loginWithEmail(email, password);
-      fbq('track', 'Lead', { content_name: 'email_login' });
+      const { metaEventId } = await loginWithEmail(email, password);
+      fbq(
+        'track',
+        'Lead',
+        { content_name: 'email_login' },
+        metaEventId ? { eventID: metaEventId } : undefined,
+      );
       gtag('event', 'login', { method: 'email' });
       navigate('/dashboard', { replace: true });
     } catch (err) {

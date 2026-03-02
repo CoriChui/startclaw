@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomUUID } from 'crypto';
 import { AppConfig } from '../../config/configuration.js';
+import type { MetaContextDto } from './dto/meta-context.dto.js';
 import type { RegistrationEventDto } from './dto/registration-event.dto.js';
 import type { PurchaseEventDto } from './dto/purchase-event.dto.js';
 
@@ -42,6 +43,8 @@ export class MetaConversionsService {
     if (params.clientIp) userData.client_ip_address = params.clientIp;
     if (params.userAgent) userData.client_user_agent = params.userAgent;
 
+    const customData = this.buildUtmCustomData(params);
+
     const payload = {
       data: [
         {
@@ -49,15 +52,64 @@ export class MetaConversionsService {
           event_time: Math.floor(Date.now() / 1000),
           event_id: eventId,
           action_source: 'website',
-          event_source_url: this.frontendUrl + '/signup',
+          event_source_url: params.eventSourceUrl || this.frontendUrl + '/signup',
           user_data: userData,
+          ...(Object.keys(customData).length > 0 && { custom_data: customData }),
         },
       ],
     };
 
     try {
       await this.sendEvent(payload);
-      this.logger.log('Meta CAPI CompleteRegistration event sent');
+      return eventId;
+    } catch (error) {
+      this.logger.error(
+        `Meta CAPI request failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return null;
+    }
+  }
+
+  /** Send a Lead event to Meta Conversions API for returning user logins. */
+  async sendLeadEvent(params: RegistrationEventDto): Promise<string | null> {
+    if (!this.pixelId || !this.accessToken) {
+      return null;
+    }
+
+    const eventId = randomUUID();
+
+    const userData: Record<string, unknown> = {
+      em: [this.sha256(params.email.toLowerCase().trim())],
+      external_id: [this.sha256(params.userId)],
+    };
+    if (params.firstName) userData.fn = [this.sha256(params.firstName.toLowerCase().trim())];
+    if (params.lastName) userData.ln = [this.sha256(params.lastName.toLowerCase().trim())];
+    if (params.fbp) userData.fbp = params.fbp;
+    if (params.fbc) userData.fbc = params.fbc;
+    if (params.clientIp) userData.client_ip_address = params.clientIp;
+    if (params.userAgent) userData.client_user_agent = params.userAgent;
+
+    const customData: Record<string, string> = {
+      content_name: 'returning_login',
+      ...this.buildUtmCustomData(params),
+    };
+
+    const payload = {
+      data: [
+        {
+          event_name: 'Lead',
+          event_time: Math.floor(Date.now() / 1000),
+          event_id: eventId,
+          action_source: 'website',
+          event_source_url: params.eventSourceUrl || this.frontendUrl + '/login',
+          user_data: userData,
+          custom_data: customData,
+        },
+      ],
+    };
+
+    try {
+      await this.sendEvent(payload);
       return eventId;
     } catch (error) {
       this.logger.error(
@@ -100,6 +152,7 @@ export class MetaConversionsService {
       value: params.valueCents / 100,
       currency: params.currency.toUpperCase(),
       content_type: 'product',
+      ...this.buildUtmCustomData(params),
     };
     if (params.contentName) customData.content_name = params.contentName;
 
@@ -110,7 +163,7 @@ export class MetaConversionsService {
           event_time: Math.floor(Date.now() / 1000),
           event_id: params.eventId,
           action_source: 'website',
-          event_source_url: this.frontendUrl + '/dashboard',
+          event_source_url: params.eventSourceUrl || this.frontendUrl + '/dashboard',
           user_data: userData,
           custom_data: customData,
         },
@@ -119,7 +172,6 @@ export class MetaConversionsService {
 
     try {
       await this.sendEvent(payload);
-      this.logger.log(`Meta CAPI ${eventName} event sent`);
       return params.eventId;
     } catch (error) {
       this.logger.error(
@@ -134,6 +186,7 @@ export class MetaConversionsService {
       payload.test_event_code = this.testEventCode;
     }
 
+    const eventName = (payload.data as Array<{ event_name: string }>)?.[0]?.event_name ?? 'unknown';
     const url = `https://graph.facebook.com/v22.0/${this.pixelId}/events`;
     const response = await fetch(url, {
       method: 'POST',
@@ -150,18 +203,31 @@ export class MetaConversionsService {
       throw new Error(`Meta CAPI error ${response.status}: ${body}`);
     }
 
-    // Parse response to verify event acceptance and log warnings
     try {
       const result = JSON.parse(body) as {
         events_received?: number;
         messages?: string[];
+        fbtrace_id?: string;
       };
+      this.logger.log(
+        `Meta CAPI ${eventName}: events_received=${result.events_received}, fbtrace_id=${result.fbtrace_id}`,
+      );
       if (result.messages?.length) {
         this.logger.warn(`Meta CAPI warnings: ${result.messages.join('; ')}`);
       }
     } catch {
-      // response parsed ok but wasn't JSON — unusual but not fatal
+      this.logger.log(`Meta CAPI ${eventName}: response=${body}`);
     }
+  }
+
+  private buildUtmCustomData(params: MetaContextDto): Record<string, string> {
+    const utm: Record<string, string> = {};
+    if (params.utm_source) utm.utm_source = params.utm_source;
+    if (params.utm_medium) utm.utm_medium = params.utm_medium;
+    if (params.utm_campaign) utm.utm_campaign = params.utm_campaign;
+    if (params.utm_term) utm.utm_term = params.utm_term;
+    if (params.utm_content) utm.utm_content = params.utm_content;
+    return utm;
   }
 
   private sha256(value: string): string {

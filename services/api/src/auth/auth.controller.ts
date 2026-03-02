@@ -70,6 +70,14 @@ export class AuthController {
       fbc: dto.fbc,
       clientIp: req.ip,
       userAgent: req.get('user-agent'),
+      utm_source: dto.utm_source,
+      utm_medium: dto.utm_medium,
+      utm_campaign: dto.utm_campaign,
+      utm_term: dto.utm_term,
+      utm_content: dto.utm_content,
+      eventSourceUrl: dto.eventSourceUrl,
+      gaClientId: dto.gaClientId,
+      gclid: dto.gclid,
     });
     res.cookie(COOKIE_NAME, result.token, cookieOptions(process.env.NODE_ENV === 'production'));
     return ApiResponseDto.ok(result);
@@ -83,9 +91,23 @@ export class AuthController {
   @ApiResponse({ status: 401 })
   async login(
     @Body() dto: LoginDto,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<ApiResponseDto<AuthResponseDto>> {
-    const result = await this.authService.loginWithEmail(dto.email, dto.password);
+    const result = await this.authService.loginWithEmail(dto.email, dto.password, {
+      fbp: dto.fbp,
+      fbc: dto.fbc,
+      clientIp: req.ip,
+      userAgent: req.get('user-agent'),
+      utm_source: dto.utm_source,
+      utm_medium: dto.utm_medium,
+      utm_campaign: dto.utm_campaign,
+      utm_term: dto.utm_term,
+      utm_content: dto.utm_content,
+      eventSourceUrl: dto.eventSourceUrl,
+      gaClientId: dto.gaClientId,
+      gclid: dto.gclid,
+    });
     res.cookie(COOKIE_NAME, result.token, cookieOptions(process.env.NODE_ENV === 'production'));
     return ApiResponseDto.ok(result);
   }
@@ -105,6 +127,14 @@ export class AuthController {
       fbc: dto.fbc,
       clientIp: req.ip,
       userAgent: req.get('user-agent'),
+      utm_source: dto.utm_source,
+      utm_medium: dto.utm_medium,
+      utm_campaign: dto.utm_campaign,
+      utm_term: dto.utm_term,
+      utm_content: dto.utm_content,
+      eventSourceUrl: dto.eventSourceUrl,
+      gaClientId: dto.gaClientId,
+      gclid: dto.gclid,
     });
     res.cookie(COOKIE_NAME, result.token, cookieOptions(process.env.NODE_ENV === 'production'));
     return ApiResponseDto.ok(result);

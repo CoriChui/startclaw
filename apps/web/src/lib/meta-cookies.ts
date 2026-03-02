@@ -4,21 +4,35 @@ const FBP_REGEX = /^fb\.\d+\.\d+\..+$/;
 const FBC_REGEX = /^fb\.\d+\.\d+\..+$/;
 
 const FBCLID_SESSION_KEY = 'startclaw_fbclid';
+const GCLID_SESSION_KEY = 'startclaw_gclid';
 
-/** Capture fbclid from URL and persist in sessionStorage for SPA navigation. */
-export function captureFbclid(): void {
+/** Capture fbclid and gclid from URL and persist in sessionStorage for SPA navigation. */
+export function captureAdClickIds(): void {
   const params = new URLSearchParams(window.location.search);
   const fbclid = params.get('fbclid');
   if (fbclid) {
     sessionStorage.setItem(FBCLID_SESSION_KEY, fbclid);
   }
+  const gclid = params.get('gclid');
+  if (gclid) {
+    sessionStorage.setItem(GCLID_SESSION_KEY, gclid);
+  }
 }
 
+/** @deprecated Use captureAdClickIds instead. */
+export const captureFbclid = captureAdClickIds;
+
 /** Read and validate Meta Pixel cookies (_fbp and _fbc) from the browser. */
-export function getMetaCookies(): { fbp?: string; fbc?: string } {
+export function getMetaCookies(): {
+  fbp?: string;
+  fbc?: string;
+  gaClientId?: string;
+  gclid?: string;
+} {
   const cookies = document.cookie.split('; ');
   let fbp: string | undefined;
   let fbc: string | undefined;
+  let gaClientId: string | undefined;
 
   for (const cookie of cookies) {
     if (cookie.startsWith('_fbp=')) {
@@ -27,6 +41,13 @@ export function getMetaCookies(): { fbp?: string; fbc?: string } {
     } else if (cookie.startsWith('_fbc=')) {
       const val = cookie.slice(5);
       if (FBC_REGEX.test(val)) fbc = val;
+    } else if (cookie.startsWith('_ga=')) {
+      // _ga format: GA1.1.123456789.987654321 — client_id is the last two segments
+      const val = cookie.slice(4);
+      const parts = val.split('.');
+      if (parts.length >= 4) {
+        gaClientId = parts.slice(2).join('.');
+      }
     }
   }
 
@@ -40,5 +61,11 @@ export function getMetaCookies(): { fbp?: string; fbc?: string } {
     }
   }
 
-  return { fbp, fbc };
+  // gclid from URL or sessionStorage
+  const gclid =
+    new URLSearchParams(window.location.search).get('gclid') ||
+    sessionStorage.getItem(GCLID_SESSION_KEY) ||
+    undefined;
+
+  return { fbp, fbc, gaClientId, gclid };
 }
