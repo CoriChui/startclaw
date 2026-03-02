@@ -12,6 +12,7 @@ import { useModels, useTemplates, useCreateCheckoutSession } from '@/lib/hooks/u
 import { useUserSkills } from '@/lib/hooks/use-skills';
 import { ApiClientError, deploymentsApi } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
+import { CONVERSION_LABELS } from '@/lib/tracking';
 import { SkillSelector } from '@/components/dashboard/skill-selector';
 
 const deployFormSchema = z
@@ -171,6 +172,11 @@ export function DeployForm({
           num_items: 1,
         });
         gtag('event', 'begin_checkout', { currency: 'USD', value: 49.0 });
+        gtag('event', 'conversion', {
+          send_to: CONVERSION_LABELS.BEGIN_CHECKOUT,
+          value: 49.0,
+          currency: 'USD',
+        });
         const result = await checkoutMutation.mutateAsync({
           priceId: PRO_PRICE_ID,
           deploymentId: deployment.id,

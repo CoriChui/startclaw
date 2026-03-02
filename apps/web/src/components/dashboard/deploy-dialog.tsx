@@ -13,8 +13,15 @@ import { DeployForm } from '@/components/dashboard/deploy-form';
 export function DeployDialog() {
   const [open, setOpen] = useState(false);
 
+  function handleOpenChange(next: boolean) {
+    setOpen(next);
+    if (next) {
+      gtag('event', 'deploy_form_open');
+    }
+  }
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         <Button>
           <Plus className="mr-2 h-4 w-4" />

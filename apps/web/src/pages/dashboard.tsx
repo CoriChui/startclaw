@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { CONVERSION_LABELS } from '@/lib/tracking';
 import { DashboardHeader } from '@/components/dashboard/dashboard-header';
 import { DeployDialog } from '@/components/dashboard/deploy-dialog';
 import DeploymentList from '@/components/dashboard/deployment-list';
@@ -28,7 +29,7 @@ export default function BotsPage() {
 
       // Google Ads — Purchase conversion
       gtag('event', 'conversion', {
-        send_to: 'AW-17984095556/qZa_CIjq9oAcEMSKvv9C',
+        send_to: CONVERSION_LABELS.PURCHASE,
         value: amount,
         currency: 'USD',
         transaction_id: sessionId,
@@ -50,7 +51,7 @@ export default function BotsPage() {
 
         // Google Ads — Purchase conversion for top-up
         gtag('event', 'conversion', {
-          send_to: 'AW-17984095556/qZa_CIjq9oAcEMSKvv9C',
+          send_to: CONVERSION_LABELS.PURCHASE,
           value: amount,
           currency: 'USD',
           transaction_id: sessionId,
@@ -74,6 +75,14 @@ export default function BotsPage() {
     }
   }, [searchParams, setSearchParams]);
 
+  const dashboardViewFired = useRef(false);
+  useEffect(() => {
+    if (!dashboardViewFired.current) {
+      dashboardViewFired.current = true;
+      gtag('event', 'dashboard_view');
+    }
+  }, []);
+
   const { isAdmin } = useAuth();
   const checkoutMutation = useCreateCheckoutSession();
   const { data: deployments } = useDeployments();
@@ -93,6 +102,11 @@ export default function BotsPage() {
       num_items: 1,
     });
     gtag('event', 'begin_checkout', { currency: 'USD', value: 49.0 });
+    gtag('event', 'conversion', {
+      send_to: CONVERSION_LABELS.BEGIN_CHECKOUT,
+      value: 49.0,
+      currency: 'USD',
+    });
     const result = await checkoutMutation.mutateAsync({
       priceId: PRO_PRICE_ID,
       deploymentId: deployment.id,

@@ -39,6 +39,13 @@ export default function BotDetailPage() {
   const [isRemoving, setIsRemoving] = useState(false);
 
   const deployment = deployments?.find((d) => d.id === id);
+
+  useEffect(() => {
+    if (id) {
+      gtag('event', 'bot_detail_view', { deployment_id: id });
+    }
+  }, [id]);
+
   const isWhatsApp = deployment?.platform === Platform.WHATSAPP;
   const isRunning = deployment?.status === DeploymentStatus.RUNNING;
 
