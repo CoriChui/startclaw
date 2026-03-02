@@ -4,6 +4,7 @@ import { Loader2 } from 'lucide-react';
 import { GoogleLogin, type CredentialResponse } from '@react-oauth/google';
 import { useAuth } from '@/lib/auth-context';
 import { ApiClientError } from '@/lib/api-client';
+import { CONVERSION_LABELS } from '@/lib/tracking';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -46,6 +47,7 @@ export default function LoginPage() {
           metaEventId ? { eventID: metaEventId } : undefined,
         );
         gtag('event', 'sign_up', { method: 'google' });
+        gtag('event', 'conversion', { send_to: CONVERSION_LABELS.SIGNUP });
       } else {
         fbq(
           'track',
