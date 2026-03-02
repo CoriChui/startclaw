@@ -2,11 +2,10 @@ export const GA4_ID = 'G-CMBEFV9ZW3';
 export const GOOGLE_ADS_ID = 'AW-17984095556';
 export const META_PIXEL_ID = '1644404593234503';
 
-// Google Ads conversion labels — replace TODO placeholders after creating conversions in Google Ads UI
 export const CONVERSION_LABELS = {
-  SIGNUP: `${GOOGLE_ADS_ID}/TODO_SIGNUP_LABEL`,
+  SIGNUP: `${GOOGLE_ADS_ID}/JwXdCP2E2oEcEMSKvv9C`,
   PURCHASE: `${GOOGLE_ADS_ID}/qZa_CIjq9oAcEMSKvv9C`,
-  BEGIN_CHECKOUT: `${GOOGLE_ADS_ID}/TODO_CHECKOUT_LABEL`,
+  BEGIN_CHECKOUT: `${GOOGLE_ADS_ID}/3PYsCICF2oEcEMSKvv9C`,
 } as const;
 
 /** Fire GA4 page_view + Meta Pixel PageView on SPA route changes. */
