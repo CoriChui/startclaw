@@ -78,6 +78,7 @@ export class AuthController {
       eventSourceUrl: dto.eventSourceUrl,
       gaClientId: dto.gaClientId,
       gclid: dto.gclid,
+      metaEventId: dto.metaEventId,
     });
     res.cookie(COOKIE_NAME, result.token, cookieOptions(process.env.NODE_ENV === 'production'));
     return ApiResponseDto.ok(result);
@@ -107,6 +108,7 @@ export class AuthController {
       eventSourceUrl: dto.eventSourceUrl,
       gaClientId: dto.gaClientId,
       gclid: dto.gclid,
+      metaEventId: dto.metaEventId,
     });
     res.cookie(COOKIE_NAME, result.token, cookieOptions(process.env.NODE_ENV === 'production'));
     return ApiResponseDto.ok(result);
@@ -135,6 +137,7 @@ export class AuthController {
       eventSourceUrl: dto.eventSourceUrl,
       gaClientId: dto.gaClientId,
       gclid: dto.gclid,
+      metaEventId: dto.metaEventId,
     });
     res.cookie(COOKIE_NAME, result.token, cookieOptions(process.env.NODE_ENV === 'production'));
     return ApiResponseDto.ok(result);

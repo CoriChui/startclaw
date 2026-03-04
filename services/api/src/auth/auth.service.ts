@@ -199,13 +199,13 @@ export class AuthService {
     isNewUser: boolean,
     meta?: MetaContextDto,
   ): Promise<AuthResult> {
-    let metaEventId: string | null = null;
+    const metaEventId = meta?.metaEventId ?? null;
 
     const { firstName, lastName } = splitName(user.name);
 
     if (isNewUser) {
       void this.adminBotService.notifyNewUser(user.email, user.name);
-      metaEventId = await this.metaConversionsService
+      void this.metaConversionsService
         .sendCompleteRegistrationEvent({
           email: user.email,
           userId: user.id,
@@ -215,7 +215,7 @@ export class AuthService {
         })
         .catch(() => null);
     } else if (meta) {
-      metaEventId = await this.metaConversionsService
+      void this.metaConversionsService
         .sendLeadEvent({
           email: user.email,
           userId: user.id,

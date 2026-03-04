@@ -30,7 +30,7 @@ export class MetaConversionsService {
       return null;
     }
 
-    const eventId = randomUUID();
+    const eventId = params.metaEventId ?? randomUUID();
 
     const userData: Record<string, unknown> = {
       em: [this.sha256(params.email.toLowerCase().trim())],
@@ -76,7 +76,7 @@ export class MetaConversionsService {
       return null;
     }
 
-    const eventId = randomUUID();
+    const eventId = params.metaEventId ?? randomUUID();
 
     const userData: Record<string, unknown> = {
       em: [this.sha256(params.email.toLowerCase().trim())],

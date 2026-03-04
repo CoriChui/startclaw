@@ -56,4 +56,9 @@ export class GoogleAuthDto {
   @IsString()
   @IsOptional()
   gclid?: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @IsOptional()
+  metaEventId?: string;
 }

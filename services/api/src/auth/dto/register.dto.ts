@@ -68,4 +68,9 @@ export class RegisterDto {
   @IsString()
   @IsOptional()
   gclid?: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @IsOptional()
+  metaEventId?: string;
 }

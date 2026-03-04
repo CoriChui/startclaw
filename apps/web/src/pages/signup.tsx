@@ -40,21 +40,11 @@ export default function SignupPage() {
       setIsSubmitting(true);
       const { isNewUser, metaEventId } = await loginWithGoogle(idToken);
       if (isNewUser) {
-        fbq(
-          'track',
-          'CompleteRegistration',
-          {},
-          metaEventId ? { eventID: metaEventId } : undefined,
-        );
+        fbq('track', 'CompleteRegistration', {}, { eventID: metaEventId });
         gtag('event', 'sign_up', { method: 'google' });
         gtag('event', 'conversion', { send_to: CONVERSION_LABELS.SIGNUP });
       } else {
-        fbq(
-          'track',
-          'Lead',
-          { content_name: 'returning_login' },
-          metaEventId ? { eventID: metaEventId } : undefined,
-        );
+        fbq('track', 'Lead', { content_name: 'returning_login' }, { eventID: metaEventId });
         gtag('event', 'login', { method: 'google' });
       }
       navigate('/dashboard', { replace: true });
@@ -89,7 +79,7 @@ export default function SignupPage() {
       setError(null);
       setIsSubmitting(true);
       const { metaEventId } = await register(email, password, name || undefined);
-      fbq('track', 'CompleteRegistration', {}, metaEventId ? { eventID: metaEventId } : undefined);
+      fbq('track', 'CompleteRegistration', {}, { eventID: metaEventId });
       gtag('event', 'sign_up', { method: 'email' });
       gtag('event', 'conversion', { send_to: CONVERSION_LABELS.SIGNUP });
       navigate('/dashboard', { replace: true });

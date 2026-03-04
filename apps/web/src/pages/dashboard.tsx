@@ -27,6 +27,13 @@ export default function BotsPage() {
       // Meta Pixel — Subscribe event (deduped with CAPI via session_id as eventID)
       fbq('track', 'Subscribe', { currency: 'USD', value: amount }, { eventID: sessionId });
 
+      // GA4 — purchase event for reporting
+      gtag('event', 'purchase', {
+        currency: 'USD',
+        value: amount,
+        transaction_id: sessionId,
+      });
+
       // Google Ads — Purchase conversion
       gtag('event', 'conversion', {
         send_to: CONVERSION_LABELS.PURCHASE,
@@ -48,6 +55,13 @@ export default function BotsPage() {
       if (amount > 0) {
         // Meta Pixel — Purchase event for top-up revenue (deduped with CAPI)
         fbq('track', 'Purchase', { currency: 'USD', value: amount }, { eventID: sessionId });
+
+        // GA4 — purchase event for reporting
+        gtag('event', 'purchase', {
+          currency: 'USD',
+          value: amount,
+          transaction_id: sessionId,
+        });
 
         // Google Ads — Purchase conversion for top-up
         gtag('event', 'conversion', {

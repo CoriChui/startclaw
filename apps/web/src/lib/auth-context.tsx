@@ -10,15 +10,9 @@ interface AuthContextValue {
   isLoading: boolean;
   isAuthenticated: boolean;
   isAdmin: boolean;
-  loginWithGoogle: (
-    idToken: string,
-  ) => Promise<{ isNewUser: boolean; metaEventId?: string | null }>;
-  loginWithEmail: (email: string, password: string) => Promise<{ metaEventId?: string | null }>;
-  register: (
-    email: string,
-    password: string,
-    name?: string,
-  ) => Promise<{ metaEventId?: string | null }>;
+  loginWithGoogle: (idToken: string) => Promise<{ isNewUser: boolean; metaEventId: string }>;
+  loginWithEmail: (email: string, password: string) => Promise<{ metaEventId: string }>;
+  register: (email: string, password: string, name?: string) => Promise<{ metaEventId: string }>;
   refreshUser: () => Promise<void>;
   logout: () => void;
 }
@@ -47,24 +41,27 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
   }, []);
 
   const loginWithGoogle = useCallback(async (idToken: string) => {
-    const response = await authApi.loginWithGoogle(idToken);
+    const metaEventId = crypto.randomUUID();
+    const response = await authApi.loginWithGoogle(idToken, metaEventId);
     setUser(response.user);
     identifyUser(response.user.email, response.user.id);
-    return { isNewUser: response.isNewUser, metaEventId: response.metaEventId };
+    return { isNewUser: response.isNewUser, metaEventId };
   }, []);
 
   const loginWithEmail = useCallback(async (email: string, password: string) => {
-    const response = await authApi.login(email, password);
+    const metaEventId = crypto.randomUUID();
+    const response = await authApi.login(email, password, metaEventId);
     setUser(response.user);
     identifyUser(response.user.email, response.user.id);
-    return { metaEventId: response.metaEventId };
+    return { metaEventId };
   }, []);
 
   const register = useCallback(async (email: string, password: string, name?: string) => {
-    const response = await authApi.register(email, password, name);
+    const metaEventId = crypto.randomUUID();
+    const response = await authApi.register(email, password, name, metaEventId);
     setUser(response.user);
     identifyUser(response.user.email, response.user.id);
-    return { metaEventId: response.metaEventId };
+    return { metaEventId };
   }, []);
 
   const refreshUser = useCallback(async () => {

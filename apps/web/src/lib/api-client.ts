@@ -94,13 +94,19 @@ export async function apiClient<T>(path: string, options: ApiClientOptions = {})
 }
 
 export const authApi = {
-  register(email: string, password: string, name?: string): Promise<AuthResponse> {
+  register(
+    email: string,
+    password: string,
+    name?: string,
+    metaEventId?: string,
+  ): Promise<AuthResponse> {
     return apiClient<AuthResponse>('/auth/register', {
       method: 'POST',
       body: {
         email,
         password,
         name,
+        metaEventId,
         ...getMetaCookies(),
         ...getUtmParams(),
         eventSourceUrl: window.location.href,
@@ -108,12 +114,13 @@ export const authApi = {
     });
   },
 
-  login(email: string, password: string): Promise<AuthResponse> {
+  login(email: string, password: string, metaEventId?: string): Promise<AuthResponse> {
     return apiClient<AuthResponse>('/auth/login', {
       method: 'POST',
       body: {
         email,
         password,
+        metaEventId,
         ...getMetaCookies(),
         ...getUtmParams(),
         eventSourceUrl: window.location.href,
@@ -121,11 +128,12 @@ export const authApi = {
     });
   },
 
-  loginWithGoogle(idToken: string): Promise<AuthResponse> {
+  loginWithGoogle(idToken: string, metaEventId?: string): Promise<AuthResponse> {
     return apiClient<AuthResponse>('/auth/google', {
       method: 'POST',
       body: {
         idToken,
+        metaEventId,
         ...getMetaCookies(),
         ...getUtmParams(),
         eventSourceUrl: window.location.href,

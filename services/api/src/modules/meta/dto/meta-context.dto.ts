@@ -12,4 +12,5 @@ export interface MetaContextDto {
   eventSourceUrl?: string;
   gaClientId?: string;
   gclid?: string;
+  metaEventId?: string;
 }
