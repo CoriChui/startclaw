@@ -105,6 +105,7 @@ export class BillingService {
       mode: 'subscription',
       line_items: [{ price: priceId, quantity: 1 }],
       allow_promotion_codes: true,
+      phone_number_collection: { enabled: true },
       success_url: `${this.frontendUrl}/dashboard?checkout=success&session_id={CHECKOUT_SESSION_ID}&amount=${planPrice / 100}`,
       cancel_url: `${this.frontendUrl}/dashboard${deploymentId ? `?checkout=cancelled&deploymentId=${deploymentId}` : ''}`,
       metadata,
@@ -211,6 +212,8 @@ export class BillingService {
             });
             if (subscriber) {
               const nameParts = subscriber.name?.trim().split(/\s+/) ?? [];
+              const custDetails = session.customer_details;
+              const addr = custDetails?.address;
               void this.metaConversions.sendSubscribeEvent({
                 email: subscriber.email,
                 userId: subscriber.id,
@@ -220,6 +223,11 @@ export class BillingService {
                 contentName: session.metadata?.planName,
                 firstName: nameParts[0],
                 lastName: nameParts.length > 1 ? nameParts.slice(1).join(' ') : undefined,
+                phone: custDetails?.phone ?? undefined,
+                country: addr?.country ?? undefined,
+                city: addr?.city ?? undefined,
+                state: addr?.state ?? undefined,
+                zip: addr?.postal_code ?? undefined,
                 fbp: session.metadata?.fbp,
                 fbc: session.metadata?.fbc,
                 clientIp: session.metadata?.clientIp,
@@ -603,6 +611,7 @@ export class BillingService {
       customer: customerId,
       mode: 'payment',
       line_items: [{ price: priceId, quantity: 1 }],
+      phone_number_collection: { enabled: true },
       success_url: `${this.frontendUrl}/dashboard?checkout=topup_success&session_id={CHECKOUT_SESSION_ID}&amount=${amount}`,
       cancel_url: `${this.frontendUrl}/dashboard`,
       metadata: topupMetadata,
@@ -649,6 +658,8 @@ export class BillingService {
     const buyer = await this.prisma.user.findUnique({ where: { id: userId } });
     if (buyer) {
       const nameParts = buyer.name?.trim().split(/\s+/) ?? [];
+      const custDetails = session.customer_details;
+      const addr = custDetails?.address;
       void this.metaConversions.sendPurchaseEvent({
         email: buyer.email,
         userId: buyer.id,
@@ -658,6 +669,11 @@ export class BillingService {
         contentName: `topup_$${numericAmount}`,
         firstName: nameParts[0],
         lastName: nameParts.length > 1 ? nameParts.slice(1).join(' ') : undefined,
+        phone: custDetails?.phone ?? undefined,
+        country: addr?.country ?? undefined,
+        city: addr?.city ?? undefined,
+        state: addr?.state ?? undefined,
+        zip: addr?.postal_code ?? undefined,
         fbp: session.metadata?.fbp,
         fbc: session.metadata?.fbc,
         clientIp: session.metadata?.clientIp,

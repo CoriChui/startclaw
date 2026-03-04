@@ -38,6 +38,11 @@ export class MetaConversionsService {
     };
     if (params.firstName) userData.fn = [this.sha256(params.firstName.toLowerCase().trim())];
     if (params.lastName) userData.ln = [this.sha256(params.lastName.toLowerCase().trim())];
+    if (params.phone) userData.ph = [this.sha256(this.normalizePhone(params.phone))];
+    if (params.country) userData.country = [this.sha256(params.country.toLowerCase().trim())];
+    if (params.city) userData.ct = [this.sha256(params.city.toLowerCase().trim())];
+    if (params.state) userData.st = [this.sha256(params.state.toLowerCase().trim())];
+    if (params.zip) userData.zp = [this.sha256(params.zip.toLowerCase().trim())];
     if (params.fbp) userData.fbp = params.fbp;
     if (params.fbc) userData.fbc = params.fbc;
     if (params.clientIp) userData.client_ip_address = params.clientIp;
@@ -84,6 +89,11 @@ export class MetaConversionsService {
     };
     if (params.firstName) userData.fn = [this.sha256(params.firstName.toLowerCase().trim())];
     if (params.lastName) userData.ln = [this.sha256(params.lastName.toLowerCase().trim())];
+    if (params.phone) userData.ph = [this.sha256(this.normalizePhone(params.phone))];
+    if (params.country) userData.country = [this.sha256(params.country.toLowerCase().trim())];
+    if (params.city) userData.ct = [this.sha256(params.city.toLowerCase().trim())];
+    if (params.state) userData.st = [this.sha256(params.state.toLowerCase().trim())];
+    if (params.zip) userData.zp = [this.sha256(params.zip.toLowerCase().trim())];
     if (params.fbp) userData.fbp = params.fbp;
     if (params.fbc) userData.fbc = params.fbc;
     if (params.clientIp) userData.client_ip_address = params.clientIp;
@@ -143,6 +153,11 @@ export class MetaConversionsService {
     };
     if (params.firstName) userData.fn = [this.sha256(params.firstName.toLowerCase().trim())];
     if (params.lastName) userData.ln = [this.sha256(params.lastName.toLowerCase().trim())];
+    if (params.phone) userData.ph = [this.sha256(this.normalizePhone(params.phone))];
+    if (params.country) userData.country = [this.sha256(params.country.toLowerCase().trim())];
+    if (params.city) userData.ct = [this.sha256(params.city.toLowerCase().trim())];
+    if (params.state) userData.st = [this.sha256(params.state.toLowerCase().trim())];
+    if (params.zip) userData.zp = [this.sha256(params.zip.toLowerCase().trim())];
     if (params.fbp) userData.fbp = params.fbp;
     if (params.fbc) userData.fbc = params.fbc;
     if (params.clientIp) userData.client_ip_address = params.clientIp;
@@ -228,6 +243,11 @@ export class MetaConversionsService {
     if (params.utm_term) utm.utm_term = params.utm_term;
     if (params.utm_content) utm.utm_content = params.utm_content;
     return utm;
+  }
+
+  /** Strip non-digit characters from phone number (Meta CAPI requires digits only before hashing). */
+  private normalizePhone(phone: string): string {
+    return phone.replace(/\D/g, '');
   }
 
   private sha256(value: string): string {

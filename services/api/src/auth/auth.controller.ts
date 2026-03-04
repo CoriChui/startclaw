@@ -21,6 +21,7 @@ import {
 import type { User } from '@prisma/client';
 import type { Request, Response } from 'express';
 import type { AppConfig } from '../config/configuration.js';
+import { extractClientIp } from '../common/extract-client-ip.js';
 import { ApiResponseDto } from '../common/dto/api-response.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuthService } from './auth.service.js';
@@ -68,7 +69,7 @@ export class AuthController {
     const result = await this.authService.register(dto.email, dto.password, dto.name, {
       fbp: dto.fbp,
       fbc: dto.fbc,
-      clientIp: req.ip,
+      clientIp: extractClientIp(req),
       userAgent: req.get('user-agent'),
       utm_source: dto.utm_source,
       utm_medium: dto.utm_medium,
@@ -98,7 +99,7 @@ export class AuthController {
     const result = await this.authService.loginWithEmail(dto.email, dto.password, {
       fbp: dto.fbp,
       fbc: dto.fbc,
-      clientIp: req.ip,
+      clientIp: extractClientIp(req),
       userAgent: req.get('user-agent'),
       utm_source: dto.utm_source,
       utm_medium: dto.utm_medium,
@@ -127,7 +128,7 @@ export class AuthController {
     const result = await this.authService.validateGoogleToken(dto.idToken, {
       fbp: dto.fbp,
       fbc: dto.fbc,
-      clientIp: req.ip,
+      clientIp: extractClientIp(req),
       userAgent: req.get('user-agent'),
       utm_source: dto.utm_source,
       utm_medium: dto.utm_medium,
@@ -155,7 +156,7 @@ export class AuthController {
 
     try {
       const result = await this.authService.exchangeGoogleCode(code, {
-        clientIp: req.ip,
+        clientIp: extractClientIp(req),
         userAgent: req.get('user-agent'),
       });
       res.cookie(COOKIE_NAME, result.token, cookieOptions(isProduction));

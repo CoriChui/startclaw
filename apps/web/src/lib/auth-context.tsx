@@ -30,7 +30,7 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
       .getMe()
       .then((me) => {
         setUser(me);
-        identifyUser(me.email, me.id);
+        identifyUser(me.email, me.id, me.name);
       })
       .catch(() => {
         // no session cookie — user stays null
@@ -44,7 +44,7 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
     const metaEventId = crypto.randomUUID();
     const response = await authApi.loginWithGoogle(idToken, metaEventId);
     setUser(response.user);
-    identifyUser(response.user.email, response.user.id);
+    identifyUser(response.user.email, response.user.id, response.user.name);
     return { isNewUser: response.isNewUser, metaEventId };
   }, []);
 
@@ -52,7 +52,7 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
     const metaEventId = crypto.randomUUID();
     const response = await authApi.login(email, password, metaEventId);
     setUser(response.user);
-    identifyUser(response.user.email, response.user.id);
+    identifyUser(response.user.email, response.user.id, response.user.name);
     return { metaEventId };
   }, []);
 
@@ -60,7 +60,7 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
     const metaEventId = crypto.randomUUID();
     const response = await authApi.register(email, password, name, metaEventId);
     setUser(response.user);
-    identifyUser(response.user.email, response.user.id);
+    identifyUser(response.user.email, response.user.id, response.user.name);
     return { metaEventId };
   }, []);
 

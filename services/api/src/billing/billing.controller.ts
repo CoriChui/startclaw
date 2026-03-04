@@ -5,6 +5,7 @@ import type { Request } from 'express';
 import type { User } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
+import { extractClientIp } from '../common/extract-client-ip.js';
 import { ApiResponseDto } from '../common/dto/api-response.dto.js';
 import { BillingService } from './billing.service.js';
 import { CreateCheckoutDto } from './dto/create-checkout.dto.js';
@@ -36,7 +37,7 @@ export class BillingController {
       {
         fbp: dto.fbp,
         fbc: dto.fbc,
-        clientIp: req.ip,
+        clientIp: extractClientIp(req),
         userAgent: req.get('user-agent'),
         eventSourceUrl: dto.eventSourceUrl,
         gaClientId: dto.gaClientId,
@@ -72,7 +73,7 @@ export class BillingController {
       {
         fbp: dto.fbp,
         fbc: dto.fbc,
-        clientIp: req.ip,
+        clientIp: extractClientIp(req),
         userAgent: req.get('user-agent'),
         gaClientId: dto.gaClientId,
         gclid: dto.gclid,

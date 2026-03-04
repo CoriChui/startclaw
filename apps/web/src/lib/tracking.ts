@@ -22,10 +22,17 @@ export function trackPageView(url: string): void {
  * Set user identity for Meta Pixel (Advanced Matching) and Google (Enhanced Conversions + GA4 user_id).
  * Call after successful login or signup.
  */
-export function identifyUser(email: string, userId: string): void {
+export function identifyUser(email: string, userId: string, name?: string | null): void {
   // Meta Pixel — Advanced Matching: re-init with user data for better Pixel-side matching
   if (typeof fbq === 'function') {
-    fbq('init', META_PIXEL_ID, { em: email });
+    const nameParts = name?.trim().split(/\s+/) ?? [];
+    const userData: Record<string, string> = {
+      em: email,
+      external_id: userId,
+    };
+    if (nameParts[0]) userData.fn = nameParts[0];
+    if (nameParts.length > 1) userData.ln = nameParts.slice(1).join(' ');
+    fbq('init', META_PIXEL_ID, userData);
   }
 
   // Google Ads — Enhanced Conversions: set user_data so conversion events include hashed email

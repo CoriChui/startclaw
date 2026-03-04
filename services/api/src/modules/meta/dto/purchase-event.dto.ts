@@ -10,4 +10,9 @@ export interface PurchaseEventDto extends MetaContextDto {
   contentName?: string;
   firstName?: string;
   lastName?: string;
+  phone?: string;
+  country?: string;
+  city?: string;
+  state?: string;
+  zip?: string;
 }
