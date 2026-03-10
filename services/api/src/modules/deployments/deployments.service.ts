@@ -455,7 +455,7 @@ export class DeploymentsService {
   }[] {
     if (!volumePath) return [];
 
-    const tracePath = join(volumePath, '.zeroclaw', 'workspace', 'state', 'runtime-trace.jsonl');
+    const tracePath = join(volumePath, 'workspace', 'state', 'runtime-trace.jsonl');
     if (!existsSync(tracePath)) return [];
 
     let content: string;
@@ -598,13 +598,7 @@ export class DeploymentsService {
     const deployment = await this.findOneByUser(userId, deploymentId);
     if (!deployment.volumePath) return [];
 
-    const tracePath = join(
-      deployment.volumePath,
-      '.zeroclaw',
-      'workspace',
-      'state',
-      'runtime-trace.jsonl',
-    );
+    const tracePath = join(deployment.volumePath, 'workspace', 'state', 'runtime-trace.jsonl');
     if (!existsSync(tracePath)) return [];
 
     let content: string;
