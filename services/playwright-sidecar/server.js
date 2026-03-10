@@ -117,8 +117,43 @@ async function dismissConsent(page) {
   }
 }
 
-/** Max content size for text fallback (chars). */
-const MAX_TEXT_CONTENT = 30_000;
+/** Max content size for page content (chars). Higher than proxy because
+ * browsing needs more content to be useful (articles, docs, etc.).
+ * Usually only 1-2 navigate calls per turn, not 15. */
+const MAX_TEXT_CONTENT = 12_000;
+
+/**
+ * Clean extracted text: decode HTML entities, strip residual tags,
+ * collapse whitespace, remove common boilerplate patterns.
+ */
+function cleanText(text) {
+  return text
+    .replace(/<[^>]+>/g, ' ')           // residual HTML tags
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#\d+;/g, '')
+    .replace(/\t+/g, ' ')               // tabs → space
+    .replace(/ {2,}/g, ' ')             // collapse spaces
+    .replace(/\n{3,}/g, '\n\n')         // collapse blank lines
+    .replace(/^[ \t]+$/gm, '')          // blank lines with spaces
+    .trim();
+}
+
+/**
+ * Compact an accessibility tree snapshot: remove repetitive role prefixes,
+ * collapse empty lines, trim verbose aria descriptions.
+ */
+function compactA11yTree(snapshot) {
+  return snapshot
+    .replace(/- generic:\n/g, '')                    // remove meaningless generic roles
+    .replace(/- paragraph:\n/g, '')                  // paragraphs add no value
+    .replace(/  - StaticText: /g, '  - ')            // shorten StaticText prefix
+    .replace(/\n{3,}/g, '\n\n')                      // collapse blank lines
+    .trim();
+}
 
 /**
  * Navigate to a URL and return structured page content.
@@ -126,9 +161,6 @@ const MAX_TEXT_CONTENT = 30_000;
  * Uses Playwright's accessibility tree snapshot (ariaSnapshot) as the primary
  * content format — compact YAML with roles, names, and structure. Falls back
  * to cleaned innerText if the accessibility tree is too small (< 50 chars).
- *
- * Accessibility snapshots are ~90% smaller than raw innerText, dramatically
- * reducing token usage in LLM context windows.
  */
 async function handleNavigate(body) {
   const { url, waitUntil = 'domcontentloaded', selector, format = 'auto' } = body;
@@ -145,15 +177,17 @@ async function handleNavigate(body) {
     const title = await page.title();
     const pageUrl = page.url();
 
-    // Try accessibility tree first (compact, structured, token-efficient)
     let content;
     let contentFormat;
+    let originalSize;
 
+    // Try accessibility tree first (compact, structured, token-efficient)
     if (format !== 'text') {
       try {
         const snapshot = await page.locator('body').ariaSnapshot();
         if (snapshot && snapshot.length > 50) {
-          content = snapshot.slice(0, MAX_TEXT_CONTENT);
+          originalSize = snapshot.length;
+          content = compactA11yTree(snapshot).slice(0, MAX_TEXT_CONTENT);
           contentFormat = 'accessibility_tree';
         }
       } catch {
@@ -164,22 +198,29 @@ async function handleNavigate(body) {
     // Fallback to cleaned text content
     if (!content) {
       const rawText = await page.evaluate(() => {
-        // Remove nav, footer, scripts, styles, ads for cleaner content
-        const removeSelectors = ['nav', 'footer', 'script', 'style', 'noscript',
-          '[role="navigation"]', '[role="banner"]', '[role="contentinfo"]',
-          '.cookie-banner', '.ad', '.ads', '.advertisement'];
+        // Remove nav, footer, scripts, styles, ads, sidebars for cleaner content
+        const removeSelectors = ['nav', 'footer', 'header', 'script', 'style', 'noscript',
+          'iframe', 'svg', '[role="navigation"]', '[role="banner"]', '[role="contentinfo"]',
+          '[role="complementary"]', '.cookie-banner', '.sidebar', '.ad', '.ads',
+          '.advertisement', '.social-share', '.related-posts', '.comments'];
         const cloned = document.body.cloneNode(true);
         for (const sel of removeSelectors) {
           cloned.querySelectorAll(sel).forEach(el => el.remove());
         }
         return cloned.innerText;
       });
-      // Collapse excessive whitespace
-      content = rawText.replace(/\n{3,}/g, '\n\n').replace(/ {2,}/g, ' ').trim().slice(0, MAX_TEXT_CONTENT);
+      originalSize = rawText.length;
+      content = cleanText(rawText).slice(0, MAX_TEXT_CONTENT);
       contentFormat = 'text';
     }
 
-    return { title, url: pageUrl, content, format: contentFormat };
+    return {
+      title,
+      url: pageUrl,
+      content,
+      format: contentFormat,
+      ...(originalSize > MAX_TEXT_CONTENT ? { truncated: true, originalSize } : {}),
+    };
   } finally {
     await context.close();
   }
@@ -265,13 +306,88 @@ async function handleExecute(body) {
   }
 }
 
-/** Max response body size for proxied API calls (chars). */
-const MAX_PROXY_RESPONSE = 30_000;
+/** Max response body size for proxied API calls (chars).
+ * Budget: 200K tokens (Haiku 4.5) ≈ 800K chars. After system prompt (34K)
+ * and 10 history messages (640K worst case), ~126K chars remain for current
+ * turn. With 15 max tool iterations: 126K / 15 ≈ 8.4K per result. */
+const MAX_PROXY_RESPONSE = 8_000;
+/** Max length for individual string values inside JSON responses. */
+const MAX_STRING_VALUE = 300;
+/** Max nesting depth — deeper values are replaced with "[nested]". */
+const MAX_DEPTH = 4;
+/** Max items kept in any array. */
+const MAX_ARRAY_ITEMS = 10;
+
+/** Strip HTML tags from a string, collapse whitespace. */
+function stripHtml(str) {
+  return str
+    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#\d+;/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
 
 /**
- * Proxy an HTTP request to an external API and truncate the response.
- * Used for Composio and other APIs whose responses can be enormous (285KB+ for emails).
- * Truncates the response body to MAX_PROXY_RESPONSE chars to prevent context overflow.
+ * Recursively compact a JSON value:
+ * - Strip HTML from strings, truncate to MAX_STRING_VALUE
+ * - Remove null, undefined, empty strings, empty arrays
+ * - Preserve structure for any API (Composio, Notion, Slack, etc.)
+ */
+function compactJson(value, depth = 0) {
+  if (value === null || value === undefined) return undefined;
+
+  // Beyond max depth, summarize instead of recursing
+  if (depth >= MAX_DEPTH && typeof value === 'object') {
+    const preview = JSON.stringify(value);
+    if (preview.length > 100) return '[nested data]';
+    return value;
+  }
+
+  if (typeof value === 'string') {
+    if (value.length === 0) return undefined;
+    // Skip base64-encoded data (long strings without spaces, typically email raw bodies)
+    if (value.length > 200 && !value.includes(' ') && /^[A-Za-z0-9+/=_-]+$/.test(value.slice(0, 100))) {
+      return '[base64 data removed]';
+    }
+    let cleaned = value.includes('<') ? stripHtml(value) : value;
+    if (cleaned.length > MAX_STRING_VALUE) {
+      cleaned = cleaned.slice(0, MAX_STRING_VALUE) + '…';
+    }
+    return cleaned || undefined;
+  }
+
+  if (typeof value !== 'object') return value; // number, boolean
+
+  if (Array.isArray(value)) {
+    const sliced = value.slice(0, MAX_ARRAY_ITEMS);
+    const compacted = sliced.map((item) => compactJson(item, depth + 1)).filter((v) => v !== undefined);
+    return compacted.length > 0 ? compacted : undefined;
+  }
+
+  // Object
+  const result = {};
+  for (const [key, val] of Object.entries(value)) {
+    const compacted = compactJson(val, depth + 1);
+    if (compacted !== undefined) {
+      result[key] = compacted;
+    }
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
+/**
+ * Proxy an HTTP request to an external API with smart response compression.
+ * 1. Forwards request to the target URL
+ * 2. Parses JSON response, strips HTML, truncates long strings, removes empty fields
+ * 3. Falls back to hard character truncation if result is still too large
+ * Works for any API (Composio, Notion, Slack, GitHub, etc.)
  */
 async function handleProxy(body) {
   const { url, method = 'POST', headers = {}, data } = body;
@@ -311,9 +427,23 @@ async function handleProxy(body) {
     httpReq.end();
   });
 
-  let responseBody = response.body;
-  let truncated = false;
+  const originalSize = response.body.length;
+  let responseBody;
+  let compacted = false;
 
+  // Try smart JSON compaction first
+  try {
+    const parsed = JSON.parse(response.body);
+    const compact = compactJson(parsed);
+    responseBody = JSON.stringify(compact);
+    compacted = responseBody.length < originalSize;
+  } catch {
+    // Not JSON — use raw body
+    responseBody = response.body;
+  }
+
+  // Hard truncation as safety net
+  let truncated = false;
   if (responseBody.length > MAX_PROXY_RESPONSE) {
     truncated = true;
     responseBody = responseBody.slice(0, MAX_PROXY_RESPONSE);
@@ -322,9 +452,10 @@ async function handleProxy(body) {
   return {
     status: response.status,
     body: responseBody,
-    truncated,
-    originalSize: response.body.length,
-    ...(truncated ? { warning: `Response truncated from ${response.body.length} to ${MAX_PROXY_RESPONSE} chars. Ask for fewer results to get complete data.` } : {}),
+    originalSize,
+    compactedSize: responseBody.length,
+    ...(compacted ? { compacted: true } : {}),
+    ...(truncated ? { truncated: true, warning: `Response truncated to ${MAX_PROXY_RESPONSE} chars. Use fewer results for complete data.` } : {}),
   };
 }
 

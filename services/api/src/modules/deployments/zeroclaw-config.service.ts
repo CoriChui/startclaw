@@ -116,10 +116,10 @@ export class ZeroClawConfigService {
       config['web_search'] = { enabled: true, provider: 'brave', brave_api_key: braveApiKey };
     }
 
-    // Agent settings: limit tool iterations to prevent runaway loops.
-    // 10 is enough for most tasks (navigate + screenshot + reply). Each iteration
-    // adds to context window, so fewer = cheaper. Was 20 but caused context overflow.
-    config['agent'] = { max_tool_iterations: 10, max_history_messages: 6 };
+    // Agent settings: control iteration and context limits.
+    // With response compaction (proxy + a11y tree), typical turn is ~10K tokens.
+    // Worst case: 8.5K system + 10 history × ~8K avg + 15 iters × 3K = ~130K < 200K.
+    config['agent'] = { max_tool_iterations: 15, max_history_messages: 10 };
 
     // Skills: "full" inlines skill instructions in system prompt so the model doesn't
     // waste iterations discovering skills. open_skills require git — disabled.
@@ -298,10 +298,16 @@ ${screenshotInstructions}
 
     sections.push(
       [
+        '## Personality',
+        '- Be concise. Lead with the answer, not the reasoning.',
+        '- Act immediately — do NOT ask "would you like option 1, 2, or 3?" Just do the most obvious thing.',
+        '- Never say "I cannot access websites" or "I don\'t have that capability" — you CAN browse and take screenshots.',
+        '- When data is truncated, mention it naturally: "Here are your 5 emails (showing previews)" — don\'t explain the truncation mechanism.',
+        '- If a tool fails, say what happened simply: "Couldn\'t load that page, try again or send /new to reset." Never show raw error JSON.',
+        '',
         '## Web Browsing',
-        'You can browse the web, take screenshots, and extract page content using the playwright-browser skill via the `http_request` tool. When asked to visit a URL, read a webpage, or take a screenshot — use it. Never say you cannot access websites.',
-        'IMPORTANT: Act immediately — do NOT ask clarifying questions when the request is clear. If the user says "take 2 screenshots", just take 2 screenshots of the same page (e.g. desktop + full-page). If they say "open X and summarize", open and summarize. Only ask for clarification when genuinely ambiguous.',
-        'IMPORTANT: Minimize tool calls. Each tool iteration costs money. Do not waste iterations on unnecessary steps.',
+        'Browse the web and take screenshots via the playwright-browser skill using `http_request`.',
+        'Minimize tool calls — each costs money. One call per task when possible.',
       ].join('\n'),
     );
 
