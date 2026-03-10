@@ -1,12 +1,12 @@
 import { FALLBACK_RATES } from '../pricing.service';
 
 describe('FALLBACK_RATES', () => {
-  it('uses Opus-tier input rate ($15/1M)', () => {
-    expect(FALLBACK_RATES.inputPer1M).toBe(15.0);
+  it('uses conservative input rate ($0.50/1M)', () => {
+    expect(FALLBACK_RATES.inputPer1M).toBe(0.5);
   });
 
-  it('uses Opus-tier output rate ($75/1M)', () => {
-    expect(FALLBACK_RATES.outputPer1M).toBe(75.0);
+  it('uses conservative output rate ($4.00/1M)', () => {
+    expect(FALLBACK_RATES.outputPer1M).toBe(4.0);
   });
 
   it('has non-zero cache read rate', () => {
@@ -40,13 +40,13 @@ describe('cost calculation formula', () => {
   });
 
   it('calculates input cost correctly', () => {
-    // 1M input tokens at $15/1M = $15
-    expect(calculateCost(1_000_000, 0, 0, 0, FALLBACK_RATES)).toBe(15.0);
+    // 1M input tokens at $0.50/1M = $0.50
+    expect(calculateCost(1_000_000, 0, 0, 0, FALLBACK_RATES)).toBe(0.5);
   });
 
   it('calculates output cost correctly', () => {
-    // 1M output tokens at $75/1M = $75
-    expect(calculateCost(0, 1_000_000, 0, 0, FALLBACK_RATES)).toBe(75.0);
+    // 1M output tokens at $4.00/1M = $4.00
+    expect(calculateCost(0, 1_000_000, 0, 0, FALLBACK_RATES)).toBe(4.0);
   });
 
   it('calculates combined cost correctly', () => {
@@ -73,16 +73,20 @@ describe('cost calculation formula', () => {
     expect(cost).toBeCloseTo(0.000003, 8);
   });
 
-  it('fallback rates are at least as expensive as Claude Sonnet pricing', () => {
-    const sonnetRates = {
-      inputPer1M: 3.0,
-      outputPer1M: 15.0,
-      cacheReadPer1M: 0.3,
-      cacheWritePer1M: 3.75,
+  it('fallback rates are at least 2x the cheapest model pricing', () => {
+    // Cheapest model: DeepSeek at ~$0.14/$0.28 input/output
+    // Fallback should be conservative enough to prevent under-billing
+    const cheapestRates = {
+      inputPer1M: 0.14,
+      outputPer1M: 0.28,
+      cacheReadPer1M: 0.014,
+      cacheWritePer1M: 0.14,
     };
-    expect(FALLBACK_RATES.inputPer1M).toBeGreaterThanOrEqual(sonnetRates.inputPer1M);
-    expect(FALLBACK_RATES.outputPer1M).toBeGreaterThanOrEqual(sonnetRates.outputPer1M);
-    expect(FALLBACK_RATES.cacheReadPer1M).toBeGreaterThanOrEqual(sonnetRates.cacheReadPer1M);
-    expect(FALLBACK_RATES.cacheWritePer1M).toBeGreaterThanOrEqual(sonnetRates.cacheWritePer1M);
+    expect(FALLBACK_RATES.inputPer1M).toBeGreaterThanOrEqual(cheapestRates.inputPer1M * 2);
+    expect(FALLBACK_RATES.outputPer1M).toBeGreaterThanOrEqual(cheapestRates.outputPer1M * 2);
+    expect(FALLBACK_RATES.cacheReadPer1M).toBeGreaterThanOrEqual(cheapestRates.cacheReadPer1M * 2);
+    expect(FALLBACK_RATES.cacheWritePer1M).toBeGreaterThanOrEqual(
+      cheapestRates.cacheWritePer1M * 2,
+    );
   });
 });
