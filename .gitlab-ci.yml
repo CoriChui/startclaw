@@ -207,6 +207,7 @@ deploy-api:
   image: docker:27
   before_script: []
   script:
+    - git config --global --add safe.directory /opt/startclaw
     - git -C /opt/startclaw pull origin main
     - docker compose -f /opt/startclaw/docker-compose.yml --profile production run --rm api
       services/api/node_modules/.bin/prisma migrate deploy --schema services/api/prisma/schema.prisma
