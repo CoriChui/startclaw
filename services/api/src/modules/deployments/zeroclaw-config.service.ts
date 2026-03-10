@@ -26,9 +26,9 @@ interface GenerateConfigResult {
 
 /** Model ID → OpenRouter model name mapping. All models route through OpenRouter. */
 const MODEL_MAP: Record<string, string> = {
-  claude: 'anthropic/claude-haiku-4.5',
-  gpt: 'openai/gpt-5-mini',
-  gemini: 'google/gemini-2.5-flash',
+  claude: 'anthropic/claude-sonnet-4',
+  gpt: 'openai/gpt-5',
+  gemini: 'google/gemini-2.5-pro',
   deepseek: 'deepseek/deepseek-v3.2',
 };
 
@@ -241,22 +241,12 @@ Returns: \`{"title": "...", "url": "...", "file": "/screenshots/screenshot_abc12
 
 ${screenshotInstructions}
 
-## Advanced: Run Playwright script (/execute)
-Only use when \`/navigate\` and \`/screenshot\` are insufficient (e.g. extracting links, clicking buttons).
-The script receives \`page\` (already open) and \`browser\`. Return the result at the end.
-\`\`\`
-POST http://playwright:3100/execute
-{"script": "await page.goto('https://example.com', {waitUntil:'domcontentloaded'}); return await page.evaluate(() => Array.from(document.querySelectorAll('a')).slice(0,50).map(a => ({text:a.innerText.trim(),href:a.href})));"}
-\`\`\`
-Returns: \`{"result": [{"text":"...", "href":"..."},...]}\`
-
 ## Rules
-- Always try \`/navigate\` first — it handles 90% of cases
-- Only use \`/screenshot\` when the user explicitly asks for a screenshot or image
-- Avoid \`/execute\` unless \`/navigate\` cannot get what you need
-- Do NOT guess CSS selectors — they cause timeouts
+- Use \`/navigate\` to read page content and \`/screenshot\` to capture images — these are the ONLY two endpoints available
+- Do NOT try to call any other endpoints — there are no others
 - Do NOT use shell commands (curl, python3, wget, etc.) — they are blocked
 - After taking a screenshot, reply IMMEDIATELY with the image. Do not make any more tool calls.
+- For multiple screenshots, call \`/screenshot\` once per URL and include all images in your reply.
 `;
 
     writeFileSync(join(skillDir, 'SKILL.md'), skillMd, 'utf-8');
