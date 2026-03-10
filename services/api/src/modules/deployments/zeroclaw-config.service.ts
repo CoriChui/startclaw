@@ -119,7 +119,7 @@ export class ZeroClawConfigService {
     // Agent settings: limit tool iterations to prevent runaway loops.
     // 10 is enough for most tasks (navigate + screenshot + reply). Each iteration
     // adds to context window, so fewer = cheaper. Was 20 but caused context overflow.
-    config['agent'] = { max_tool_iterations: 10 };
+    config['agent'] = { max_tool_iterations: 10, max_history_messages: 6 };
 
     // Skills: "full" inlines skill instructions in system prompt so the model doesn't
     // waste iterations discovering skills. open_skills require git — disabled.
