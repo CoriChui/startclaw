@@ -39,8 +39,9 @@ export class DockerService {
     // Docker only allows one network at creation time; connect additional networks after start.
     const container = await this.docker.createContainer({
       Image: options.imageName,
-      Cmd: ['daemon'],
+      Cmd: ['daemon', '--config-dir', '/zeroclaw-data/.zeroclaw'],
       name: options.name,
+      Env: ['ZEROCLAW_WORKSPACE=/zeroclaw-data/workspace'],
       ExposedPorts: { '42617/tcp': {} },
       HostConfig: {
         Memory: 128 * 1024 * 1024, // 128MB — ZeroClaw Rust binary idles at <5MB
