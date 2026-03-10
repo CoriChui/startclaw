@@ -55,7 +55,7 @@ export class TraceArchiverService {
 
   /** Archive completed turns from runtime-trace.jsonl into the session_turns table. */
   async archiveTurns(deploymentId: string, volumePath: string): Promise<number> {
-    const tracePath = join(volumePath, 'workspace', 'state', 'runtime-trace.jsonl');
+    const tracePath = join(volumePath, '.zeroclaw', 'workspace', 'state', 'runtime-trace.jsonl');
     if (!existsSync(tracePath)) return 0;
 
     let content: string;
@@ -199,7 +199,7 @@ export class TraceArchiverService {
 
   /** Read unarchived turns from the trace file (for live display before next cron run). */
   readLiveTurns(volumePath: string, archivedTurnIds: Set<string>): TurnAggregate[] {
-    const tracePath = join(volumePath, 'workspace', 'state', 'runtime-trace.jsonl');
+    const tracePath = join(volumePath, '.zeroclaw', 'workspace', 'state', 'runtime-trace.jsonl');
     if (!existsSync(tracePath)) return [];
 
     let content: string;
