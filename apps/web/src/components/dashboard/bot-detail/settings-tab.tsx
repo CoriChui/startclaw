@@ -3,19 +3,15 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Loader2 } from 'lucide-react';
-import type { Deployment, DeploymentResponse } from '@startclaw/shared';
+import type { DeploymentResponse } from '@startclaw/shared';
 
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
-import {
-  useModels,
-  useTemplates,
-  useUpdateDeployment,
-  useWorkspaceFiles,
-} from '@/lib/hooks/use-deployments';
+import { useModels, useTemplates, useUpdateDeployment } from '@/lib/hooks/use-deployments';
 import { ApiClientError } from '@/lib/api-client';
+import { cn } from '@/lib/utils';
 
 const editFormSchema = z
   .object({
@@ -96,24 +92,12 @@ const editFormSchema = z
 type EditFormValues = z.infer<typeof editFormSchema>;
 
 interface SettingsTabProps {
-  deployment: Deployment;
-}
-
-/** OpenClaw ships default SOUL.md / USER.md templates — treat them as empty. */
-const OPENCLAW_DEFAULT_PREFIXES = ['# SOUL.md', '# USER.md'];
-
-function stripDefaultContent(content: string): string {
-  const trimmed = content.trimStart();
-  if (OPENCLAW_DEFAULT_PREFIXES.some((prefix) => trimmed.startsWith(prefix))) {
-    return '';
-  }
-  return content;
+  deployment: DeploymentResponse;
 }
 
 export function SettingsTab({ deployment }: SettingsTabProps) {
   const { data: models } = useModels();
   const { data: templates } = useTemplates();
-  const { data: workspaceFiles } = useWorkspaceFiles(deployment.id);
   const updateMutation = useUpdateDeployment();
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -134,12 +118,12 @@ export function SettingsTab({ deployment }: SettingsTabProps) {
       userMd: '',
       platformToken: '',
       slackAppToken: '',
-      ownerChatId: (deployment as unknown as DeploymentResponse).ownerChatId ?? '',
+      ownerChatId: deployment.ownerChatId ?? '',
       _platform: deployment.platform,
     },
   });
 
-  const dep = deployment as unknown as DeploymentResponse;
+  const dep = deployment;
 
   // Reset form when deployment changes (e.g. after save + refetch)
   useEffect(() => {
@@ -147,8 +131,8 @@ export function SettingsTab({ deployment }: SettingsTabProps) {
       botName: deployment.botName,
       model: deployment.model,
       systemPrompt: deployment.systemPrompt ?? '',
-      soulMd: stripDefaultContent(workspaceFiles?.soulMd ?? ''),
-      userMd: stripDefaultContent(workspaceFiles?.userMd ?? ''),
+      soulMd: '',
+      userMd: '',
       platformToken: '',
       slackAppToken: '',
       ownerChatId: dep.ownerChatId ?? '',
@@ -160,7 +144,6 @@ export function SettingsTab({ deployment }: SettingsTabProps) {
     deployment.systemPrompt,
     deployment.platform,
     dep.ownerChatId,
-    workspaceFiles,
     reset,
   ]);
 
@@ -208,20 +191,27 @@ export function SettingsTab({ deployment }: SettingsTabProps) {
       {models && models.length > 0 && (
         <div className="space-y-2">
           <Label>AI Model</Label>
-          <div className="flex gap-3">
-            {models.map((m) => (
-              <label key={m.id} className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="radio"
-                  value={m.id}
-                  className="accent-primary"
-                  {...register('model')}
-                />
-                <span className="text-sm">
-                  {m.name} <span className="text-muted-foreground">· {m.provider}</span>
-                </span>
-              </label>
-            ))}
+          <div className="grid grid-cols-4 gap-2">
+            {models.map((m) => {
+              const isSelected = watch('model') === m.id;
+              return (
+                <label
+                  key={m.id}
+                  className={cn(
+                    'flex flex-col items-center gap-0.5 rounded-lg border p-3 cursor-pointer transition-colors text-center',
+                    isSelected
+                      ? 'border-primary bg-primary/5'
+                      : 'border-border hover:border-muted-foreground/50',
+                  )}
+                >
+                  <input type="radio" value={m.id} className="sr-only" {...register('model')} />
+                  <span className={cn('text-sm font-medium', isSelected && 'text-primary')}>
+                    {m.name}
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">{m.provider}</span>
+                </label>
+              );
+            })}
           </div>
           {errors.model && <p className="text-sm text-destructive">{errors.model.message}</p>}
         </div>

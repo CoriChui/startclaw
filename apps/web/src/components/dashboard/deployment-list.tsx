@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Loader2, DollarSign } from 'lucide-react';
+import { AlertTriangle, DollarSign } from 'lucide-react';
 import {
   TelegramIcon,
   DiscordIcon,
@@ -125,13 +125,36 @@ function DeploymentCard({
   );
 }
 
+function DeploymentCardSkeleton() {
+  return (
+    <Card>
+      <CardHeader className="flex flex-col gap-2 space-y-0 pb-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="h-5 w-32 animate-pulse rounded bg-muted" />
+        <div className="flex items-center gap-2">
+          <div className="h-5 w-20 animate-pulse rounded-full bg-muted" />
+          <div className="h-5 w-16 animate-pulse rounded-full bg-muted" />
+        </div>
+      </CardHeader>
+      <CardContent>
+        <div className="space-y-2">
+          <div className="h-4 w-24 animate-pulse rounded bg-muted" />
+          <div className="h-4 w-36 animate-pulse rounded bg-muted" />
+          <div className="h-4 w-28 animate-pulse rounded bg-muted" />
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function DeploymentList() {
   const { data: deployments, isLoading, error } = useDeployments();
 
   if (isLoading) {
     return (
-      <div className="flex justify-center items-center py-12">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <DeploymentCardSkeleton />
+        <DeploymentCardSkeleton />
+        <DeploymentCardSkeleton />
       </div>
     );
   }

@@ -1,14 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  ArrayMaxSize,
-  IsArray,
-  IsIn,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  Matches,
-  MaxLength,
-} from 'class-validator';
+import { IsIn, IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 
 export class CreateDeploymentDto {
   @ApiProperty()
@@ -32,10 +23,15 @@ export class CreateDeploymentDto {
   @IsString()
   slackAppToken?: string;
 
-  @ApiPropertyOptional({ enum: ['claude', 'gpt', 'gemini'], default: 'gpt' })
+  @ApiPropertyOptional({ example: '123456789012345' })
   @IsOptional()
   @IsString()
-  @IsIn(['claude', 'gpt', 'gemini'])
+  whatsappPhoneNumberId?: string;
+
+  @ApiPropertyOptional({ enum: ['claude', 'gpt', 'gemini', 'deepseek'], default: 'gpt' })
+  @IsOptional()
+  @IsString()
+  @IsIn(['claude', 'gpt', 'gemini', 'deepseek'])
   model?: string;
 
   @ApiPropertyOptional()
@@ -43,13 +39,6 @@ export class CreateDeploymentDto {
   @IsString()
   @MaxLength(4000)
   systemPrompt?: string;
-
-  @ApiPropertyOptional({ type: [String] })
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  @ArrayMaxSize(3)
-  skills?: string[];
 
   @ApiPropertyOptional({ example: '123456789' })
   @IsOptional()

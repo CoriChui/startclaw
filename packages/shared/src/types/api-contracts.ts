@@ -1,3 +1,5 @@
+import type { DeploymentStatus, Platform } from './enums.js';
+
 // ── Request contracts ────────────────────────────────────────────────
 
 export interface CreateDeploymentRequest {
@@ -7,7 +9,6 @@ export interface CreateDeploymentRequest {
   slackAppToken?: string;
   model: string;
   systemPrompt?: string;
-  skills?: string[];
   ownerChatId?: string;
 }
 
@@ -15,7 +16,6 @@ export interface UpdateDeploymentRequest {
   botName?: string;
   model?: string;
   systemPrompt?: string | null;
-  skills?: string[];
   soulMd?: string | null;
   agentsMd?: string | null;
   toolsMd?: string | null;
@@ -30,12 +30,10 @@ export interface UpdateDeploymentRequest {
 export interface DeploymentResponse {
   id: string;
   botName: string;
-  platform: string;
+  platform: Platform;
   model: string;
-  status: string;
-  skills: string[];
+  status: DeploymentStatus;
   webhookUrl: string | null;
-  lastSkillsChangedAt: string | null;
   createdAt: string;
   updatedAt: string;
   systemPrompt: string | null;
@@ -129,6 +127,53 @@ export interface PromptTemplateResponse {
   content: string;
   category: string;
   sortOrder: number;
+}
+
+export interface SkillInfo {
+  name: string;
+  version: string | null;
+  description: string | null;
+}
+
+export interface InstallSkillRequest {
+  source: string;
+}
+
+export interface CatalogSkillResponse {
+  name: string;
+  description: string;
+  author: string;
+  category: string;
+  url: string;
+}
+
+export interface ToolUsageStat {
+  tool: string;
+  count: number;
+  lastUsedAt: string;
+}
+
+export interface SessionToolCall {
+  tool: string;
+  arguments: string;
+  output: string;
+  success: boolean;
+  durationMs: number;
+}
+
+export interface SessionTurnResponse {
+  turnId: string;
+  timestamp: string;
+  sender: string;
+  userMessage: string;
+  botResponse: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  durationMs: number;
+  toolCalls: SessionToolCall[];
+  iterations: number;
+  success: boolean;
 }
 
 export interface AdminDeploymentResponse extends DeploymentResponse {

@@ -355,7 +355,7 @@ function SubscriptionFooter({
     <div className="pt-3 border-t border-border flex items-center justify-between gap-3">
       <div className="flex items-center gap-3 min-w-0">
         <div className="flex items-center gap-1.5">
-          <span className="text-sm font-medium">$49/mo</span>
+          <span className="text-sm font-medium">$15/mo</span>
           <SubscriptionBadge subscription={subscription} />
         </div>
         <span className="text-xs text-muted-foreground flex items-center gap-1 shrink-0">

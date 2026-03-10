@@ -740,26 +740,19 @@ export class BillingService {
   /** Resolve a Stripe price ID to a human-readable plan name. */
   private getPlanName(priceId: string): string {
     const proPriceId = this.configService.get('stripe.proPriceId', { infer: true });
-    const enterprisePriceId = this.configService.get('stripe.enterprisePriceId', { infer: true });
     if (priceId === proPriceId) return 'Pro';
-    if (priceId === enterprisePriceId) return 'Enterprise';
     return 'Subscription';
   }
 
   /** Resolve a Stripe price ID to the plan price in cents. */
-  private getPlanPrice(priceId: string): number {
-    const proPriceId = this.configService.get('stripe.proPriceId', { infer: true });
-    const enterprisePriceId = this.configService.get('stripe.enterprisePriceId', { infer: true });
-    if (priceId === proPriceId) return 4900;
-    if (priceId === enterprisePriceId) return 9900;
-    return 4900; // fallback
+  private getPlanPrice(_priceId: string): number {
+    return 1500;
   }
 
   /** Validate that the price ID matches a known plan. */
   private validatePriceId(priceId: string): void {
     const proPriceId = this.configService.get('stripe.proPriceId', { infer: true });
-    const enterprisePriceId = this.configService.get('stripe.enterprisePriceId', { infer: true });
-    const allowedPriceIds = [proPriceId, enterprisePriceId].filter(Boolean);
+    const allowedPriceIds = [proPriceId].filter(Boolean);
 
     if (!allowedPriceIds.includes(priceId)) {
       this.logger.error(

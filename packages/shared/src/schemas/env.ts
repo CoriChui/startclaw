@@ -20,10 +20,8 @@ export const ApiEnvSchema = z.object({
   STRIPE_TOPUP_10_PRICE_ID: z.string().optional(),
   STRIPE_TOPUP_20_PRICE_ID: z.string().optional(),
 
-  // AI Provider API Keys (platform-managed)
-  OPENAI_API_KEY: z.string().optional(),
-  ANTHROPIC_API_KEY: z.string().optional(),
-  GOOGLE_AI_API_KEY: z.string().optional(),
+  // AI Provider API Keys (platform-managed via OpenRouter)
+  OPENROUTER_API_KEY: z.string().optional(),
 
   // Encryption
   ENCRYPTION_KEY: z.string().min(1, 'ENCRYPTION_KEY is required'),
@@ -31,12 +29,18 @@ export const ApiEnvSchema = z.object({
   // Telegram
   TELEGRAM_WEBHOOK_BASE_URL: z.string().optional(),
 
-  // OpenClaw Bot
-  OPENCLAW_BOT_IMAGE: z.string().default('openclaw-bot:latest'),
-  OPENCLAW_DATA_DIR: z.string().default('/var/lib/startclaw/bots'),
+  // ZeroClaw Bot
+  ZEROCLAW_BOT_IMAGE: z.string().default('ghcr.io/zeroclaw-labs/zeroclaw:main'),
+  ZEROCLAW_DATA_DIR: z.string().default('/var/lib/startclaw/bots'),
+
+  // Composio (optional)
+  COMPOSIO_API_KEY: z.string().optional(),
 
   // Brave Search (optional)
   BRAVE_API_KEY: z.string().optional(),
+
+  // Playwright Sidecar (optional — shared browser automation)
+  PLAYWRIGHT_SIDECAR_TOKEN: z.string().optional(),
 
   // Admin Bot (optional)
   ADMIN_BOT_TOKEN: z.string().optional(),
@@ -50,6 +54,14 @@ export const ApiEnvSchema = z.object({
   // GA4 Measurement Protocol (optional — server-side events)
   GA4_MEASUREMENT_ID: z.string().optional(),
   GA4_API_SECRET: z.string().optional(),
+
+  // WhatsApp Embedded Signup (optional — Cloud API onboarding)
+  WHATSAPP_APP_ID: z.string().optional(),
+  WHATSAPP_APP_SECRET: z.string().optional(),
+  WHATSAPP_CONFIG_ID: z.string().optional(),
+
+  // GitHub (optional — authenticated API for skills catalog)
+  GITHUB_TOKEN: z.string().optional(),
 
   // Google Ads Conversions API (optional — server-side offline conversions)
   GOOGLE_ADS_CUSTOMER_ID: z.string().optional(),
@@ -76,6 +88,8 @@ export const WebEnvSchema = z.object({
   VITE_STRIPE_PRO_PRICE_ID: z.string().min(1, 'VITE_STRIPE_PRO_PRICE_ID is required'),
   VITE_STRIPE_ENTERPRISE_PRICE_ID: z.string().optional(),
   VITE_CRISP_WEBSITE_ID: z.string().optional(),
+  VITE_WHATSAPP_APP_ID: z.string().optional(),
+  VITE_WHATSAPP_CONFIG_ID: z.string().optional(),
 });
 
 export type WebEnv = z.infer<typeof WebEnvSchema>;

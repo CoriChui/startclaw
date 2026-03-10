@@ -1,7 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
-  ArrayMaxSize,
-  IsArray,
   IsIn,
   IsNotEmpty,
   IsOptional,
@@ -18,10 +16,10 @@ export class UpdateDeploymentDto {
   @MaxLength(64)
   botName?: string;
 
-  @ApiPropertyOptional({ enum: ['claude', 'gpt', 'gemini'] })
+  @ApiPropertyOptional({ enum: ['claude', 'gpt', 'gemini', 'deepseek'] })
   @IsOptional()
   @IsString()
-  @IsIn(['claude', 'gpt', 'gemini'])
+  @IsIn(['claude', 'gpt', 'gemini', 'deepseek'])
   model?: string;
 
   @ApiPropertyOptional()
@@ -30,13 +28,6 @@ export class UpdateDeploymentDto {
   @IsString()
   @MaxLength(4000)
   systemPrompt?: string | null;
-
-  @ApiPropertyOptional({ type: [String] })
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  @ArrayMaxSize(3)
-  skills?: string[];
 
   @ApiPropertyOptional()
   @ValidateIf((_o, value) => value !== null)

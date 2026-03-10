@@ -5,6 +5,8 @@ import { UsageController } from './usage.controller.js';
 import { NotificationService } from './notification.service.js';
 import { PricingService } from './pricing.service.js';
 import { PricingCronService } from './pricing-cron.service.js';
+import { ZeroClawUsageService } from './zeroclaw-usage.service.js';
+import { TraceArchiverService } from './trace-archiver.service.js';
 import { DeploymentsModule } from '../deployments/deployments.module.js';
 
 @Module({
@@ -16,7 +18,9 @@ import { DeploymentsModule } from '../deployments/deployments.module.js';
     NotificationService,
     PricingService,
     PricingCronService,
+    ZeroClawUsageService,
+    TraceArchiverService,
   ],
-  exports: [UsageService, PricingService],
+  exports: [UsageService, PricingService, TraceArchiverService],
 })
 export class UsageModule {}

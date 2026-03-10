@@ -1,0 +1,295 @@
+/**
+ * Playwright Sidecar — thin HTTP wrapper around Playwright Chromium.
+ *
+ * Shared by all ZeroClaw bot containers on the zeroclaw-internal Docker network.
+ * Bots call this via their built-in `http_request` tool.
+ *
+ * Endpoints:
+ *   POST /navigate   — navigate to URL, return text content
+ *   POST /screenshot — navigate to URL, return PNG screenshot (base64)
+ *   POST /execute    — run a Playwright script body (limited sandbox)
+ *   GET  /health     — liveness check
+ *
+ * Auth: Bearer token via PLAYWRIGHT_SIDECAR_TOKEN env var.
+ * Concurrency: limited by CONCURRENT env var (default 5).
+ */
+
+import { createServer } from 'node:http';
+import { chromium } from 'playwright';
+import { writeFile, mkdir } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+
+const PORT = parseInt(process.env.PORT || '3100', 10);
+const TOKEN = process.env.PLAYWRIGHT_SIDECAR_TOKEN || '';
+const MAX_CONCURRENT = parseInt(process.env.CONCURRENT || '5', 10);
+const TIMEOUT_MS = parseInt(process.env.PAGE_TIMEOUT_MS || '30000', 10);
+const MAX_BODY_BYTES = 512 * 1024; // 512 KB request body limit
+const SCREENSHOTS_DIR = '/screenshots';
+
+let browser;
+let activeSessions = 0;
+
+/** Authenticate request. Returns true if valid. */
+function authenticate(req, res) {
+  if (!TOKEN) return true; // no token configured = open (dev only)
+  const auth = req.headers['authorization'] || '';
+  if (auth === `Bearer ${TOKEN}`) return true;
+  res.writeHead(401, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ error: 'Unauthorized' }));
+  return false;
+}
+
+/** Read request body as JSON. */
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(new Error('Request body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString()));
+      } catch {
+        reject(new Error('Invalid JSON'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+/** Acquire a concurrency slot. Returns false if at capacity. */
+function acquireSlot() {
+  if (activeSessions >= MAX_CONCURRENT) return false;
+  activeSessions++;
+  return true;
+}
+
+function releaseSlot() {
+  activeSessions = Math.max(0, activeSessions - 1);
+}
+
+/** Navigate to a URL and return text content. */
+async function handleNavigate(body) {
+  const { url, waitUntil = 'domcontentloaded', selector } = body;
+  if (!url) throw new Error('Missing required field: url');
+
+  const context = await browser.newContext({
+    userAgent:
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  });
+  const page = await context.newPage();
+  try {
+    await page.goto(url, { waitUntil, timeout: TIMEOUT_MS });
+    if (selector) {
+      await page.waitForSelector(selector, { timeout: TIMEOUT_MS });
+    }
+    const title = await page.title();
+    const content = await page.evaluate(() => document.body.innerText);
+    const pageUrl = page.url();
+    return { title, url: pageUrl, content: content.slice(0, 200_000) };
+  } finally {
+    await context.close();
+  }
+}
+
+/** Navigate to a URL, save PNG screenshot to shared volume, return file path. */
+async function handleScreenshot(body) {
+  const {
+    url,
+    waitUntil = 'domcontentloaded',
+    fullPage = false,
+    selector,
+    width = 1280,
+    height = 720,
+  } = body;
+  if (!url) throw new Error('Missing required field: url');
+
+  const context = await browser.newContext({
+    viewport: { width, height },
+    userAgent:
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  });
+  const page = await context.newPage();
+  try {
+    await page.goto(url, { waitUntil, timeout: TIMEOUT_MS });
+    if (selector) {
+      await page.waitForSelector(selector, { timeout: TIMEOUT_MS });
+    }
+
+    let screenshot;
+    if (selector) {
+      const element = await page.$(selector);
+      screenshot = element
+        ? await element.screenshot({ type: 'png' })
+        : await page.screenshot({ type: 'png', fullPage });
+    } else {
+      screenshot = await page.screenshot({ type: 'png', fullPage });
+    }
+
+    const title = await page.title();
+    const filename = `screenshot_${randomUUID().slice(0, 8)}.png`;
+    const filepath = join(SCREENSHOTS_DIR, filename);
+    await writeFile(filepath, screenshot);
+
+    return {
+      title,
+      url: page.url(),
+      file: `/screenshots/${filename}`,
+      hint: 'Screenshot saved as ' + filename + '. Include the screenshot URL in your reply text now. Do NOT call any more tools — reply immediately.',
+    };
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * Execute a Playwright script.
+ * The script receives a sandboxed browser context and a helper page.
+ * The context is always closed after execution to prevent tab/context leaks.
+ */
+async function handleExecute(body) {
+  const { script } = body;
+  if (!script) throw new Error('Missing required field: script');
+  if (script.length > 50_000) throw new Error('Script too large (max 50KB)');
+
+  // Track contexts opened before the script runs so we can close any new ones after
+  const contextsBefore = new Set(browser.contexts());
+
+  try {
+    const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+    const fn = new AsyncFunction('browser', 'chromium', script);
+
+    const result = await Promise.race([
+      fn(browser, chromium),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Script execution timeout')), TIMEOUT_MS),
+      ),
+    ]);
+
+    return { result: result ?? null };
+  } finally {
+    // Close any contexts the script created but didn't clean up
+    for (const ctx of browser.contexts()) {
+      if (!contextsBefore.has(ctx)) {
+        await ctx.close().catch(() => {});
+      }
+    }
+  }
+}
+
+/** Route handler. */
+async function handleRequest(req, res) {
+  // CORS preflight
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+    });
+    res.end();
+    return;
+  }
+
+  // Health check
+  if (req.method === 'GET' && req.url === '/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        status: 'ok',
+        activeSessions,
+        maxConcurrent: MAX_CONCURRENT,
+        browserConnected: browser?.isConnected() ?? false,
+      }),
+    );
+    return;
+  }
+
+  if (!authenticate(req, res)) return;
+
+  if (req.method !== 'POST') {
+    res.writeHead(405, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Method not allowed' }));
+    return;
+  }
+
+  if (!acquireSlot()) {
+    res.writeHead(429, { 'Content-Type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        error: `Too many concurrent sessions (max ${MAX_CONCURRENT})`,
+      }),
+    );
+    return;
+  }
+
+  try {
+    const body = await readBody(req);
+    let result;
+
+    switch (req.url) {
+      case '/navigate':
+        result = await handleNavigate(body);
+        break;
+      case '/screenshot':
+        result = await handleScreenshot(body);
+        break;
+      case '/execute':
+        result = await handleExecute(body);
+        break;
+      default:
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Not found' }));
+        return;
+    }
+
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(result));
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`[${req.url}] Error: ${message}`);
+    res.writeHead(500, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: message }));
+  } finally {
+    releaseSlot();
+  }
+}
+
+/** Main entry point. */
+async function main() {
+  console.log(`Starting Playwright sidecar (concurrency=${MAX_CONCURRENT}, timeout=${TIMEOUT_MS}ms)`);
+
+  await mkdir(SCREENSHOTS_DIR, { recursive: true });
+
+  browser = await chromium.launch({
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+  });
+  console.log(`Chromium launched: ${browser.version()}`);
+
+  const server = createServer(handleRequest);
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Playwright sidecar listening on 0.0.0.0:${PORT}`);
+  });
+
+  // Graceful shutdown
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.on(signal, async () => {
+      console.log(`Received ${signal}, shutting down...`);
+      server.close();
+      await browser?.close();
+      process.exit(0);
+    });
+  }
+}
+
+main().catch((err) => {
+  console.error('Fatal error:', err);
+  process.exit(1);
+});

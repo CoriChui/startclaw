@@ -200,20 +200,6 @@ build-web:
         - packages/shared/**/*
         - pnpm-lock.yaml
 
-build-bot:
-  stage: build
-  image: docker:27
-  before_script: []
-  script:
-    - docker build -f bot/Dockerfile
-      --cache-from openclaw-bot:latest
-      -t openclaw-bot:$CI_COMMIT_SHORT_SHA
-      -t openclaw-bot:latest ./bot/
-  rules:
-    - if: $CI_COMMIT_BRANCH == "main"
-      changes:
-        - bot/**/*
-
 # ── Deploy stage (waits for ALL build jobs to pass) ───────────────
 
 deploy-api:
@@ -256,17 +242,3 @@ deploy-web:
   environment:
     name: production/web
     url: https://app.startclaw.ai
-
-deploy-bot:
-  stage: deploy
-  image: alpine:latest
-  before_script: []
-  script:
-    - echo "Bot image openclaw-bot:$CI_COMMIT_SHORT_SHA tagged as latest."
-    - echo "New bot containers will use the updated image on next deployment."
-  rules:
-    - if: $CI_COMMIT_BRANCH == "main"
-      changes:
-        - bot/**/*
-  environment:
-    name: production/bot

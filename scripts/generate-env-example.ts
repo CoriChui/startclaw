@@ -78,7 +78,7 @@ const API_SECTIONS: Record<string, string[]> = {
   ],
   '# Encryption': ['ENCRYPTION_KEY'],
   '# Telegram': ['TELEGRAM_WEBHOOK_BASE_URL'],
-  '# OpenClaw Bot': ['OPENCLAW_BOT_IMAGE', 'OPENCLAW_DATA_DIR'],
+  '# ZeroClaw Bot': ['ZEROCLAW_BOT_IMAGE', 'ZEROCLAW_DATA_DIR'],
   '# Brave Search (optional)': ['BRAVE_API_KEY'],
   '# Server': ['PORT', 'NODE_ENV', 'FRONTEND_URL', 'LOG_LEVEL'],
 };
