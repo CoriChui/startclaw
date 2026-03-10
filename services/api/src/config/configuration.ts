@@ -35,7 +35,6 @@ export interface AppConfig {
     secretKey: string;
     webhookSecret: string;
     proPriceId: string;
-    enterprisePriceId: string;
     topup5PriceId: string;
     topup10PriceId: string;
     topup20PriceId: string;
@@ -101,7 +100,6 @@ export const configuration = (): AppConfig => {
       secretKey: env.STRIPE_SECRET_KEY,
       webhookSecret: env.STRIPE_WEBHOOK_SECRET,
       proPriceId: env.STRIPE_PRO_PRICE_ID,
-      enterprisePriceId: env.STRIPE_ENTERPRISE_PRICE_ID ?? '',
       topup5PriceId: env.STRIPE_TOPUP_5_PRICE_ID ?? '',
       topup10PriceId: env.STRIPE_TOPUP_10_PRICE_ID ?? '',
       topup20PriceId: env.STRIPE_TOPUP_20_PRICE_ID ?? '',

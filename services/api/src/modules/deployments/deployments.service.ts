@@ -1165,8 +1165,8 @@ export class DeploymentsService {
 
   /**
    * Convert a GitHub tree URL to a raw content URL for SKILL.md.
-   * e.g. https://github.com/openclaw/skills/tree/main/skills/author/name/SKILL.md
-   *    → https://raw.githubusercontent.com/openclaw/skills/main/skills/author/name/SKILL.md
+   * e.g. https://github.com/zeroclaw/skills/tree/main/skills/author/name/SKILL.md
+   *    → https://raw.githubusercontent.com/zeroclaw/skills/main/skills/author/name/SKILL.md
    */
   private toRawSkillUrl(source: string): string | null {
     const match = source.match(
