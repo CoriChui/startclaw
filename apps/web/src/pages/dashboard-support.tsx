@@ -5,7 +5,6 @@ import {
   DollarSign,
   Cpu,
   ChevronDown,
-  Puzzle,
   FileText,
   Clock,
 } from 'lucide-react';
@@ -48,8 +47,8 @@ export default function SupportPage() {
             title="Getting Started"
           >
             <p>
-              StartClaw lets you deploy AI-powered chatbots to Telegram, Discord, WhatsApp, and
-              Slack in one click. No coding required — just configure and deploy.
+              StartClaw lets you deploy AI-powered chatbots to Telegram, Discord, and Slack in one
+              click. No coding required — just configure and deploy.
             </p>
 
             <div>
@@ -59,7 +58,7 @@ export default function SupportPage() {
                 <li>Click &quot;Deploy New Bot&quot; on the dashboard</li>
                 <li>Choose a platform and provide the required credentials</li>
                 <li>Select an AI model and optionally set a system prompt</li>
-                <li>Subscribe to activate your bot ($49/mo per bot)</li>
+                <li>Subscribe to activate your bot ($15/mo per bot)</li>
                 <li>Your bot is live — start chatting!</li>
               </ol>
             </div>
@@ -77,10 +76,6 @@ export default function SupportPage() {
                   discord.com/developers, add a bot, and copy the token
                 </li>
                 <li>
-                  <strong className="text-foreground">WhatsApp:</strong> Deploy your bot, then scan
-                  the QR code shown in the dashboard to link your WhatsApp account
-                </li>
-                <li>
                   <strong className="text-foreground">Slack:</strong> Create a Slack app, enable
                   Socket Mode, generate an App-Level Token (xapp-...), and paste it during setup
                 </li>
@@ -94,7 +89,8 @@ export default function SupportPage() {
           >
             <p>
               Each bot requires its own subscription at{' '}
-              <strong className="text-foreground">$49/month</strong>, billed through Stripe.
+              <strong className="text-foreground">$15/month</strong> (includes $3 in AI token
+              credits), billed through Stripe.
             </p>
 
             <div>
@@ -132,8 +128,8 @@ export default function SupportPage() {
             title="Usage Limits"
           >
             <p>
-              Each bot includes a{' '}
-              <strong className="text-foreground">$15/month AI usage limit</strong>. Usage is
+              Each bot includes{' '}
+              <strong className="text-foreground">$3/month in AI token credits</strong>. Usage is
               tracked based on the number of tokens your bot processes.
             </p>
 
@@ -171,8 +167,8 @@ export default function SupportPage() {
             title="Top-Up Credits"
           >
             <p>
-              When your bot approaches or hits the $15/month usage limit, you can purchase one-time
-              top-up credit packs to extend it.
+              Purchase one-time top-up credit packs at any time to extend your bot&apos;s token
+              budget.
             </p>
 
             <div>
@@ -187,12 +183,10 @@ export default function SupportPage() {
             <div>
               <p className="font-medium text-foreground mb-1">How it works</p>
               <ol className="list-decimal list-inside space-y-0.5">
-                <li>
-                  When usage reaches 80% (or bot is stopped), top-up buttons appear on your bot card
-                </li>
+                <li>Top-up buttons are always available in the bot&apos;s Overview tab</li>
                 <li>Click +$5, +$10, or +$20 to open Stripe Checkout</li>
                 <li>Complete the one-time payment</li>
-                <li>Your limit increases immediately (e.g. $15 + $10 bonus = $25 total)</li>
+                <li>Your limit increases immediately (e.g. $3 + $10 bonus = $13 total)</li>
                 <li>If your bot was stopped, it auto-restarts after purchase</li>
               </ol>
             </div>
@@ -213,7 +207,7 @@ export default function SupportPage() {
             title="Supported AI Models"
           >
             <p>
-              StartClaw supports leading AI models from three providers. Choose the best fit for
+              StartClaw supports leading AI models from multiple providers. Choose the best fit for
               your bot&apos;s needs when deploying.
             </p>
 
@@ -232,6 +226,10 @@ export default function SupportPage() {
                   <strong className="text-foreground">Gemini</strong> (Google) — Strong multilingual
                   capabilities and multimodal support
                 </li>
+                <li>
+                  <strong className="text-foreground">DeepSeek</strong> — Cost-effective model with
+                  strong reasoning capabilities
+                </li>
               </ul>
             </div>
 
@@ -239,58 +237,16 @@ export default function SupportPage() {
               <p className="font-medium text-foreground mb-1">Cost per model</p>
               <p>
                 Different models have different token costs, which affects how quickly you use your
-                $15 monthly limit:
+                $3 included token budget. More cost-effective models like DeepSeek and Gemini give
+                you more conversations per dollar, while Claude excels in quality and nuance.
               </p>
-              <ul className="list-disc list-inside space-y-0.5 mt-1">
-                <li>
-                  <strong className="text-foreground">Claude:</strong> $5.00 / $25.00 per 1M tokens
-                  (input / output)
-                </li>
-                <li>
-                  <strong className="text-foreground">GPT:</strong> $1.75 / $14.00 per 1M tokens
-                  (input / output)
-                </li>
-                <li>
-                  <strong className="text-foreground">Gemini:</strong> $2.00 / $12.00 per 1M tokens
-                  (input / output)
-                </li>
-              </ul>
             </div>
 
             <div>
               <p className="font-medium text-foreground mb-1">Choosing a model</p>
               <p>
-                GPT and Gemini offer more conversations per dollar due to lower token costs. Claude
-                excels in quality and nuance. You can change your model in the bot Settings tab.
-              </p>
-            </div>
-          </KbArticle>
-
-          <KbArticle
-            icon={<Puzzle className="h-4 w-4 text-muted-foreground" />}
-            title="Skills & ClawHub"
-          >
-            <p>
-              Skills are pre-built capabilities you can add to your bot from the{' '}
-              <strong className="text-foreground">ClawHub</strong> marketplace. They extend what
-              your bot can do without any coding.
-            </p>
-
-            <div>
-              <p className="font-medium text-foreground mb-1">How it works</p>
-              <ol className="list-decimal list-inside space-y-0.5">
-                <li>Open your bot and go to the Skills tab</li>
-                <li>Browse available skills in ClawHub</li>
-                <li>Click Install to add a skill — the bot restarts automatically</li>
-                <li>Remove skills anytime by clicking Uninstall</li>
-              </ol>
-            </div>
-
-            <div>
-              <p className="font-medium text-foreground mb-1">Example skills</p>
-              <p>
-                Skills can give your bot web search, image generation, file analysis, weather
-                lookups, and more. New skills are added regularly.
+                You can change your model at any time in the bot Settings tab. Experiment to find
+                the best balance of quality and cost for your use case.
               </p>
             </div>
           </KbArticle>
@@ -300,24 +256,25 @@ export default function SupportPage() {
             title="Workspace Files"
           >
             <p>
-              Workspace files let you customize your bot&apos;s personality, knowledge, and
-              behavior. Edit them in the bot Settings tab under Workspace.
+              Customize your bot&apos;s personality and knowledge through the Settings tab. Your bot
+              uses three workspace files behind the scenes.
             </p>
 
             <div>
-              <p className="font-medium text-foreground mb-1">Available files</p>
+              <p className="font-medium text-foreground mb-1">Editable in Settings</p>
               <ul className="list-disc list-inside space-y-0.5">
                 <li>
-                  <strong className="text-foreground">SOUL.md</strong> — Defines your bot&apos;s
-                  personality, tone, and character traits
+                  <strong className="text-foreground">Bot Instructions</strong> — The main system
+                  prompt that tells your bot what to do and how to behave
                 </li>
                 <li>
-                  <strong className="text-foreground">KNOWLEDGE.md</strong> — Custom knowledge base
-                  with facts, FAQs, and reference material your bot can use
+                  <strong className="text-foreground">Personality</strong> — Defines your bot&apos;s
+                  tone, style, and boundaries (saved as IDENTITY.md)
                 </li>
                 <li>
-                  <strong className="text-foreground">INSTRUCTIONS.md</strong> — Behavioral rules
-                  and response guidelines for specific situations
+                  <strong className="text-foreground">Business Context</strong> — Give your bot
+                  context about you or your business — product info, FAQs, pricing (saved as
+                  USER.md)
                 </li>
               </ul>
             </div>
@@ -325,14 +282,13 @@ export default function SupportPage() {
             <div>
               <p className="font-medium text-foreground mb-1">Tips</p>
               <ul className="list-disc list-inside space-y-0.5">
-                <li>Use SOUL.md to set a consistent persona across all conversations</li>
                 <li>
-                  Put product info, pricing tables, or FAQs in KNOWLEDGE.md so your bot can
-                  reference them
+                  Use Personality to set a consistent persona like &quot;friendly and concise&quot;
+                  or &quot;never discuss competitors&quot;
                 </li>
                 <li>
-                  Use INSTRUCTIONS.md for rules like &quot;always respond in English&quot; or
-                  &quot;never discuss competitors&quot;
+                  Put product info, pricing tables, or FAQs in Business Context so your bot can
+                  reference them
                 </li>
                 <li>Changes take effect after the bot restarts</li>
               </ul>

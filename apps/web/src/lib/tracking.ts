@@ -1,3 +1,5 @@
+const analyticsEnabled = import.meta.env.VITE_ANALYTICS_ENABLED !== 'false';
+
 export const GA4_ID = 'G-CMBEFV9ZW3';
 export const GOOGLE_ADS_ID = 'AW-17984095556';
 export const META_PIXEL_ID = '1644404593234503';
@@ -10,6 +12,7 @@ export const CONVERSION_LABELS = {
 
 /** Fire GA4 page_view + Meta Pixel PageView on SPA route changes. */
 export function trackPageView(url: string): void {
+  if (!analyticsEnabled) return;
   if (typeof gtag === 'function') {
     gtag('config', GA4_ID, { page_path: url });
   }
@@ -23,6 +26,7 @@ export function trackPageView(url: string): void {
  * Call after successful login or signup.
  */
 export function identifyUser(email: string, userId: string): void {
+  if (!analyticsEnabled) return;
   // Meta Pixel — Advanced Matching: re-init with user data for better Pixel-side matching
   if (typeof fbq === 'function') {
     fbq('init', META_PIXEL_ID, { em: email });
@@ -41,6 +45,7 @@ export function identifyUser(email: string, userId: string): void {
 
 /** Clear tracking identity on logout. */
 export function clearUserData(): void {
+  if (!analyticsEnabled) return;
   if (typeof gtag === 'function') {
     gtag('config', GA4_ID, { user_id: undefined });
   }

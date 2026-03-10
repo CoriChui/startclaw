@@ -1,13 +1,17 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { resolve } from 'node:path';
 import Docker from 'dockerode';
 
 interface CreateContainerOptions {
   imageName: string;
-  envVars: Record<string, string>;
   name: string;
-  volumePath?: string;
+  dataDir: string;
+  deploymentId: string;
   networkName?: string;
 }
+
+/** Shared Docker network name for API ↔ bot container communication. */
+export const ZEROCLAW_INTERNAL_NETWORK = 'zeroclaw-internal';
 
 @Injectable()
 export class DockerService {
@@ -18,56 +22,63 @@ export class DockerService {
     this.docker = new Docker();
   }
 
-  private static readonly SENSITIVE_ENV_KEYS = new Set([
-    'PLATFORM_TOKEN',
-    'AI_API_KEY',
-    'OPENAI_API_KEY',
-    'ANTHROPIC_API_KEY',
-    'GEMINI_API_KEY',
-    'SLACK_APP_TOKEN',
-    'BRAVE_API_KEY',
-    'SYSTEM_PROMPT',
-  ]);
-
-  private sanitizeEnvVars(envVars: Record<string, string>): Record<string, string> {
-    const sanitized: Record<string, string> = {};
-    for (const [key, value] of Object.entries(envVars)) {
-      sanitized[key] = DockerService.SENSITIVE_ENV_KEYS.has(key) ? '***' : value;
-    }
-    return sanitized;
+  /** Ensure the shared internal network exists so the API can reach bot containers. */
+  async ensureInternalNetwork(): Promise<void> {
+    await this.createNetwork(ZEROCLAW_INTERNAL_NETWORK);
   }
 
-  /** Create and start a Docker container with resource limits. */
+  /** Create and start a ZeroClaw bot container with resource limits. */
   async createContainer(options: CreateContainerOptions): Promise<{ containerId: string }> {
-    this.logger.debug(
-      `Creating container ${options.name} with image=${options.imageName}, env=${JSON.stringify(this.sanitizeEnvVars(options.envVars))}`,
-    );
+    this.logger.debug(`Creating container ${options.name} with image=${options.imageName}`);
 
-    const binds: string[] = [];
-    if (options.volumePath) {
-      binds.push(`${options.volumePath}:/home/botuser/.openclaw`);
-    }
+    const bindPath = `${resolve(options.dataDir, options.deploymentId)}:/zeroclaw-data`;
+    const screenshotsDir = resolve(options.dataDir, '..', 'screenshots');
+    // Mount inside workspace so channel adapters' workspace-path validation allows attachments
+    const screenshotsBind = `${screenshotsDir}:/zeroclaw-data/workspace/screenshots:ro`;
 
+    // Docker only allows one network at creation time; connect additional networks after start.
     const container = await this.docker.createContainer({
       Image: options.imageName,
-      Env: Object.entries(options.envVars).map(([k, v]) => `${k}=${v}`),
+      Cmd: ['daemon'],
       name: options.name,
+      ExposedPorts: { '42617/tcp': {} },
       HostConfig: {
-        Memory: 6 * 1024 * 1024 * 1024, // 6GB — Chrome + gateway need headroom
-        NanoCpus: 1 * 1e9, // 1 CPU
-        ShmSize: 256 * 1024 * 1024, // 256MB — Chrome needs >64MB default for browser tool
+        Memory: 128 * 1024 * 1024, // 128MB — ZeroClaw Rust binary idles at <5MB
+        NanoCpus: 250_000_000, // 0.25 CPU
         RestartPolicy: { Name: 'always' },
-        Binds: binds.length > 0 ? binds : undefined,
+        Binds: [bindPath, screenshotsBind],
+        PortBindings: { '42617/tcp': [{ HostPort: '0' }] },
       },
-      ...(options.networkName
-        ? { NetworkingConfig: { EndpointsConfig: { [options.networkName]: {} } } }
-        : {}),
+      NetworkingConfig: {
+        EndpointsConfig: { [ZEROCLAW_INTERNAL_NETWORK]: {} },
+      },
     });
+
+    // Connect to the per-deployment isolated network before starting
+    if (options.networkName) {
+      const network = this.docker.getNetwork(options.networkName);
+      await network.connect({ Container: container.id });
+    }
 
     await container.start();
     this.logger.log(`Container ${container.id} started`);
 
     return { containerId: container.id };
+  }
+
+  /** Get the host-mapped port for container port 42617. Returns null if not found. */
+  async getHostPort(containerId: string): Promise<number | null> {
+    try {
+      const container = this.docker.getContainer(containerId);
+      const info = await container.inspect();
+      const bindings = info.NetworkSettings.Ports?.['42617/tcp'];
+      if (bindings && bindings.length > 0) {
+        return parseInt(bindings[0].HostPort, 10);
+      }
+      return null;
+    } catch {
+      return null;
+    }
   }
 
   /** Stop a running container. Ignores errors if already stopped. */
@@ -125,6 +136,25 @@ export class DockerService {
         `Failed to remove container by name ${name}: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
+  }
+
+  /**
+   * Poll Docker health status until the container is healthy or the timeout expires.
+   * Returns true if the container became healthy within the timeout.
+   */
+  async awaitContainerHealthy(
+    containerId: string,
+    timeoutMs = 10_000,
+    intervalMs = 200,
+  ): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const state = await this.getContainerState(containerId);
+      if (!state || !state.running) return false;
+      if (state.health === 'healthy' || state.health === 'none') return true;
+      await new Promise((r) => setTimeout(r, intervalMs));
+    }
+    return false;
   }
 
   /** Get the running state of a container. Returns null if container not found. */
@@ -199,6 +229,7 @@ export class DockerService {
     const container = this.docker.getContainer(containerId);
     const exec = await container.exec({
       Cmd: cmd,
+      Env: ['NO_COLOR=1', 'TERM=dumb'],
       AttachStdout: true,
       AttachStderr: true,
     });

@@ -20,9 +20,8 @@ import { UsageSection } from '@/components/dashboard/bot-detail/usage-section';
 import { ActivitySection } from '@/components/dashboard/bot-detail/activity-section';
 import { SettingsTab } from '@/components/dashboard/bot-detail/settings-tab';
 import { SkillsTab } from '@/components/dashboard/bot-detail/skills-tab';
+import { HistoryTab } from '@/components/dashboard/bot-detail/history-tab';
 import { CronJobsSection } from '@/components/dashboard/cron-jobs-section';
-import { WhatsAppQrDialog } from '@/components/dashboard/bot-detail/whatsapp-qr-dialog';
-
 import { OnboardingTips } from '@/components/dashboard/bot-detail/onboarding-tips';
 
 export default function BotDetailPage() {
@@ -217,10 +216,11 @@ export default function BotDetailPage() {
 
         {/* Tabs */}
         <Tabs defaultValue="overview">
-          <TabsList className="w-full justify-start">
+          <TabsList className="justify-start">
             <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="skills">Skills</TabsTrigger>
             <TabsTrigger value="settings">Settings</TabsTrigger>
+            <TabsTrigger value="skills">Skills</TabsTrigger>
+            <TabsTrigger value="history">Sessions</TabsTrigger>
             <TabsTrigger value="scheduled-tasks">Tasks</TabsTrigger>
             <TabsTrigger value="activity">Activity</TabsTrigger>
           </TabsList>
@@ -231,14 +231,19 @@ export default function BotDetailPage() {
             <UsageSection deploymentId={deployment.id} subscription={subscription} />
           </TabsContent>
 
-          {/* Skills — forceMount to preserve state across tab switches */}
-          <TabsContent value="skills" forceMount className="mt-6 data-[state=inactive]:hidden">
-            <SkillsTab deployment={deployment} />
-          </TabsContent>
-
           {/* Settings — forceMount to preserve form state across tab switches */}
           <TabsContent value="settings" forceMount className="mt-6 data-[state=inactive]:hidden">
             <SettingsTab deployment={deployment} />
+          </TabsContent>
+
+          {/* Skills */}
+          <TabsContent value="skills" className="mt-6">
+            <SkillsTab deployment={deployment} />
+          </TabsContent>
+
+          {/* History */}
+          <TabsContent value="history" className="mt-6">
+            <HistoryTab deploymentId={deployment.id} />
           </TabsContent>
 
           {/* Scheduled Tasks */}
@@ -252,14 +257,6 @@ export default function BotDetailPage() {
           </TabsContent>
         </Tabs>
       </div>
-
-      {isWhatsApp && isRunning && (
-        <WhatsAppQrDialog
-          deploymentId={deployment.id}
-          open={whatsappDialogOpen}
-          onOpenChange={setWhatsappDialogOpen}
-        />
-      )}
     </>
   );
 }

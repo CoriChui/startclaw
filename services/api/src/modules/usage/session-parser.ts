@@ -1,29 +1,9 @@
-import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { existsSync } from 'node:fs';
 import { Logger } from '@nestjs/common';
+import Database from 'better-sqlite3';
 
 const logger = new Logger('SessionParser');
-
-interface SessionTokenUsage {
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheWriteTokens: number;
-}
-
-interface MessageUsage {
-  input?: number;
-  output?: number;
-  cacheRead?: number;
-  cacheWrite?: number;
-  totalTokens?: number;
-}
-
-interface JournalMessage {
-  role?: string;
-  usage?: MessageUsage;
-  content?: string | ContentBlock[];
-}
 
 export interface ConversationStats {
   totalMessages: number;
@@ -34,59 +14,33 @@ export interface ConversationStats {
   lastActiveAt: string | null;
 }
 
-interface SessionIndexEntry {
-  sessionId?: string;
-  [key: string]: unknown;
-}
-
-interface ContentBlock {
-  type?: string;
-  text?: string;
-}
-
-interface JournalEntry {
-  type?: string;
-  timestamp?: string;
-  message?: JournalMessage;
-}
-
-/** Extract plain text from message content (string or array of content blocks). */
-function extractText(content: string | ContentBlock[] | undefined): string {
-  if (!content) return '';
-  if (typeof content === 'string') return content;
-  return content
-    .filter((b) => b.type === 'text' && b.text)
-    .map((b) => b.text!)
-    .join('\n');
-}
-
-/** Parse OpenClaw session JSONL files to extract conversation statistics. */
+/**
+ * Parse ZeroClaw brain.db to extract conversation statistics.
+ *
+ * Memory keys follow the pattern:
+ *   <platform>_<username>_<platform>_<userId>_<msgId>  (e.g. telegram_Kaon_88_telegram_561250562_778)
+ *   webhook_msg_<uuid>
+ *
+ * Each memory entry represents one conversation turn.
+ */
 export function parseConversationStats(volumePath: string): ConversationStats | null {
-  const sessionsDir = join(volumePath, 'agents', 'main', 'sessions');
-  const sessionsPath = join(sessionsDir, 'sessions.json');
+  const dbPath = join(volumePath, 'workspace', 'memory', 'brain.db');
 
+  if (!existsSync(dbPath)) {
+    return null;
+  }
+
+  let db: Database.Database | null = null;
   try {
-    // Collect session IDs from the active index (if it exists)
-    const sessionIds = new Set<string>();
-    try {
-      const raw = readFileSync(sessionsPath, 'utf-8');
-      const data = JSON.parse(raw) as Record<string, SessionIndexEntry>;
-      for (const entry of Object.values(data)) {
-        if (entry.sessionId) {
-          sessionIds.add(entry.sessionId);
-        }
-      }
-    } catch {
-      // sessions.json may not exist after a restart — that's fine,
-      // we'll still count messages from rotated JSONL files below.
-    }
+    db = new Database(dbPath, { readonly: true, fileMustExist: true });
 
-    // Find all JSONL files — active (.jsonl) and rotated (.jsonl.reset.*)
-    const allFiles = readdirSync(sessionsDir).filter(
-      (f) => f.endsWith('.jsonl') || f.includes('.jsonl.reset.'),
-    );
+    // Count total message turns (each memory = one user message + bot response)
+    const countRow = db
+      .prepare("SELECT COUNT(*) AS cnt FROM memories WHERE category = 'conversation'")
+      .get() as { cnt: number } | undefined;
 
-    if (allFiles.length === 0 && sessionIds.size === 0) {
+    const totalTurns = countRow?.cnt ?? 0;
+    if (totalTurns === 0) {
       return {
         totalMessages: 0,
         userMessages: 0,
@@ -97,163 +51,63 @@ export function parseConversationStats(volumePath: string): ConversationStats | 
       };
     }
 
-    // Build the set of files to parse: active sessions + all rotated files
-    const filesToParse = new Set<string>();
-    for (const sessionId of sessionIds) {
-      filesToParse.add(`${sessionId}.jsonl`);
-    }
-    for (const f of allFiles) {
-      if (f.includes('.jsonl.reset.')) {
-        filesToParse.add(f);
-      }
-    }
+    // Extract unique users from key patterns: <platform>_<username>_<platform>_<userId>_<msgId>
+    const rows = db
+      .prepare(
+        "SELECT DISTINCT key FROM memories WHERE category = 'conversation' AND key NOT LIKE 'webhook_%'",
+      )
+      .all() as { key: string }[];
 
-    // Count unique sessions: active sessions + unique session IDs from rotated file names
-    const allSessionIds = new Set(sessionIds);
-    for (const f of allFiles) {
-      // Rotated files: <sessionId>.jsonl.reset.<timestamp>
-      const match = /^([0-9a-f-]{36})\.jsonl\.reset\./.exec(f);
+    const users = new Set<string>();
+    for (const row of rows) {
+      // Pattern: telegram_Username_telegram_12345_678
+      // Extract the user identifier (platform + userId)
+      const match = /^(\w+?)_(.+?)_\1_(\d+)_\d+$/.exec(row.key);
       if (match) {
-        allSessionIds.add(match[1]);
+        users.add(`${match[1]}_${match[3]}`); // e.g. telegram_561250562
       }
     }
 
-    let totalMessages = 0;
-    let userMessages = 0;
-    let assistantMessages = 0;
-    const senders = new Set<string>();
-    let lastActiveAt: string | null = null;
+    // Count distinct session_ids (ZeroClaw may group conversations into sessions)
+    const sessionRow = db
+      .prepare(
+        "SELECT COUNT(DISTINCT session_id) AS cnt FROM memories WHERE session_id IS NOT NULL AND session_id != ''",
+      )
+      .get() as { cnt: number } | undefined;
 
-    const senderRegex = /"sender"\s*:\s*"([^"]+)"/;
-    const labelRegex = /"label"\s*:\s*"([^"]+)"/;
-
-    for (const file of filesToParse) {
-      const filePath = join(sessionsDir, file);
-      let lines: string[];
-      try {
-        lines = readFileSync(filePath, 'utf-8').split('\n').filter(Boolean);
-      } catch {
-        continue;
-      }
-
-      for (const line of lines) {
-        let entry: JournalEntry;
-        try {
-          entry = JSON.parse(line) as JournalEntry;
-        } catch {
-          continue;
-        }
-
-        if (entry.timestamp) {
-          if (!lastActiveAt || entry.timestamp > lastActiveAt) {
-            lastActiveAt = entry.timestamp;
-          }
-        }
-
-        if (entry.type !== 'message' || !entry.message?.role) continue;
-
-        totalMessages++;
-
-        if (entry.message.role === 'user') {
-          userMessages++;
-          const text = extractText(entry.message.content);
-          const labelMatch = labelRegex.exec(text);
-          if (labelMatch) {
-            senders.add(labelMatch[1]);
-          } else {
-            const senderMatch = senderRegex.exec(text);
-            if (senderMatch) {
-              senders.add(senderMatch[1]);
-            }
-          }
-        } else if (entry.message.role === 'assistant') {
-          assistantMessages++;
-        }
-      }
+    // If no explicit sessions, count unique date-based session groups
+    let sessions = sessionRow?.cnt ?? 0;
+    if (sessions === 0) {
+      const dateRow = db
+        .prepare(
+          "SELECT COUNT(DISTINCT DATE(created_at)) AS cnt FROM memories WHERE category = 'conversation'",
+        )
+        .get() as { cnt: number } | undefined;
+      sessions = dateRow?.cnt ?? 1;
     }
+
+    // Last active timestamp
+    const lastRow = db
+      .prepare(
+        "SELECT MAX(updated_at) AS last_active FROM memories WHERE category = 'conversation'",
+      )
+      .get() as { last_active: string | null } | undefined;
 
     return {
-      totalMessages,
-      userMessages,
-      assistantMessages,
-      uniqueUsers: senders.size,
-      sessions: allSessionIds.size,
-      lastActiveAt,
+      totalMessages: totalTurns * 2, // each turn = user message + assistant response
+      userMessages: totalTurns,
+      assistantMessages: totalTurns,
+      uniqueUsers: Math.max(users.size, 1), // at least 1 if there are messages
+      sessions,
+      lastActiveAt: lastRow?.last_active ?? null,
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (!message.includes('ENOENT')) {
-      logger.warn(`Failed to parse conversation stats at ${sessionsDir}: ${message}`);
+      logger.warn(`Failed to parse conversation stats from ${dbPath}: ${message}`);
     }
     return null;
-  }
-}
-
-/** Parse OpenClaw JSONL journal files to extract total token usage. */
-export function parseSessionsFile(volumePath: string): SessionTokenUsage | null {
-  const sessionsDir = join(volumePath, 'agents', 'main', 'sessions');
-
-  try {
-    // Find all JSONL files — active (.jsonl) and rotated (.jsonl.reset.*)
-    const files = readdirSync(sessionsDir).filter(
-      (f) => f.endsWith('.jsonl') || f.includes('.jsonl.reset.'),
-    );
-
-    if (files.length === 0) return null;
-
-    let totalInput = 0;
-    let totalOutput = 0;
-    let totalCacheRead = 0;
-    let totalCacheWrite = 0;
-    let skippedLines = 0;
-
-    for (const file of files) {
-      const filePath = join(sessionsDir, file);
-      let content: string;
-      try {
-        content = readFileSync(filePath, 'utf-8');
-      } catch {
-        continue;
-      }
-
-      for (const line of content.split('\n')) {
-        if (!line) continue;
-        try {
-          const entry = JSON.parse(line) as JournalEntry;
-          if (
-            entry.type === 'message' &&
-            entry.message?.role === 'assistant' &&
-            entry.message.usage
-          ) {
-            totalInput += entry.message.usage.input ?? 0;
-            totalOutput += entry.message.usage.output ?? 0;
-            totalCacheRead += entry.message.usage.cacheRead ?? 0;
-            totalCacheWrite += entry.message.usage.cacheWrite ?? 0;
-          }
-        } catch {
-          skippedLines++;
-          continue;
-        }
-      }
-    }
-
-    if (skippedLines > 0) {
-      logger.warn(
-        `Skipped ${skippedLines} malformed JSONL line(s) in ${sessionsDir} — token usage from these lines is not counted`,
-      );
-    }
-
-    return {
-      inputTokens: totalInput,
-      outputTokens: totalOutput,
-      cacheReadTokens: totalCacheRead,
-      cacheWriteTokens: totalCacheWrite,
-    };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (!message.includes('ENOENT')) {
-      logger.warn(`Failed to parse session JSONL files at ${sessionsDir}: ${message}`);
-    }
-    return null;
+  } finally {
+    db?.close();
   }
 }

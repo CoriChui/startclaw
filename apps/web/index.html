@@ -31,6 +31,9 @@
       content="Deploy AI-powered Telegram bots in one click. Choose from Claude, GPT, or Gemini — no coding required."
     />
 
+    <!-- Telegram Web App SDK -->
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+
     <!-- Google Fonts — Inter -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -39,35 +42,44 @@
       rel="stylesheet"
     />
 
-    <!-- Google Analytics 4 + Google Ads -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-CMBEFV9ZW3"></script>
+    <!-- Google Analytics 4 + Google Ads + Meta Pixel (disabled when VITE_ANALYTICS_ENABLED=false) -->
     <script>
+      // Always define stubs so direct gtag/fbq calls never throw ReferenceError
       window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-      gtag('consent', 'default', {
-        analytics_storage: 'granted',
-        ad_storage: 'granted',
-        ad_user_data: 'granted',
-        ad_personalization: 'granted'
-      });
-      gtag('config', 'G-CMBEFV9ZW3');
-      gtag('set', 'linker', { domains: ['startclaw.ai', 'app.startclaw.ai'], accept_incoming: true });
-      gtag('config', 'AW-17984095556', { allow_enhanced_conversions: true });
-    </script>
+      window.gtag = function(){};
+      window.fbq = function(){};
 
-    <!-- Meta Pixel -->
-    <script>
-      !function(f,b,e,v,n,t,s)
-      {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
-      n.callMethod.apply(n,arguments):n.queue.push(arguments)};
-      if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
-      n.queue=[];t=b.createElement(e);t.async=!0;
-      t.src=v;s=b.getElementsByTagName(e)[0];
-      s.parentNode.insertBefore(t,s)}(window, document,'script',
-      'https://connect.facebook.net/en_US/fbevents.js');
-      fbq('init', '1644404593234503');
-      fbq('track', 'PageView');
+      if ('%VITE_ANALYTICS_ENABLED%' !== 'false') {
+        // GA4 + Google Ads
+        var _s = document.createElement('script');
+        _s.async = true;
+        _s.src = 'https://www.googletagmanager.com/gtag/js?id=G-CMBEFV9ZW3';
+        document.head.appendChild(_s);
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+        gtag('js', new Date());
+        gtag('consent', 'default', {
+          analytics_storage: 'granted',
+          ad_storage: 'granted',
+          ad_user_data: 'granted',
+          ad_personalization: 'granted'
+        });
+        gtag('config', 'G-CMBEFV9ZW3');
+        gtag('set', 'linker', { domains: ['startclaw.ai', 'app.startclaw.ai'], accept_incoming: true });
+        gtag('config', 'AW-17984095556', { allow_enhanced_conversions: true });
+
+        // Meta Pixel
+        !function(f,b,e,v,n,t,s)
+        {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+        n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+        if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
+        n.queue=[];t=b.createElement(e);t.async=!0;
+        t.src=v;s=b.getElementsByTagName(e)[0];
+        s.parentNode.insertBefore(t,s)}(window, document,'script',
+        'https://connect.facebook.net/en_US/fbevents.js');
+        fbq('init', '1644404593234503');
+        fbq('track', 'PageView');
+      }
     </script>
   </head>
   <body class="min-h-screen bg-background text-foreground font-sans">

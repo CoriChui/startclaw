@@ -20,6 +20,32 @@ services:
     networks:
       - startclaw-internal
 
+  # ── Playwright sidecar (shared browser for all bot containers) ──
+  #
+  # ZeroClaw bots call this via http_request to perform browser automation.
+  # One instance handles up to CONCURRENT (default 5) sessions — far cheaper
+  # than embedding Chromium in every bot container.
+  playwright:
+    build: services/playwright-sidecar
+    restart: unless-stopped
+    environment:
+      - CONCURRENT=${PLAYWRIGHT_CONCURRENT:-5}
+      - PAGE_TIMEOUT_MS=30000
+      - PLAYWRIGHT_SIDECAR_TOKEN=${PLAYWRIGHT_SIDECAR_TOKEN:-}
+    mem_limit: 2g
+    cpus: 1
+    volumes:
+      - ${SCREENSHOTS_DIR:-./services/api/data/screenshots}:/screenshots
+    networks:
+      - zeroclaw-internal
+    healthcheck:
+      test:
+        ['CMD', 'node', '-e', "fetch('http://localhost:3100/health').then(r=>{if(!r.ok)throw 1})"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
   # ── API (production only — run via "turbo dev" for local dev) ──
   #
   # Usage:
@@ -66,7 +92,7 @@ services:
       # Override to resolve postgres by service name inside Docker network
       DATABASE_URL: postgresql://startclaw:${POSTGRES_PASSWORD}@postgres:5432/startclaw_db
       NODE_ENV: production
-      OPENCLAW_DATA_DIR: /var/lib/startclaw/bots
+      ZEROCLAW_DATA_DIR: /var/lib/startclaw/bots
     ports:
       - '3000:3000'
     volumes:
@@ -86,9 +112,15 @@ volumes:
 
 # ── Networks ───────────────────────────────────────────────────
 # startclaw-internal: shared by postgres + api.
+# zeroclaw-internal: shared by API + bot containers + playwright sidecar.
+#   Created here so docker-compose services can join it; bot containers
+#   also join it dynamically via Dockerode (see docker.service.ts).
 # Per-bot networks (net_<deploymentId>) are created dynamically by
 # Dockerode and are NOT defined here — they're ephemeral and managed
 # by the API's DeploymentsService.
 networks:
   startclaw-internal:
+    driver: bridge
+  zeroclaw-internal:
+    name: zeroclaw-internal
     driver: bridge

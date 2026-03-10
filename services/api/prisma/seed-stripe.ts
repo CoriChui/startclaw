@@ -21,22 +21,13 @@ interface ProductConfig {
 
 const PRODUCTS: ProductConfig[] = [
   {
-    name: 'StartClaw Bot Pro',
+    name: 'StartClaw Bot — $15/mo',
     type: 'subscription',
-    amount: 5000,
+    amount: 1500,
     interval: 'month',
     envVar: 'STRIPE_PRO_PRICE_ID',
-    frontendEnvVar: 'NEXT_PUBLIC_STRIPE_PRO_PRICE_ID',
+    frontendEnvVar: 'VITE_STRIPE_PRO_PRICE_ID',
     metadata: { startclaw_product: 'pro' },
-  },
-  {
-    name: 'StartClaw Bot Enterprise',
-    type: 'subscription',
-    amount: 20000,
-    interval: 'month',
-    envVar: 'STRIPE_ENTERPRISE_PRICE_ID',
-    frontendEnvVar: 'NEXT_PUBLIC_STRIPE_ENTERPRISE_PRICE_ID',
-    metadata: { startclaw_product: 'enterprise' },
   },
   {
     name: 'StartClaw Top-up $5',

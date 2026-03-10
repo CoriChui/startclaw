@@ -11,6 +11,9 @@ Thumbs.db
 
 # Dependencies
 node_modules/
+
+# ZeroClaw CLI (local binary, not part of this project)
+zeroclaw/
 yarn.lock
 package-lock.json
 

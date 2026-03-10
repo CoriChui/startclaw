@@ -2,7 +2,7 @@ import type {
   ApiError,
   AuthResponse,
   AuthUser,
-  Deployment,
+  DeploymentResponse,
   CreateDeploymentRequest,
   UpdateDeploymentRequest,
   WorkspaceFiles,
@@ -18,11 +18,14 @@ import type {
   ModelInfo,
   PromptTemplateResponse,
   AdminDeploymentResponse,
-  ClawHubSkill,
-  ClawHubSkillsResponse,
+  SkillInfo,
+  CatalogSkillResponse,
+  ToolUsageStat,
+  SessionTurnResponse,
 } from '@startclaw/shared';
 
 export type {
+  DeploymentResponse,
   CreateDeploymentRequest,
   UpdateDeploymentRequest,
   WorkspaceFiles,
@@ -38,7 +41,9 @@ export type {
   ModelInfo,
   PromptTemplateResponse,
   AdminDeploymentResponse,
-  ClawHubSkillsResponse,
+  SkillInfo,
+  CatalogSkillResponse,
+  SessionTurnResponse,
 };
 
 import { getMetaCookies } from './meta-cookies.js';
@@ -143,23 +148,23 @@ export const authApi = {
 };
 
 export const deploymentsApi = {
-  list(offset = 0, limit = 50): Promise<Deployment[]> {
-    return apiClient<Deployment[]>(`/deployments?offset=${offset}&limit=${limit}`);
+  list(offset = 0, limit = 50): Promise<DeploymentResponse[]> {
+    return apiClient<DeploymentResponse[]>(`/deployments?offset=${offset}&limit=${limit}`);
   },
-  create(input: CreateDeploymentRequest): Promise<Deployment> {
-    return apiClient<Deployment>('/deployments', { method: 'POST', body: input });
+  create(input: CreateDeploymentRequest): Promise<DeploymentResponse> {
+    return apiClient<DeploymentResponse>('/deployments', { method: 'POST', body: input });
   },
-  register(input: CreateDeploymentRequest): Promise<Deployment> {
-    return apiClient<Deployment>('/deployments/register', { method: 'POST', body: input });
+  register(input: CreateDeploymentRequest): Promise<DeploymentResponse> {
+    return apiClient<DeploymentResponse>('/deployments/register', { method: 'POST', body: input });
   },
   cancelPending(id: string): Promise<void> {
     return apiClient<void>(`/deployments/${id}`, { method: 'DELETE' });
   },
-  restart(id: string): Promise<Deployment> {
-    return apiClient<Deployment>(`/deployments/${id}/restart`, { method: 'POST' });
+  restart(id: string): Promise<DeploymentResponse> {
+    return apiClient<DeploymentResponse>(`/deployments/${id}/restart`, { method: 'POST' });
   },
-  update(id: string, input: UpdateDeploymentRequest): Promise<Deployment> {
-    return apiClient<Deployment>(`/deployments/${id}`, { method: 'PATCH', body: input });
+  update(id: string, input: UpdateDeploymentRequest): Promise<DeploymentResponse> {
+    return apiClient<DeploymentResponse>(`/deployments/${id}`, { method: 'PATCH', body: input });
   },
   getActivity(id: string): Promise<ActivityEvent[]> {
     return apiClient<ActivityEvent[]>(`/deployments/${id}/activity`);
@@ -187,6 +192,33 @@ export const deploymentsApi = {
   },
   getWhatsAppLinked(id: string): Promise<WhatsAppLinkedResponse> {
     return apiClient<WhatsAppLinkedResponse>(`/deployments/${id}/whatsapp/linked`);
+  },
+  listSkills(id: string): Promise<SkillInfo[]> {
+    return apiClient<SkillInfo[]>(`/deployments/${id}/skills`);
+  },
+  installSkill(id: string, source: string): Promise<SkillInfo[]> {
+    return apiClient<SkillInfo[]>(`/deployments/${id}/skills`, {
+      method: 'POST',
+      body: { source },
+    });
+  },
+  removeSkill(id: string, name: string): Promise<SkillInfo[]> {
+    return apiClient<SkillInfo[]>(`/deployments/${id}/skills/${encodeURIComponent(name)}`, {
+      method: 'DELETE',
+    });
+  },
+  getToolStats(id: string): Promise<ToolUsageStat[]> {
+    return apiClient<ToolUsageStat[]>(`/deployments/${id}/tool-stats`);
+  },
+  getSessionHistory(
+    id: string,
+    params?: { offset?: number; limit?: number },
+  ): Promise<SessionTurnResponse[]> {
+    const searchParams = new URLSearchParams();
+    if (params?.offset != null) searchParams.set('offset', String(params.offset));
+    if (params?.limit != null) searchParams.set('limit', String(params.limit));
+    const qs = searchParams.toString();
+    return apiClient<SessionTurnResponse[]>(`/deployments/${id}/history${qs ? `?${qs}` : ''}`);
   },
 };
 
@@ -240,12 +272,18 @@ export const usageApi = {
   },
 };
 
-export const userSkillsApi = {
-  get(): Promise<ClawHubSkill[]> {
-    return apiClient<ClawHubSkill[]>('/users/me/skills');
+export const skillsApi = {
+  getCatalog(): Promise<CatalogSkillResponse[]> {
+    return apiClient<CatalogSkillResponse[]>('/skills/catalog');
   },
-  save(slugs: string[]): Promise<ClawHubSkill[]> {
-    return apiClient<ClawHubSkill[]>('/users/me/skills', { method: 'PUT', body: { slugs } });
+};
+
+export const whatsappApi = {
+  exchangeToken(code: string): Promise<{ accessToken: string }> {
+    return apiClient<{ accessToken: string }>('/whatsapp/exchange-token', {
+      method: 'POST',
+      body: { code },
+    });
   },
 };
 
@@ -263,20 +301,5 @@ export const adminApi = {
   },
   deleteDeployment(id: string): Promise<void> {
     return apiClient<void>(`/admin/deployments/${id}`, { method: 'DELETE' });
-  },
-};
-
-export const clawHubApi = {
-  listSkills(params?: {
-    offset?: number;
-    limit?: number;
-    category?: string;
-  }): Promise<ClawHubSkillsResponse> {
-    const searchParams = new URLSearchParams();
-    if (params?.offset != null) searchParams.set('offset', String(params.offset));
-    if (params?.limit != null) searchParams.set('limit', String(params.limit));
-    if (params?.category) searchParams.set('category', params.category);
-    const qs = searchParams.toString();
-    return apiClient<ClawHubSkillsResponse>(`/clawhub/skills${qs ? `?${qs}` : ''}`);
   },
 };

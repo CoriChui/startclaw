@@ -25,6 +25,7 @@ import { CreateDeploymentDto } from './dto/create-deployment.dto.js';
 import { UpdateDeploymentDto } from './dto/update-deployment.dto.js';
 import { DeploymentResponseDto } from './dto/deployment-response.dto.js';
 import { ActivityResponseDto } from './dto/activity-response.dto.js';
+import { SessionTurnResponseDto } from './dto/session-turn-response.dto.js';
 import { WorkspaceFilesDto } from './dto/workspace-files.dto.js';
 import { UpdateCronJobsDto, CronJobResponseDto } from './dto/cron-job.dto.js';
 import {
@@ -32,6 +33,8 @@ import {
   WhatsAppStatusResponseDto,
   WhatsAppLinkedResponseDto,
 } from './dto/whatsapp-qr.dto.js';
+import { InstallSkillDto } from './dto/install-skill.dto.js';
+import { SkillResponseDto } from './dto/skill-response.dto.js';
 import { AdminBotService } from '../admin-bot/admin-bot.service.js';
 
 @ApiTags('deployments')
@@ -143,6 +146,28 @@ export class DeploymentsController {
     );
   }
 
+  @Get(':id/history')
+  @ApiOperation({ summary: 'Get session conversation history' })
+  @ApiResponse({ status: 200, type: [SessionTurnResponseDto] })
+  @ApiResponse({ status: 401 })
+  @ApiResponse({ status: 404 })
+  async getHistory(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('offset', new DefaultValuePipe(0), ParseIntPipe) offset: number,
+    @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit: number,
+    @CurrentUser() user: User,
+  ): Promise<ApiResponseDto<SessionTurnResponseDto[]>> {
+    const clampedLimit = Math.min(limit, 100);
+    const { turns, total } = await this.deploymentsService.getSessionHistory(
+      user.id,
+      id,
+      offset,
+      clampedLimit,
+    );
+    const mapped = turns.map(SessionTurnResponseDto.fromEntity);
+    return ApiResponseDto.paginated(mapped, total, offset, clampedLimit);
+  }
+
   @Get(':id/activity')
   @ApiOperation({ summary: 'Get deployment activity log' })
   @ApiResponse({ status: 200, type: [ActivityResponseDto] })
@@ -225,6 +250,64 @@ export class DeploymentsController {
   ): Promise<ApiResponseDto<WhatsAppLinkedResponseDto>> {
     const result = await this.deploymentsService.getWhatsAppLinked(user.id, id);
     return ApiResponseDto.ok(result);
+  }
+
+  @Get(':id/tool-stats')
+  @ApiOperation({ summary: 'Get tool usage statistics from trace' })
+  @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 401 })
+  @ApiResponse({ status: 404 })
+  async getToolStats(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: User,
+  ): Promise<ApiResponseDto<{ tool: string; count: number; lastUsedAt: string }[]>> {
+    const stats = await this.deploymentsService.getToolStats(user.id, id);
+    return ApiResponseDto.ok(stats);
+  }
+
+  @Get(':id/skills')
+  @ApiOperation({ summary: 'List installed skills' })
+  @ApiResponse({ status: 200, type: [SkillResponseDto] })
+  @ApiResponse({ status: 400 })
+  @ApiResponse({ status: 401 })
+  @ApiResponse({ status: 404 })
+  async listSkills(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: User,
+  ): Promise<ApiResponseDto<SkillResponseDto[]>> {
+    const skills = await this.deploymentsService.listSkills(user.id, id);
+    return ApiResponseDto.ok(skills.map(SkillResponseDto.fromParsed));
+  }
+
+  @Post(':id/skills')
+  @ApiOperation({ summary: 'Install a skill' })
+  @ApiResponse({ status: 201, type: [SkillResponseDto] })
+  @ApiResponse({ status: 400 })
+  @ApiResponse({ status: 401 })
+  @ApiResponse({ status: 404 })
+  async installSkill(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: InstallSkillDto,
+    @CurrentUser() user: User,
+  ): Promise<ApiResponseDto<SkillResponseDto[]>> {
+    const skills = await this.deploymentsService.installSkill(user.id, id, dto.source);
+    return ApiResponseDto.ok(skills.map(SkillResponseDto.fromParsed));
+  }
+
+  @Delete(':id/skills/:name')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Remove a skill' })
+  @ApiResponse({ status: 200, type: [SkillResponseDto] })
+  @ApiResponse({ status: 400 })
+  @ApiResponse({ status: 401 })
+  @ApiResponse({ status: 404 })
+  async removeSkill(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('name') name: string,
+    @CurrentUser() user: User,
+  ): Promise<ApiResponseDto<SkillResponseDto[]>> {
+    const skills = await this.deploymentsService.removeSkill(user.id, id, name);
+    return ApiResponseDto.ok(skills.map(SkillResponseDto.fromParsed));
   }
 
   @Delete(':id')

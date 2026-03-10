@@ -36,7 +36,6 @@ model User {
   googleId         String?        @unique @map("google_id")
   role             UserRole       @default(USER) @map("role")
   stripeCustomerId String?        @map("stripe_customer_id")
-  selectedSkills   Json           @default("[]") @map("selected_skills")
   createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -58,12 +57,11 @@ model Deployment {
   systemPrompt       String?          @map("system_prompt")
   status             DeploymentStatus @map("status")
   slackAppToken String?          @map("slack_app_token")
-  skills        String[]         @default([]) @map("skills")
+  gatewayToken  String?          @map("gateway_token")
   ownerChatId   String?          @map("owner_chat_id")
   webhookUrl    String?          @map("webhook_url")
   volumePath    String?          @map("volume_path")
   lastRestartedAt     DateTime?  @map("last_restarted_at") @db.Timestamptz
-  lastSkillsChangedAt DateTime?  @map("last_skills_changed_at") @db.Timestamptz
   createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -71,6 +69,7 @@ model Deployment {
   subscription Subscription?
   usageRecords UsageRecord[]
   events       DeploymentEvent[]
+  sessionTurns SessionTurn[]
 
   @@index([userId])
   @@index([status])
@@ -158,6 +157,29 @@ model PromptTemplate {
   @@map("prompt_templates")
 }
 
+model SessionTurn {
+  id           String   @id @default(uuid())
+  deploymentId String   @map("deployment_id")
+  turnId       String   @map("turn_id")
+  timestamp    DateTime @db.Timestamptz
+  sender       String
+  userMessage  String   @map("user_message")
+  botResponse  String   @map("bot_response") @db.Text
+  model        String
+  inputTokens  Int      @map("input_tokens")
+  outputTokens Int      @map("output_tokens")
+  durationMs   Int      @map("duration_ms")
+  toolCalls    Json     @default("[]") @map("tool_calls")
+  iterations   Int      @default(1)
+  success      Boolean  @default(true)
+
+  deployment Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+
+  @@unique([deploymentId, turnId])
+  @@index([deploymentId, timestamp])
+  @@map("session_turns")
+}
+
 model StripeEvent {
   id          String   @id @map("id")
   processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz
@@ -178,20 +200,4 @@ model ModelPrice {
   @@map("model_prices")
 }
 
-model ClawHubSkill {
-  slug            String   @id @map("slug")
-  displayName     String   @map("display_name")
-  summary         String   @map("summary")
-  category        String   @map("category")
-  downloads       Int      @default(0) @map("downloads")
-  stars           Int      @default(0) @map("stars")
-  installsCurrent Int      @default(0) @map("installs_current")
-  version         String?  @map("version")
-  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz
-
-  @@index([category])
-  @@index([downloads])
-  @@map("clawhub_skills")
-}
 

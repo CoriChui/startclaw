@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { Bot, BookOpen, Puzzle, Shield, LogOut } from 'lucide-react';
+import { Bot, BookOpen, Shield, LogOut } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -10,7 +10,6 @@ import { cn } from '@/lib/utils';
 
 const baseNavItems = [
   { icon: Bot, label: 'Bots', href: '/dashboard' },
-  { icon: Puzzle, label: 'Skills', href: '/dashboard/skills' },
   { icon: BookOpen, label: 'Knowledge Base', href: '/dashboard/support' },
 ];
 

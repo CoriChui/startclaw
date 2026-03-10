@@ -1,116 +1,203 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { decrypt } from '../../common/crypto.js';
+import { PrismaService } from '../../prisma/prisma.service.js';
 import { DockerService } from './docker.service.js';
+import type { AppConfig } from '../../config/configuration.js';
+
+interface ZeroClawStatus {
+  version?: string;
+  uptime?: number;
+  channels?: Record<string, unknown>;
+}
+
+interface CronJob {
+  id: string;
+  name: string;
+  enabled: boolean;
+  schedule: Record<string, unknown>;
+  message: string;
+}
+
+interface AddCronJobParams {
+  name: string;
+  enabled: boolean;
+  schedule: { kind: string; expr?: string; everyMs?: number; tz?: string };
+  message: string;
+}
 
 @Injectable()
 export class GatewayService {
   private readonly logger = new Logger(GatewayService.name);
+  private readonly isProduction: boolean;
 
-  constructor(private readonly dockerService: DockerService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly configService: ConfigService<AppConfig, true>,
+    private readonly dockerService: DockerService,
+  ) {
+    this.isProduction = process.env.NODE_ENV === 'production';
+  }
 
-  /**
-   * Execute a gateway RPC call inside the container via `docker exec`.
-   * The gateway binds to 127.0.0.1:18789 so it's only reachable from inside the container.
-   * Uses Node 22 native WebSocket with full device auth (Ed25519 signed payload).
-   */
-  async rpcCall(
+  /** Resolve the gateway base URL for a deployment. */
+  private async baseUrl(deploymentId: string, containerId: string | null): Promise<string> {
+    if (!this.isProduction && containerId) {
+      const hostPort = await this.dockerService.getHostPort(containerId);
+      if (hostPort) {
+        return `http://localhost:${hostPort}`;
+      }
+    }
+    return `http://bot_${deploymentId}:42617`;
+  }
+
+  private async authHeaders(
+    deploymentId: string,
+  ): Promise<{ headers: Record<string, string>; containerId: string | null }> {
+    const deployment = await this.prisma.deployment.findUniqueOrThrow({
+      where: { id: deploymentId },
+      select: { gatewayToken: true, containerId: true },
+    });
+
+    if (!deployment.gatewayToken) {
+      throw new Error(`No gateway token for deployment ${deploymentId}`);
+    }
+
+    const encKey = this.configService.get('encryptionKey', { infer: true });
+    const token = decrypt(deployment.gatewayToken, encKey);
+
+    return {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      containerId: deployment.containerId,
+    };
+  }
+
+  /** Check health/status of a ZeroClaw container. */
+  async health(deploymentId: string): Promise<ZeroClawStatus> {
+    const { headers, containerId } = await this.authHeaders(deploymentId);
+    const url = await this.baseUrl(deploymentId, containerId);
+    const response = await fetch(`${url}/api/status`, { headers });
+
+    if (!response.ok) {
+      throw new Error(`ZeroClaw health check failed: ${response.status}`);
+    }
+
+    return (await response.json()) as ZeroClawStatus;
+  }
+
+  /** Send a chat message via the OpenAI-compatible endpoint. */
+  async chat(deploymentId: string, message: string): Promise<string> {
+    const { headers, containerId } = await this.authHeaders(deploymentId);
+    const url = await this.baseUrl(deploymentId, containerId);
+    const response = await fetch(`${url}/v1/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        messages: [{ role: 'user', content: message }],
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`ZeroClaw chat failed: ${response.status}`);
+    }
+
+    const data = (await response.json()) as {
+      choices?: { message?: { content?: string } }[];
+    };
+    return data.choices?.[0]?.message?.content ?? '';
+  }
+
+  /** List cron jobs from a running container. */
+  async listCronJobs(deploymentId: string): Promise<CronJob[]> {
+    const { headers, containerId } = await this.authHeaders(deploymentId);
+    const url = await this.baseUrl(deploymentId, containerId);
+    const response = await fetch(`${url}/api/cron`, { headers });
+
+    if (!response.ok) {
+      throw new Error(`ZeroClaw list cron jobs failed: ${response.status}`);
+    }
+
+    const data = (await response.json()) as { jobs?: CronJob[] };
+    return data.jobs ?? [];
+  }
+
+  /** Add a cron job to a running container. */
+  async addCronJob(deploymentId: string, job: AddCronJobParams): Promise<void> {
+    const { headers, containerId } = await this.authHeaders(deploymentId);
+    const url = await this.baseUrl(deploymentId, containerId);
+    const response = await fetch(`${url}/api/cron`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(job),
+    });
+
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(`ZeroClaw add cron job failed: ${response.status} — ${text}`);
+    }
+  }
+
+  /** Remove a cron job from a running container. */
+  async removeCronJob(deploymentId: string, jobId: string): Promise<void> {
+    const { headers, containerId } = await this.authHeaders(deploymentId);
+    const url = await this.baseUrl(deploymentId, containerId);
+    const response = await fetch(`${url}/api/cron/${jobId}`, {
+      method: 'DELETE',
+      headers,
+    });
+
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(`ZeroClaw remove cron job failed: ${response.status} — ${text}`);
+    }
+  }
+
+  /** Start WhatsApp QR pairing. */
+  async getWhatsAppQr(
+    deploymentId: string,
     containerId: string,
-    method: string,
-    params: unknown = {},
-    timeoutMs = 15_000,
-  ): Promise<unknown> {
-    const script = `
-const crypto = require('crypto');
-const fs = require('fs');
-const method = ${JSON.stringify(method)};
-const params = ${JSON.stringify(params)};
-const timer = setTimeout(() => { process.stderr.write('timeout'); process.exit(1); }, ${timeoutMs});
-const fail = (msg) => { clearTimeout(timer); process.stderr.write(msg); process.exit(1); };
+    force: boolean,
+  ): Promise<{ qrDataUrl: string; alreadyLinked: boolean; message: string }> {
+    const { headers } = await this.authHeaders(deploymentId);
+    const url = await this.baseUrl(deploymentId, containerId);
+    const response = await fetch(`${url}/api/whatsapp/qr${force ? '?force=true' : ''}`, {
+      method: 'POST',
+      headers,
+    });
 
-const home = process.env.HOME || '/home/botuser';
-let device, deviceAuth;
-try {
-  device = JSON.parse(fs.readFileSync(home + '/.openclaw/identity/device.json', 'utf-8'));
-  deviceAuth = JSON.parse(fs.readFileSync(home + '/.openclaw/identity/device-auth.json', 'utf-8'));
-} catch (e) { fail('failed to read device identity: ' + e.message); }
-
-// Read token from paired.json first (gateway writes rotated tokens there),
-// fall back to device-auth.json (written at bootstrap).
-let operatorToken;
-try {
-  const paired = JSON.parse(fs.readFileSync(home + '/.openclaw/devices/paired.json', 'utf-8'));
-  for (const d of Object.values(paired)) {
-    const t = d?.tokens?.operator?.token;
-    if (t) { operatorToken = t; break; }
-  }
-} catch {}
-if (!operatorToken) operatorToken = deviceAuth.tokens?.operator?.token;
-if (!operatorToken) fail('no operator token found');
-
-const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
-function b64url(buf) {
-  return buf.toString('base64').replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/g, '');
-}
-const spki = crypto.createPublicKey(device.publicKeyPem).export({ type: 'spki', format: 'der' });
-const pubRaw = (spki.length === ED25519_SPKI_PREFIX.length + 32 &&
-  spki.subarray(0, ED25519_SPKI_PREFIX.length).equals(ED25519_SPKI_PREFIX))
-  ? spki.subarray(ED25519_SPKI_PREFIX.length) : spki;
-const publicKeyB64 = b64url(pubRaw);
-
-const allScopes = ['operator.read', 'operator.admin', 'operator.approvals', 'operator.pairing'];
-const signedAtMs = Date.now();
-const payload = ['v1', device.deviceId, 'cli', 'backend', 'operator',
-  allScopes.join(','), String(signedAtMs), operatorToken].join('|');
-const signature = b64url(crypto.sign(null, Buffer.from(payload, 'utf8'),
-  crypto.createPrivateKey(device.privateKeyPem)));
-
-const ws = new WebSocket('ws://127.0.0.1:18789');
-let connected = false;
-
-ws.addEventListener('error', (e) => fail(e.message || 'ws error'));
-ws.addEventListener('open', () => {
-  ws.send(JSON.stringify({
-    type: 'req', id: crypto.randomUUID(), method: 'connect',
-    params: {
-      minProtocol: 3, maxProtocol: 3,
-      client: { id: 'cli', version: '1.0.0', platform: 'linux', mode: 'backend' },
-      auth: { token: operatorToken },
-      role: 'operator', scopes: allScopes,
-      device: { id: device.deviceId, publicKey: publicKeyB64, signature, signedAt: signedAtMs }
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(`ZeroClaw WhatsApp QR failed: ${response.status} — ${text}`);
     }
-  }));
-});
-ws.addEventListener('message', (event) => {
-  const msg = JSON.parse(event.data);
-  if (msg.type === 'event') return;
 
-  if (!connected && msg.type === 'res') {
-    if (!msg.ok) { fail('connect rejected: ' + JSON.stringify(msg.error || {})); return; }
-    connected = true;
-    ws.send(JSON.stringify({ type: 'req', id: crypto.randomUUID(), method, params }));
-    return;
+    return (await response.json()) as {
+      qrDataUrl: string;
+      alreadyLinked: boolean;
+      message: string;
+    };
   }
 
-  if (connected && msg.type === 'res') {
-    clearTimeout(timer);
-    if (msg.ok) { process.stdout.write(JSON.stringify(msg.payload || {})); process.exit(0); }
-    else { fail('rpc error: ' + JSON.stringify(msg.error || {})); }
-    return;
-  }
-});
-ws.addEventListener('close', () => fail('ws closed'));
-`.trim();
+  /** Check WhatsApp pairing status. */
+  async getWhatsAppStatus(
+    deploymentId: string,
+    containerId: string,
+  ): Promise<{ connected: boolean; linked: boolean; running: boolean; message: string }> {
+    const { headers } = await this.authHeaders(deploymentId);
+    const url = await this.baseUrl(deploymentId, containerId);
+    const response = await fetch(`${url}/api/whatsapp/status`, { headers });
 
-    const output = await this.dockerService.execInContainer(
-      containerId,
-      ['node', '-e', script],
-      timeoutMs + 5_000,
-    );
-
-    try {
-      return JSON.parse(output) as unknown;
-    } catch {
-      this.logger.warn(`Gateway RPC returned non-JSON output: ${output.slice(0, 500)}`);
-      throw new Error(`Gateway RPC returned invalid response: ${output.slice(0, 500)}`);
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(`ZeroClaw WhatsApp status failed: ${response.status} — ${text}`);
     }
+
+    return (await response.json()) as {
+      connected: boolean;
+      linked: boolean;
+      running: boolean;
+      message: string;
+    };
   }
 }

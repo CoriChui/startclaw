@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { Deployment } from '@prisma/client';
-import type { DeploymentResponse } from '@startclaw/shared';
+import type { DeploymentResponse, Platform, DeploymentStatus } from '@startclaw/shared';
 
 export class DeploymentResponseDto implements DeploymentResponse {
   @ApiProperty()
@@ -10,25 +10,19 @@ export class DeploymentResponseDto implements DeploymentResponse {
   botName!: string;
 
   @ApiProperty({ enum: ['TELEGRAM', 'DISCORD', 'WHATSAPP', 'SLACK'] })
-  platform!: string;
+  platform!: Platform;
 
   @ApiProperty()
   model!: string;
 
-  @ApiProperty({ enum: ['DEPLOYING', 'RUNNING', 'STOPPED', 'FAILED'] })
-  status!: string;
-
-  @ApiProperty({ type: [String] })
-  skills!: string[];
+  @ApiProperty({ enum: ['PENDING_PAYMENT', 'DEPLOYING', 'RUNNING', 'STOPPED', 'FAILED'] })
+  status!: DeploymentStatus;
 
   @ApiPropertyOptional()
   webhookUrl!: string | null;
 
   @ApiPropertyOptional()
   lastRestartedAt!: string | null;
-
-  @ApiPropertyOptional()
-  lastSkillsChangedAt!: string | null;
 
   @ApiProperty()
   createdAt!: string;
@@ -55,10 +49,8 @@ export class DeploymentResponseDto implements DeploymentResponse {
     dto.platform = deployment.platform;
     dto.model = deployment.model;
     dto.status = deployment.status;
-    dto.skills = deployment.skills;
     dto.webhookUrl = deployment.webhookUrl;
     dto.lastRestartedAt = deployment.lastRestartedAt?.toISOString() ?? null;
-    dto.lastSkillsChangedAt = deployment.lastSkillsChangedAt?.toISOString() ?? null;
     dto.createdAt = deployment.createdAt.toISOString();
     dto.updatedAt = deployment.updatedAt.toISOString();
     dto.systemPrompt = deployment.systemPrompt;

@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { decrypt } from '../../common/crypto.js';
 import type { AppConfig } from '../../config/configuration.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
-import { parseSessionsFile } from './session-parser.js';
+import { ZeroClawUsageService } from './zeroclaw-usage.service.js';
 import { PricingService, MONTHLY_LIMIT_USD, WARNING_THRESHOLD } from './pricing.service.js';
 import { NotificationService } from './notification.service.js';
 import { DockerService } from '../deployments/docker.service.js';
@@ -38,61 +38,60 @@ const WARNING_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 @Injectable()
 export class UsageService {
   private readonly logger = new Logger(UsageService.name);
-  private readonly lastWarningAt = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService<AppConfig, true>,
+    private readonly zeroClawUsageService: ZeroClawUsageService,
     private readonly pricingService: PricingService,
     private readonly notificationService: NotificationService,
     private readonly dockerService: DockerService,
     private readonly activityService: ActivityService,
   ) {}
 
-  /** Collect usage for a single deployment by reading its sessions file. */
+  /** Collect usage for a single deployment by reading its runtime trace. */
   async collectUsageForDeployment(deploymentId: string): Promise<void> {
     const deployment = await this.prisma.deployment.findUnique({
       where: { id: deploymentId },
       include: { user: { select: { role: true } } },
     });
 
-    if (!deployment?.volumePath || deployment.status !== 'RUNNING') return;
+    if (!deployment || deployment.status !== 'RUNNING') return;
 
-    const usage = parseSessionsFile(deployment.volumePath);
-    if (!usage) return;
+    // Read only NEW token usage since last collection (delta-based, not cumulative)
+    const delta = this.zeroClawUsageService.readUsageDelta(deployment.id);
+    if (!delta) return;
 
-    // Get the last recorded total to compute delta
+    // ZeroClaw doesn't report cache breakdowns — estimate using provider mean ratios.
+    // This splits raw input tokens into effective (non-cached) input + estimated cache reads,
+    // giving a more accurate cost than billing all input at the full rate.
+    const { effectiveInputTokens, estimatedCacheReadTokens } =
+      await this.pricingService.estimateCacheTokens(deployment.model, delta.inputTokens);
+
+    // Get last recorded cumulative totals so we can store updated cumulative values
     const lastRecord = await this.prisma.usageRecord.findFirst({
       where: { deploymentId },
       orderBy: { collectedAt: 'desc' },
     });
 
-    // Compute per-counter deltas. Each counter is handled independently so that
-    // a reset in one type (e.g. input) doesn't cause other types to be overcounted.
-    const deltaInput = computeTokenDelta(usage.inputTokens, lastRecord?.inputTokens);
-    const deltaOutput = computeTokenDelta(usage.outputTokens, lastRecord?.outputTokens);
-    const deltaCacheRead = computeTokenDelta(usage.cacheReadTokens, lastRecord?.cacheReadTokens);
-    const deltaCacheWrite = computeTokenDelta(usage.cacheWriteTokens, lastRecord?.cacheWriteTokens);
-
-    // No new usage since last collection
-    if (deltaInput === 0 && deltaOutput === 0 && deltaCacheRead === 0 && deltaCacheWrite === 0)
-      return;
+    const cumulativeInput = (lastRecord?.inputTokens ?? 0) + effectiveInputTokens;
+    const cumulativeOutput = (lastRecord?.outputTokens ?? 0) + delta.outputTokens;
+    const cumulativeCacheRead = (lastRecord?.cacheReadTokens ?? 0) + estimatedCacheReadTokens;
 
     const cost = await this.pricingService.calculateCost(
       deployment.model,
-      deltaInput,
-      deltaOutput,
-      deltaCacheRead,
-      deltaCacheWrite,
+      effectiveInputTokens,
+      delta.outputTokens,
+      estimatedCacheReadTokens,
     );
 
     await this.prisma.usageRecord.create({
       data: {
         deploymentId,
-        inputTokens: usage.inputTokens,
-        outputTokens: usage.outputTokens,
-        cacheReadTokens: usage.cacheReadTokens,
-        cacheWriteTokens: usage.cacheWriteTokens,
+        inputTokens: cumulativeInput,
+        outputTokens: cumulativeOutput,
+        cacheReadTokens: cumulativeCacheRead,
+        cacheWriteTokens: 0,
         estimatedCostUsd: cost,
         model: deployment.model,
       },
@@ -143,9 +142,13 @@ export class UsageService {
       const message = `Your bot has been stopped because it exceeded the monthly AI usage limit of $${effectiveLimit}. Current usage: $${monthlyUsage.estimatedCostUsd.toFixed(2)}. The limit resets at the start of your next billing period. You can purchase top-up credits to resume.`;
       await this.sendNotification(deployment.platform, plainToken, deployment.volumePath, message);
     } else if (monthlyUsage.estimatedCostUsd >= warningAmount) {
-      // Debounce: skip if a warning was sent recently for this deployment
-      const lastWarning = this.lastWarningAt.get(deploymentId);
-      if (!lastWarning || Date.now() - lastWarning >= WARNING_COOLDOWN_MS) {
+      // Debounce: skip if a warning was sent recently for this deployment (check DB, survives restarts)
+      const cooldownCutoff = new Date(Date.now() - WARNING_COOLDOWN_MS);
+      const recentWarning = await this.prisma.deploymentEvent.findFirst({
+        where: { deploymentId, type: 'USAGE_WARNING', createdAt: { gte: cooldownCutoff } },
+        select: { id: true },
+      });
+      if (!recentWarning) {
         await this.activityService.logEvent(
           deploymentId,
           'USAGE_WARNING',
@@ -160,7 +163,6 @@ export class UsageService {
           deployment.volumePath,
           message,
         );
-        this.lastWarningAt.set(deploymentId, Date.now());
       }
     }
   }
@@ -303,9 +305,10 @@ export class UsageService {
   private async sendNotification(
     platform: string,
     platformToken: string,
-    volumePath: string,
+    volumePath: string | null,
     message: string,
   ): Promise<void> {
+    if (!volumePath) return;
     try {
       if (platform === 'TELEGRAM') {
         await this.notificationService.sendTelegramNotification(platformToken, volumePath, message);

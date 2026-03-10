@@ -2,23 +2,41 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { ModelPrice } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service.js';
 
-/** Monthly soft limit per bot in USD. */
-export const MONTHLY_LIMIT_USD = 15;
+/** Monthly included token budget per bot in USD. */
+export const MONTHLY_LIMIT_USD = 3;
 
 /** Warning threshold as a fraction of the monthly limit. */
 export const WARNING_THRESHOLD = 0.8;
 
 /**
  * Conservative per-1M-token fallback rates used when a model has no pricing record.
- * Based on the most expensive tier (Claude Opus: $15/$75) to prevent under-billing.
- * Cache rates use proportionally scaled Opus-tier estimates.
+ * Based on the most expensive model in our catalog (GPT-5 Mini: $0.25/$2.00) with
+ * a 2x safety margin to prevent under-billing unknown models.
  */
 export const FALLBACK_RATES = {
-  inputPer1M: 15.0,
-  outputPer1M: 75.0,
-  cacheReadPer1M: 0.5,
-  cacheWritePer1M: 6.25,
+  inputPer1M: 0.5,
+  outputPer1M: 4.0,
+  cacheReadPer1M: 0.05,
+  cacheWritePer1M: 0.625,
 };
+
+/**
+ * Mean fraction of input tokens that are cache reads, per provider.
+ *
+ * ZeroClaw's runtime trace does not break out cache hits/misses. We use
+ * provider-specific averages (derived from aggregated billing data) to
+ * estimate the cache-read portion of input tokens. This gives a more
+ * accurate cost than billing all input at the full non-cached rate.
+ */
+export const MEAN_CACHE_READ_RATIO: Record<string, number> = {
+  anthropic: 0.5, // Claude prompt caching is aggressive
+  openai: 0.3,
+  google: 0.2,
+  gemini: 0.2,
+  deepseek: 0.4, // DeepSeek has aggressive context caching
+};
+
+export const DEFAULT_CACHE_READ_RATIO = 0.25;
 
 interface CachedPricing {
   data: Map<string, ModelPrice>;
@@ -81,6 +99,28 @@ export class PricingService {
     const cacheReadCost = (cacheReadTokens / 1_000_000) * cacheReadRate;
     const cacheWriteCost = (cacheWriteTokens / 1_000_000) * cacheWriteRate;
     return inputCost + outputCost + cacheReadCost + cacheWriteCost;
+  }
+
+  /**
+   * Estimate cache-read token count from raw input tokens using provider mean ratios.
+   *
+   * ZeroClaw doesn't report cache breakdowns, so we estimate based on
+   * provider-level averages. Returns the estimated cache-read count and
+   * the remaining non-cached input count.
+   */
+  async estimateCacheTokens(
+    modelId: string,
+    rawInputTokens: number,
+  ): Promise<{ effectiveInputTokens: number; estimatedCacheReadTokens: number }> {
+    const pricing = await this.getModelPricing(modelId);
+    const provider = pricing?.provider?.toLowerCase();
+    const ratio: number =
+      (provider ? MEAN_CACHE_READ_RATIO[provider] : undefined) ?? DEFAULT_CACHE_READ_RATIO;
+
+    const estimatedCacheReadTokens = Math.round(rawInputTokens * ratio);
+    const effectiveInputTokens = rawInputTokens - estimatedCacheReadTokens;
+
+    return { effectiveInputTokens, estimatedCacheReadTokens };
   }
 
   /** Refresh the in-memory cache from the database. */

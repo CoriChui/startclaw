@@ -1,0 +1,12 @@
+{
+  "name": "playwright-sidecar",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "playwright": "1.51.0"
+  }
+}

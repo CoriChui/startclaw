@@ -31,7 +31,7 @@ export function DashboardLayout() {
       <div className="flex h-dvh overflow-hidden">
         <Sidebar />
         <SidebarMobile />
-        <main className="flex-1 overflow-auto">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden min-w-0">
           <Outlet />
         </main>
       </div>

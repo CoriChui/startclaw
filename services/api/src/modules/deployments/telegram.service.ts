@@ -48,6 +48,35 @@ export class TelegramService {
     }
   }
 
+  /** Set the Mini App menu button for a Telegram bot. Best-effort — errors are logged. */
+  async setMenuButton(botToken: string, text: string, webAppUrl: string): Promise<void> {
+    try {
+      const response = await fetch(`https://api.telegram.org/bot${botToken}/setChatMenuButton`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          menu_button: {
+            type: 'web_app',
+            text,
+            web_app: { url: webAppUrl },
+          },
+        }),
+      });
+
+      const result = (await response.json()) as { ok: boolean; description?: string };
+
+      if (!result.ok) {
+        this.logger.warn(`setChatMenuButton failed: ${result.description}`);
+      } else {
+        this.logger.log(`Menu button set: "${text}" → ${webAppUrl}`);
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Failed to set menu button: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
   /** Build the webhook URL for a deployment. */
   buildWebhookUrl(deploymentId: string): string {
     const baseUrl = this.configService.get('telegramWebhookBaseUrl', { infer: true });

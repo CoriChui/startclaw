@@ -1,12 +1,17 @@
 import { useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { CONVERSION_LABELS } from '@/lib/tracking';
 import { DashboardHeader } from '@/components/dashboard/dashboard-header';
 import { DeployDialog } from '@/components/dashboard/deploy-dialog';
 import DeploymentList from '@/components/dashboard/deployment-list';
 import { OnboardingModal } from '@/components/dashboard/onboarding-modal';
 import { useOnboarding } from '@/lib/hooks/use-onboarding';
-import { useCreateCheckoutSession, useDeployments } from '@/lib/hooks/use-deployments';
+import {
+  useCreateCheckoutSession,
+  useDeployments,
+  DEPLOYMENTS_KEY,
+} from '@/lib/hooks/use-deployments';
 import { useAuth } from '@/lib/auth-context';
 import { deploymentsApi } from '@/lib/api-client';
 import type { DeployFormValues } from '@/components/dashboard/deploy-form';
@@ -16,6 +21,7 @@ const PRO_PRICE_ID = import.meta.env.VITE_STRIPE_PRO_PRICE_ID ?? '';
 export default function BotsPage() {
   const { showOnboarding, isLoading } = useOnboarding();
   const [searchParams, setSearchParams] = useSearchParams();
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     const checkout = searchParams.get('checkout');
@@ -34,6 +40,9 @@ export default function BotsPage() {
         currency: 'USD',
         transaction_id: sessionId,
       });
+
+      // Immediately refetch deployments so the user sees DEPLOYING status
+      void queryClient.invalidateQueries({ queryKey: DEPLOYMENTS_KEY });
 
       searchParams.delete('checkout');
       searchParams.delete('session_id');

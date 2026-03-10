@@ -73,7 +73,7 @@ export class DeploymentHealthCronService {
 
     // Fallback: look up by deterministic container name
     if (!state) {
-      const containerName = `bot_${deploymentId.slice(0, 8)}`;
+      const containerName = `bot_${deploymentId}`;
       const nameResult = await this.dockerService.getContainerStateByName(containerName);
 
       if (nameResult) {

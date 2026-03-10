@@ -1,5 +1,13 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { deploymentsApi, modelsApi, billingApi, usageApi, templatesApi } from '@/lib/api-client';
+import { DeploymentStatus } from '@startclaw/shared';
+import {
+  deploymentsApi,
+  modelsApi,
+  billingApi,
+  usageApi,
+  templatesApi,
+  skillsApi,
+} from '@/lib/api-client';
 import type {
   UpdateDeploymentRequest,
   UsageHistoryItem,
@@ -9,18 +17,30 @@ import type {
   WhatsAppQrResponse,
   WhatsAppStatusResponse,
   WhatsAppLinkedResponse,
+  SkillInfo,
+  CatalogSkillResponse,
+  ToolUsageStat,
+  SessionTurnResponse,
 } from '@startclaw/shared';
 
-const DEPLOYMENTS_KEY = ['deployments'] as const;
+export const DEPLOYMENTS_KEY = ['deployments'] as const;
 const MODELS_KEY = ['models'] as const;
 const POLL_INTERVAL = 15_000;
+const FAST_POLL_INTERVAL = 3_000;
 
 export function useDeployments() {
-  return useQuery({
+  const query = useQuery({
     queryKey: DEPLOYMENTS_KEY,
     queryFn: () => deploymentsApi.list(),
-    refetchInterval: POLL_INTERVAL,
+    refetchInterval: (query) => {
+      const hasTransient = query.state.data?.some(
+        (d) =>
+          d.status === DeploymentStatus.DEPLOYING || d.status === DeploymentStatus.PENDING_PAYMENT,
+      );
+      return hasTransient ? FAST_POLL_INTERVAL : POLL_INTERVAL;
+    },
   });
+  return query;
 }
 
 export function useModels() {
@@ -166,6 +186,63 @@ export function useWhatsAppLinked(id: string | undefined, enabled: boolean) {
     queryFn: () => deploymentsApi.getWhatsAppLinked(id!),
     enabled: !!id && enabled,
     refetchInterval: 15_000,
+  });
+}
+
+export function useSkills(deploymentId: string | undefined) {
+  return useQuery<SkillInfo[]>({
+    queryKey: ['skills', deploymentId],
+    queryFn: () => deploymentsApi.listSkills(deploymentId!),
+    enabled: !!deploymentId,
+    refetchInterval: 30_000,
+  });
+}
+
+export function useInstallSkill() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, source }: { id: string; source: string }) =>
+      deploymentsApi.installSkill(id, source),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ['skills', variables.id] });
+    },
+  });
+}
+
+export function useRemoveSkill() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) =>
+      deploymentsApi.removeSkill(id, name),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ['skills', variables.id] });
+    },
+  });
+}
+
+export function useSkillsCatalog() {
+  return useQuery<CatalogSkillResponse[]>({
+    queryKey: ['skills-catalog'],
+    queryFn: () => skillsApi.getCatalog(),
+    staleTime: 5 * 60 * 1000,
+  });
+}
+
+export function useSessionHistory(deploymentId: string | undefined, limit = 50, offset = 0) {
+  return useQuery<SessionTurnResponse[]>({
+    queryKey: ['session-history', deploymentId, limit, offset],
+    queryFn: () => deploymentsApi.getSessionHistory(deploymentId!, { limit, offset }),
+    enabled: !!deploymentId,
+    refetchInterval: POLL_INTERVAL,
+  });
+}
+
+export function useToolStats(deploymentId: string | undefined) {
+  return useQuery<ToolUsageStat[]>({
+    queryKey: ['tool-stats', deploymentId],
+    queryFn: () => deploymentsApi.getToolStats(deploymentId!),
+    enabled: !!deploymentId,
+    staleTime: 60_000,
   });
 }
 

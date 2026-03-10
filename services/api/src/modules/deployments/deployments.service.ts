@@ -7,15 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import {
-  mkdirSync,
-  rmSync,
-  readFileSync,
-  writeFileSync,
-  existsSync,
-  chownSync,
-  statSync,
-} from 'node:fs';
+import { mkdirSync, rmSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ErrorCodes } from '@startclaw/shared';
 import { encrypt, decrypt } from '../../common/crypto.js';
@@ -23,6 +15,10 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 import { DockerService } from './docker.service.js';
 import { GatewayService } from './gateway.service.js';
 import { ActivityService } from './activity.service.js';
+import { TelegramService } from './telegram.service.js';
+import { ZeroClawConfigService } from './zeroclaw-config.service.js';
+import type { SkillInfo } from '@startclaw/shared';
+import type { SessionTurn } from '@prisma/client';
 import type { CreateDeploymentDto } from './dto/create-deployment.dto.js';
 import type { UpdateDeploymentDto } from './dto/update-deployment.dto.js';
 import type { CronJobDto, UpdateCronJobsDto } from './dto/cron-job.dto.js';
@@ -38,6 +34,8 @@ export class DeploymentsService {
     private readonly gatewayService: GatewayService,
     private readonly configService: ConfigService<AppConfig, true>,
     private readonly activityService: ActivityService,
+    private readonly telegramService: TelegramService,
+    private readonly zeroClawConfigService: ZeroClawConfigService,
   ) {}
 
   private networkName(deploymentId: string): string {
@@ -52,61 +50,17 @@ export class DeploymentsService {
     return decrypt(token, this.configService.get('encryptionKey', { infer: true }));
   }
 
-  /** Resolve the platform AI API key for a given model. */
-  private getAiApiKey(model: string): string {
-    switch (model) {
-      case 'claude':
-        return this.configService.get('aiKeys.anthropic', { infer: true });
-      case 'gpt':
-        return this.configService.get('aiKeys.openai', { infer: true });
-      case 'gemini':
-        return this.configService.get('aiKeys.google', { infer: true });
-      default:
-        return '';
-    }
-  }
-
-  /** Map model ID to provider-specific API key env var for OpenClaw. */
-  private getProviderApiKeyEnv(model: string, apiKey: string): Record<string, string> {
-    switch (model) {
-      case 'claude':
-        return { ANTHROPIC_API_KEY: apiKey };
-      case 'gpt':
-        return { OPENAI_API_KEY: apiKey };
-      case 'gemini':
-        return { GEMINI_API_KEY: apiKey };
-      default:
-        return {};
-    }
-  }
-
-  /** Build optional env vars for bot containers (web search, etc.). */
-  private getPlatformEnvVars(): Record<string, string> {
-    const vars: Record<string, string> = {};
-    const braveKey = this.configService.get('openclaw.braveApiKey', { infer: true });
-    if (braveKey) {
-      vars['BRAVE_API_KEY'] = braveKey;
-    }
-    return vars;
-  }
-
   /** Generate and ensure the volume path for a deployment. */
   private ensureVolumePath(deploymentId: string): string {
-    const dataDir = this.configService.get('openclaw.dataDir', { infer: true });
-    const volumePath = resolve(join(dataDir, deploymentId, 'openclaw'));
+    const dataDir = this.configService.get('zeroclaw.dataDir', { infer: true });
+    const volumePath = resolve(join(dataDir, deploymentId));
     mkdirSync(volumePath, { recursive: true });
-    // Bot container runs as botuser (uid 1001) — ensure it can write to the volume
-    try {
-      chownSync(volumePath, 1001, 1001);
-    } catch {
-      // chown requires root — safe to skip in local dev (container runs as current user)
-    }
     return volumePath;
   }
 
   /** Clean up the volume directory for a deployment. */
   private cleanupVolume(deploymentId: string): void {
-    const dataDir = this.configService.get('openclaw.dataDir', { infer: true });
+    const dataDir = this.configService.get('zeroclaw.dataDir', { infer: true });
     const volumeDir = join(dataDir, deploymentId);
     try {
       rmSync(volumeDir, { recursive: true, force: true });
@@ -115,58 +69,6 @@ export class DeploymentsService {
         `Failed to clean up volume for deployment ${deploymentId}: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
-  }
-
-  /** Workspace file names mapped to DTO field names. */
-  private static readonly WORKSPACE_FILES: Record<string, string> = {
-    soulMd: 'SOUL.md',
-    agentsMd: 'AGENTS.md',
-    toolsMd: 'TOOLS.md',
-    userMd: 'USER.md',
-  };
-
-  /** Read workspace files from a deployment's volume. */
-  readWorkspaceFiles(volumePath: string | null): Record<string, string> {
-    const result: Record<string, string> = { soulMd: '', agentsMd: '', toolsMd: '', userMd: '' };
-    if (!volumePath) return result;
-
-    const workspaceDir = join(volumePath, 'workspace');
-    for (const [field, filename] of Object.entries(DeploymentsService.WORKSPACE_FILES)) {
-      const filePath = join(workspaceDir, filename);
-      try {
-        if (existsSync(filePath)) {
-          result[field] = readFileSync(filePath, 'utf-8');
-        }
-      } catch {
-        this.logger.warn(`Failed to read workspace file ${filePath}`);
-      }
-    }
-    return result;
-  }
-
-  /** Write workspace files to a deployment's volume. Returns true if any file changed. */
-  private writeWorkspaceFiles(
-    volumePath: string,
-    files: Record<string, string | null | undefined>,
-  ): boolean {
-    const workspaceDir = join(volumePath, 'workspace');
-    mkdirSync(workspaceDir, { recursive: true });
-
-    let changed = false;
-    for (const [field, filename] of Object.entries(DeploymentsService.WORKSPACE_FILES)) {
-      const value = files[field];
-      if (value === undefined) continue;
-
-      const filePath = join(workspaceDir, filename);
-      const current = existsSync(filePath) ? readFileSync(filePath, 'utf-8') : '';
-      const newContent = value ?? '';
-
-      if (current !== newContent) {
-        writeFileSync(filePath, newContent, 'utf-8');
-        changed = true;
-      }
-    }
-    return changed;
   }
 
   /** Validate that a model ID exists in the database. */
@@ -181,27 +83,23 @@ export class DeploymentsService {
     }
   }
 
-  private static readonly SKILLS_COOLDOWN_MS = 60 * 60 * 1000; // 1 hour
-
-  /** Validate that all skill slugs exist in the ClawHub skills catalog. */
-  private async validateSkills(slugs: string[]): Promise<void> {
-    if (slugs.length === 0) return;
-    const existing = await this.prisma.clawHubSkill.findMany({
-      where: { slug: { in: slugs } },
-      select: { slug: true },
+  /** Generate ZeroClaw config and save the gateway token in the DB. */
+  private async generateAndSaveConfig(deployment: Deployment): Promise<void> {
+    const { nodeControlToken } = this.zeroClawConfigService.generateConfig({
+      deploymentId: deployment.id,
+      botName: deployment.botName,
+      model: deployment.model,
+      platform: deployment.platform,
+      platformToken: this.decryptToken(deployment.platformToken),
+      slackAppToken: deployment.slackAppToken ? this.decryptToken(deployment.slackAppToken) : null,
+      systemPrompt: deployment.systemPrompt,
+      ownerChatId: deployment.ownerChatId,
     });
-    const found = new Set(existing.map((s) => s.slug));
-    const invalid = slugs.filter((s) => !found.has(s));
-    if (invalid.length > 0) {
-      throw new BadRequestException({
-        errors: [
-          {
-            code: ErrorCodes.DEPLOY.INVALID_SKILL,
-            message: `Unknown skills: ${invalid.join(', ')}`,
-          },
-        ],
-      });
-    }
+
+    await this.prisma.deployment.update({
+      where: { id: deployment.id },
+      data: { gatewayToken: this.encryptToken(nodeControlToken) },
+    });
   }
 
   private static readonly DEFAULT_MODEL = 'gpt';
@@ -220,7 +118,6 @@ export class DeploymentsService {
         slackAppToken: dto.slackAppToken ? this.encryptToken(dto.slackAppToken) : null,
         model,
         systemPrompt: dto.systemPrompt ?? null,
-        skills: dto.skills ?? [],
         ownerChatId: dto.ownerChatId ?? null,
         status: 'PENDING_PAYMENT',
       },
@@ -245,13 +142,10 @@ export class DeploymentsService {
     await this.prisma.deployment.delete({ where: { id: deploymentId } });
   }
 
-  /** Deploy a new bot: create container, register webhook, save record. */
+  /** Deploy a new bot: generate config, create container, save record. */
   async deploy(userId: string, dto: CreateDeploymentDto): Promise<Deployment> {
     const model = dto.model ?? DeploymentsService.DEFAULT_MODEL;
     await this.validateModel(model);
-    await this.validateSkills(dto.skills ?? []);
-
-    const aiApiKey = this.getAiApiKey(model);
 
     // Create DB record with DEPLOYING status
     const deployment = await this.prisma.deployment.create({
@@ -263,20 +157,23 @@ export class DeploymentsService {
         slackAppToken: dto.slackAppToken ? this.encryptToken(dto.slackAppToken) : null,
         model,
         systemPrompt: dto.systemPrompt ?? null,
-        skills: dto.skills ?? [],
         ownerChatId: dto.ownerChatId ?? null,
         status: 'DEPLOYING',
       },
     });
 
-    const skillSlugs = deployment.skills;
-
     // Create volume directory for persistent storage
     const volumePath = this.ensureVolumePath(deployment.id);
+
+    // Generate ZeroClaw TOML config and save gateway token
+    await this.generateAndSaveConfig(deployment);
 
     // Clean up any stale container with the expected name
     const containerName = `bot_${deployment.id}`;
     await this.dockerService.removeContainerByName(containerName);
+
+    // Ensure shared internal network exists
+    await this.dockerService.ensureInternalNetwork();
 
     // Create isolated network for this bot
     const netName = this.networkName(deployment.id);
@@ -285,40 +182,40 @@ export class DeploymentsService {
     // Create Docker container
     let containerId: string;
     try {
-      const botImage = this.configService.get('openclaw.botImage', { infer: true });
+      const botImage = this.configService.get('zeroclaw.botImage', { infer: true });
+      const dataDir = this.configService.get('zeroclaw.dataDir', { infer: true });
       const result = await this.dockerService.createContainer({
         imageName: botImage,
-        envVars: {
-          NODE_OPTIONS: '--max-old-space-size=3072',
-          PLATFORM_TYPE: dto.platform,
-          PLATFORM_TOKEN: dto.platformToken,
-          AI_MODEL: model,
-          AI_API_KEY: aiApiKey,
-          ...this.getProviderApiKeyEnv(model, aiApiKey),
-          ...this.getPlatformEnvVars(),
-          ...(dto.systemPrompt ? { SYSTEM_PROMPT: dto.systemPrompt } : {}),
-          ...(dto.slackAppToken ? { SLACK_APP_TOKEN: dto.slackAppToken } : {}),
-          ...(skillSlugs.length > 0 ? { SKILLS: skillSlugs.join(',') } : {}),
-          ...(deployment.ownerChatId ? { OWNER_CHAT_ID: deployment.ownerChatId } : {}),
-        },
         name: `bot_${deployment.id}`,
+        dataDir,
+        deploymentId: deployment.id,
         networkName: netName,
-        volumePath,
       });
       containerId = result.containerId;
-    } catch {
+    } catch (error) {
       // Container creation failed — mark as FAILED
       await this.prisma.deployment.update({
         where: { id: deployment.id },
         data: { status: 'FAILED' },
       });
       await this.activityService.logEvent(deployment.id, 'FAILED', 'Container creation failed');
-      this.logger.error(`Container creation failed for deployment ${deployment.id}`);
+      this.logger.error(
+        `Container creation failed for deployment ${deployment.id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
       throw new BadRequestException({
         errors: [
           { code: ErrorCodes.DEPLOY.CONTAINER_FAILED, message: 'Failed to create container' },
         ],
       });
+    }
+
+    // Register platform-specific commands (e.g. Telegram slash commands)
+    await this.registerPlatformCommands(deployment);
+
+    // Set Telegram Mini App menu button (best-effort)
+    if (dto.platform.toUpperCase() === 'TELEGRAM') {
+      const miniAppUrl = `https://startclaw.ai/miniapp/${deployment.id}`;
+      void this.telegramService.setMenuButton(dto.platformToken, 'Sessions', miniAppUrl);
     }
 
     // Container created — stay in DEPLOYING; health cron will flip to RUNNING once bot initializes
@@ -343,31 +240,6 @@ export class DeploymentsService {
       await this.validateModel(dto.model);
     }
 
-    if (dto.skills !== undefined) {
-      await this.validateSkills(dto.skills);
-    }
-
-    const skillsChanged =
-      dto.skills !== undefined &&
-      (dto.skills.length !== deployment.skills.length ||
-        dto.skills.some((s, i) => s !== deployment.skills[i]));
-
-    // Enforce 1-hour cooldown between skill changes
-    if (skillsChanged && deployment.lastSkillsChangedAt) {
-      const elapsed = Date.now() - deployment.lastSkillsChangedAt.getTime();
-      if (elapsed < DeploymentsService.SKILLS_COOLDOWN_MS) {
-        const remainingMin = Math.ceil((DeploymentsService.SKILLS_COOLDOWN_MS - elapsed) / 60_000);
-        throw new BadRequestException({
-          errors: [
-            {
-              code: ErrorCodes.DEPLOY.SKILLS_COOLDOWN,
-              message: `Skills can be changed in ${remainingMin} minute${remainingMin === 1 ? '' : 's'}`,
-            },
-          ],
-        });
-      }
-    }
-
     let needsRestart =
       (dto.model !== undefined && dto.model !== deployment.model) ||
       (dto.systemPrompt !== undefined && dto.systemPrompt !== deployment.systemPrompt);
@@ -377,8 +249,6 @@ export class DeploymentsService {
     if (dto.botName !== undefined) updateData.botName = dto.botName;
     if (dto.model !== undefined) updateData.model = dto.model;
     if (dto.systemPrompt !== undefined) updateData.systemPrompt = dto.systemPrompt;
-    if (dto.skills !== undefined) updateData.skills = dto.skills;
-    if (skillsChanged) updateData.lastSkillsChangedAt = new Date();
     if (dto.platformToken !== undefined) {
       updateData.platformToken = this.encryptToken(dto.platformToken);
       needsRestart = true;
@@ -392,24 +262,15 @@ export class DeploymentsService {
       needsRestart = true;
     }
 
+    // soulMd and userMd trigger a restart since they go into config.toml
+    if (dto.soulMd !== undefined || dto.userMd !== undefined) {
+      needsRestart = true;
+    }
+
     const updated = await this.prisma.deployment.update({
       where: { id: deployment.id },
       data: updateData,
     });
-
-    // Write workspace files to volume if provided
-    if (deployment.volumePath) {
-      const workspaceFields: Record<string, string | null | undefined> = {};
-      if (dto.soulMd !== undefined) workspaceFields.soulMd = dto.soulMd;
-      if (dto.agentsMd !== undefined) workspaceFields.agentsMd = dto.agentsMd;
-      if (dto.toolsMd !== undefined) workspaceFields.toolsMd = dto.toolsMd;
-      if (dto.userMd !== undefined) workspaceFields.userMd = dto.userMd;
-
-      if (Object.keys(workspaceFields).length > 0) {
-        const filesChanged = this.writeWorkspaceFiles(deployment.volumePath, workspaceFields);
-        if (filesChanged) needsRestart = true;
-      }
-    }
 
     // Build activity message
     const changes: string[] = [];
@@ -417,10 +278,7 @@ export class DeploymentsService {
     if (dto.model !== undefined && dto.model !== deployment.model) changes.push('model');
     if (dto.systemPrompt !== undefined && dto.systemPrompt !== deployment.systemPrompt)
       changes.push('system prompt');
-    if (skillsChanged) changes.push('skills');
     if (dto.soulMd !== undefined) changes.push('personality');
-    if (dto.agentsMd !== undefined) changes.push('agent instructions');
-    if (dto.toolsMd !== undefined) changes.push('tool guidance');
     if (dto.userMd !== undefined) changes.push('user profile');
     if (dto.platformToken !== undefined) changes.push('platform token');
     if (dto.slackAppToken !== undefined && deployment.platform === 'SLACK')
@@ -433,11 +291,6 @@ export class DeploymentsService {
         'UPDATED',
         `Bot config updated: ${changes.join(', ')}`,
       );
-    }
-
-    // Skills changes always trigger a full container recreate (env vars must change)
-    if (skillsChanged && deployment.containerId) {
-      return this.recreateContainer(updated, 'Bot restarting (skills changed)...');
     }
 
     // Restart container if config changed and bot is active
@@ -497,13 +350,309 @@ export class DeploymentsService {
     return deployment;
   }
 
-  /** Get workspace files for a deployment. */
-  async getWorkspaceFiles(userId: string, deploymentId: string): Promise<Record<string, string>> {
+  /** Get paginated session history (archived DB turns + live unarchived turns). */
+  async getSessionHistory(
+    userId: string,
+    deploymentId: string,
+    offset: number,
+    limit: number,
+  ): Promise<{ turns: SessionTurn[]; total: number }> {
     const deployment = await this.findOneByUser(userId, deploymentId);
-    return this.readWorkspaceFiles(deployment.volumePath);
+
+    // Read live turns from trace file
+    const liveTurns = this.readLiveTraceTurns(deployment.volumePath);
+
+    // Get archived turn IDs to deduplicate
+    const archivedTurnIds = new Set<string>();
+    if (liveTurns.length > 0) {
+      const existing = await this.prisma.sessionTurn.findMany({
+        where: {
+          deploymentId,
+          turnId: { in: liveTurns.map((t) => t.turnId) },
+        },
+        select: { turnId: true },
+      });
+      for (const e of existing) archivedTurnIds.add(e.turnId);
+    }
+
+    // Filter out already-archived live turns
+    const newLiveTurns = liveTurns.filter((t) => !archivedTurnIds.has(t.turnId));
+
+    // Get total count from DB
+    const dbTotal = await this.prisma.sessionTurn.count({ where: { deploymentId } });
+    const total = dbTotal + newLiveTurns.length;
+
+    // If offset is within live turns range, include them
+    if (offset < newLiveTurns.length) {
+      newLiveTurns.sort(
+        (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
+      );
+
+      const liveSlice = newLiveTurns.slice(offset, offset + limit);
+      const remaining = limit - liveSlice.length;
+
+      const liveMapped: SessionTurn[] = liveSlice.map((t) => ({
+        id: t.turnId,
+        deploymentId,
+        turnId: t.turnId,
+        timestamp: new Date(t.timestamp),
+        sender: t.sender,
+        userMessage: t.userMessage,
+        botResponse: t.botResponse,
+        model: t.model,
+        inputTokens: t.inputTokens,
+        outputTokens: t.outputTokens,
+        durationMs: t.durationMs,
+        toolCalls: t.toolCalls,
+        iterations: t.iterations,
+        success: t.success,
+      }));
+
+      if (remaining > 0) {
+        const dbTurns = await this.prisma.sessionTurn.findMany({
+          where: { deploymentId },
+          orderBy: { timestamp: 'desc' },
+          skip: 0,
+          take: remaining,
+        });
+        return { turns: [...liveMapped, ...dbTurns], total };
+      }
+
+      return { turns: liveMapped, total };
+    }
+
+    const dbOffset = offset - newLiveTurns.length;
+    const dbTurns = await this.prisma.sessionTurn.findMany({
+      where: { deploymentId },
+      orderBy: { timestamp: 'desc' },
+      skip: dbOffset,
+      take: limit,
+    });
+
+    return { turns: dbTurns, total };
   }
 
-  /** Recreate a deployment's container: stop old, create new with current DB state. */
+  /** Read unarchived turns from runtime-trace.jsonl. */
+  readLiveTraceTurns(volumePath: string | null): {
+    turnId: string;
+    timestamp: string;
+    sender: string;
+    userMessage: string;
+    botResponse: string;
+    model: string;
+    inputTokens: number;
+    outputTokens: number;
+    durationMs: number;
+    toolCalls: {
+      tool: string;
+      arguments: string;
+      output: string;
+      success: boolean;
+      durationMs: number;
+    }[];
+    iterations: number;
+    success: boolean;
+  }[] {
+    if (!volumePath) return [];
+
+    const tracePath = join(volumePath, 'workspace', 'state', 'runtime-trace.jsonl');
+    if (!existsSync(tracePath)) return [];
+
+    let content: string;
+    try {
+      content = readFileSync(tracePath, 'utf-8');
+    } catch {
+      return [];
+    }
+
+    const lines = content.split('\n').filter(Boolean);
+    if (lines.length === 0) return [];
+
+    interface TraceEvent {
+      id: string;
+      event_type: string;
+      turn_id?: string;
+      timestamp: string;
+      channel?: string;
+      model?: string;
+      success?: boolean;
+      payload: Record<string, unknown>;
+    }
+
+    const events: TraceEvent[] = [];
+    for (const line of lines) {
+      try {
+        events.push(JSON.parse(line) as TraceEvent);
+      } catch {
+        continue;
+      }
+    }
+
+    // channel_message_inbound events don't have turn_id — associate them
+    // with the next event's turn_id by matching sequential order.
+    // Build a list of inbound events indexed by position for later linking.
+    const inboundByIndex = new Map<number, TraceEvent>();
+    for (let i = 0; i < events.length; i++) {
+      if (events[i].event_type === 'channel_message_inbound') {
+        inboundByIndex.set(i, events[i]);
+      }
+    }
+
+    // Group events by turn_id (skip events without one)
+    const turnEvents = new Map<string, TraceEvent[]>();
+    for (const event of events) {
+      if (!event.turn_id) continue;
+      const existing = turnEvents.get(event.turn_id);
+      if (existing) {
+        existing.push(event);
+      } else {
+        turnEvents.set(event.turn_id, [event]);
+      }
+    }
+
+    // Link inbound events to turns: find the first event after each inbound
+    // that has a turn_id, and attach the inbound to that turn.
+    for (const [idx, inbound] of inboundByIndex) {
+      if (inbound.turn_id) {
+        // Already has a turn_id, add to that turn
+        const existing = turnEvents.get(inbound.turn_id);
+        if (existing && !existing.includes(inbound)) existing.push(inbound);
+        continue;
+      }
+      // Search forward for the next event with a turn_id
+      for (let j = idx + 1; j < events.length; j++) {
+        if (events[j].turn_id) {
+          const turnId = events[j].turn_id!;
+          const existing = turnEvents.get(turnId);
+          if (existing) {
+            existing.unshift(inbound); // prepend inbound at the start
+          }
+          break;
+        }
+      }
+    }
+
+    const result: ReturnType<typeof this.readLiveTraceTurns> = [];
+    for (const [turnId, turnEvts] of turnEvents) {
+      const inbound = turnEvts.find((e) => e.event_type === 'channel_message_inbound');
+      const finalResp = turnEvts.find((e) => e.event_type === 'turn_final_response');
+      const outbound = turnEvts.find((e) => e.event_type === 'channel_message_outbound');
+      if (!finalResp && !outbound) continue;
+
+      const llmResponses = turnEvts.filter((e) => e.event_type === 'llm_response');
+      const toolStarts = turnEvts.filter((e) => e.event_type === 'tool_call_start');
+      const toolResults = turnEvts.filter((e) => e.event_type === 'tool_call_result');
+
+      // Aggregate tokens across all LLM iterations
+      let inputTokens = 0;
+      let outputTokens = 0;
+      let model = 'unknown';
+      for (const llm of llmResponses) {
+        inputTokens += (llm.payload.input_tokens as number) ?? 0;
+        outputTokens += (llm.payload.output_tokens as number) ?? 0;
+        model = (llm.model as string) ?? model;
+      }
+
+      const toolCalls = toolStarts.map((start, i) => {
+        const toolResult = toolResults[i];
+        return {
+          tool: (start.payload.tool as string) ?? 'unknown',
+          arguments: (start.payload.arguments as string) ?? '',
+          output: (toolResult?.payload.output as string) ?? '',
+          success: toolResult?.success ?? true,
+          durationMs: (toolResult?.payload.duration_ms as number) ?? 0,
+        };
+      });
+
+      const responseEvent = finalResp ?? outbound!;
+      const botResponse =
+        (finalResp?.payload.text as string) ?? (outbound?.payload.response as string) ?? '';
+
+      result.push({
+        turnId,
+        timestamp: inbound?.timestamp ?? responseEvent.timestamp ?? new Date().toISOString(),
+        sender: (inbound?.payload.sender as string) ?? 'unknown',
+        userMessage: (inbound?.payload.content_preview as string) ?? '',
+        botResponse,
+        model,
+        inputTokens,
+        outputTokens,
+        durationMs:
+          (outbound?.payload.elapsed_ms as number) ??
+          (llmResponses[0]?.payload.duration_ms as number) ??
+          0,
+        toolCalls,
+        iterations: llmResponses.length || 1,
+        success: responseEvent.success !== false,
+      });
+    }
+
+    return result;
+  }
+
+  /** Get tool usage stats from runtime-trace.jsonl. */
+  async getToolStats(
+    userId: string,
+    deploymentId: string,
+  ): Promise<{ tool: string; count: number; lastUsedAt: string }[]> {
+    const deployment = await this.findOneByUser(userId, deploymentId);
+    if (!deployment.volumePath) return [];
+
+    const tracePath = join(deployment.volumePath, 'workspace', 'state', 'runtime-trace.jsonl');
+    if (!existsSync(tracePath)) return [];
+
+    let content: string;
+    try {
+      content = readFileSync(tracePath, 'utf-8');
+    } catch {
+      return [];
+    }
+
+    const lines = content.split('\n').filter(Boolean);
+    const stats = new Map<string, { count: number; lastUsedAt: string }>();
+
+    for (const line of lines) {
+      try {
+        const event = JSON.parse(line) as {
+          event_type: string;
+          timestamp: string;
+          payload: Record<string, unknown>;
+        };
+        if (event.event_type !== 'tool_call_start') continue;
+
+        const tool = (event.payload.tool as string) ?? 'unknown';
+        const existing = stats.get(tool);
+        if (existing) {
+          existing.count++;
+          if (event.timestamp > existing.lastUsedAt) {
+            existing.lastUsedAt = event.timestamp;
+          }
+        } else {
+          stats.set(tool, { count: 1, lastUsedAt: event.timestamp });
+        }
+      } catch {
+        continue;
+      }
+    }
+
+    return Array.from(stats.entries())
+      .map(([tool, s]) => ({ tool, count: s.count, lastUsedAt: s.lastUsedAt }))
+      .sort((a, b) => b.count - a.count);
+  }
+
+  /** Get workspace files for a deployment (reads from DB fields). */
+  async getWorkspaceFiles(userId: string, deploymentId: string): Promise<Record<string, string>> {
+    const deployment = await this.findOneByUser(userId, deploymentId);
+    return {
+      soulMd: '',
+      agentsMd: '',
+      toolsMd: '',
+      userMd: '',
+      systemPrompt: deployment.systemPrompt ?? '',
+    };
+  }
+
+  /** Recreate a deployment's container: stop old, generate fresh config, create new. */
   private async recreateContainer(
     deployment: Deployment,
     activityMessage: string,
@@ -519,10 +668,13 @@ export class DeploymentsService {
     await this.dockerService.removeContainerByName(containerName);
 
     // Ensure volume path exists
-    const volumePath = deployment.volumePath ?? this.ensureVolumePath(deployment.id);
+    this.ensureVolumePath(deployment.id);
 
-    const skillSlugs = deployment.skills;
-    const aiApiKey = this.getAiApiKey(deployment.model);
+    // Regenerate ZeroClaw config with fresh tokens
+    await this.generateAndSaveConfig(deployment);
+
+    // Ensure shared internal network exists
+    await this.dockerService.ensureInternalNetwork();
 
     // Ensure isolated network exists (may have been removed when bot was stopped)
     const netName = this.networkName(deployment.id);
@@ -531,30 +683,17 @@ export class DeploymentsService {
     // Create new container
     let containerId: string;
     try {
-      const botImage = this.configService.get('openclaw.botImage', { infer: true });
+      const botImage = this.configService.get('zeroclaw.botImage', { infer: true });
+      const dataDir = this.configService.get('zeroclaw.dataDir', { infer: true });
       const result = await this.dockerService.createContainer({
         imageName: botImage,
-        envVars: {
-          NODE_OPTIONS: '--max-old-space-size=3072',
-          PLATFORM_TYPE: deployment.platform.toLowerCase(),
-          PLATFORM_TOKEN: this.decryptToken(deployment.platformToken),
-          AI_MODEL: deployment.model,
-          AI_API_KEY: aiApiKey,
-          ...this.getProviderApiKeyEnv(deployment.model, aiApiKey),
-          ...this.getPlatformEnvVars(),
-          ...(deployment.systemPrompt ? { SYSTEM_PROMPT: deployment.systemPrompt } : {}),
-          ...(deployment.slackAppToken
-            ? { SLACK_APP_TOKEN: this.decryptToken(deployment.slackAppToken) }
-            : {}),
-          ...(skillSlugs.length > 0 ? { SKILLS: skillSlugs.join(',') } : {}),
-          ...(deployment.ownerChatId ? { OWNER_CHAT_ID: deployment.ownerChatId } : {}),
-        },
         name: containerName,
+        dataDir,
+        deploymentId: deployment.id,
         networkName: netName,
-        volumePath,
       });
       containerId = result.containerId;
-    } catch {
+    } catch (error) {
       await this.prisma.deployment.update({
         where: { id: deployment.id },
         data: { status: 'FAILED' },
@@ -564,12 +703,26 @@ export class DeploymentsService {
         'FAILED',
         'Restart failed — container creation error',
       );
-      this.logger.error(`Container creation failed for deployment ${deployment.id}`);
+      this.logger.error(
+        `Container creation failed for deployment ${deployment.id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
       throw new BadRequestException({
         errors: [
           { code: ErrorCodes.DEPLOY.CONTAINER_FAILED, message: 'Failed to create container' },
         ],
       });
+    }
+
+    const volumePath = join(
+      this.configService.get('zeroclaw.dataDir', { infer: true }),
+      deployment.id,
+    );
+
+    // Set Telegram Mini App menu button on restart (best-effort)
+    if (deployment.platform === 'TELEGRAM') {
+      const plainToken = this.decryptToken(deployment.platformToken);
+      const miniAppUrl = `https://startclaw.ai/miniapp/${deployment.id}`;
+      void this.telegramService.setMenuButton(plainToken, 'Sessions', miniAppUrl);
     }
 
     // Container created — stay in DEPLOYING; health cron will flip to RUNNING once bot initializes
@@ -586,7 +739,7 @@ export class DeploymentsService {
     return updated;
   }
 
-  /** Restart a deployment: stop old container, create new one, re-register webhook. */
+  /** Restart a deployment: stop old container, create new one. */
   async restart(userId: string, deploymentId: string): Promise<Deployment> {
     const deployment = await this.findOneByUser(userId, deploymentId);
 
@@ -684,43 +837,25 @@ export class DeploymentsService {
     return count;
   }
 
-  /** Parse OpenClaw cron list JSON into our DTO format. */
-  private parseOpenclawCronJobs(raw: string): CronJobDto[] {
+  /** Read cron jobs from a running container via ZeroClaw HTTP API. */
+  private async readCronJobsFromContainer(
+    deploymentId: string,
+    containerId: string,
+  ): Promise<CronJobDto[]> {
     try {
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      const jobs =
-        (Array.isArray(parsed) ? parsed : (parsed['jobs'] as Record<string, unknown>[])) ?? [];
-      return jobs.map((entry: Record<string, unknown>) => {
-        const schedule = entry['schedule'] as Record<string, unknown> | undefined;
-        const payload = entry['payload'] as Record<string, unknown> | undefined;
-        return {
-          jobId: String((entry['id'] as string | undefined) ?? ''),
-          name: String((entry['name'] as string | undefined) ?? ''),
-          enabled: entry['enabled'] !== false,
-          schedule: {
-            kind: (schedule?.['kind'] as 'cron' | 'every') ?? 'cron',
-            expr: schedule?.['expr'] as string | undefined,
-            everyMs: schedule?.['everyMs'] as number | undefined,
-            tz: schedule?.['tz'] as string | undefined,
-          },
-          message: String((payload?.['message'] as string | undefined) ?? ''),
-        };
-      });
-    } catch {
-      return [];
-    }
-  }
-
-  /** Read cron jobs from a running container via `openclaw cron list`. */
-  private async readCronJobsFromContainer(containerId: string): Promise<CronJobDto[]> {
-    try {
-      const output = await this.dockerService.execInContainer(containerId, [
-        'openclaw',
-        'cron',
-        'list',
-        '--json',
-      ]);
-      return this.parseOpenclawCronJobs(output);
+      const jobs = await this.gatewayService.listCronJobs(deploymentId);
+      return jobs.map((job) => ({
+        jobId: job.id,
+        name: job.name,
+        enabled: job.enabled,
+        schedule: {
+          kind: (job.schedule?.['kind'] as 'cron' | 'every') ?? 'cron',
+          expr: job.schedule?.['expr'] as string | undefined,
+          everyMs: job.schedule?.['everyMs'] as number | undefined,
+          tz: job.schedule?.['tz'] as string | undefined,
+        },
+        message: job.message,
+      }));
     } catch (error) {
       this.logger.warn(
         `Failed to read cron jobs from container ${containerId}: ${error instanceof Error ? error.message : String(error)}`,
@@ -729,99 +864,37 @@ export class DeploymentsService {
     }
   }
 
-  /** Read cron jobs from a deployment's volume (fallback when container is not running). */
-  readCronJobs(volumePath: string | null): CronJobDto[] {
-    if (!volumePath) return [];
-
-    const filePath = join(volumePath, 'cron', 'jobs.json');
-    try {
-      if (!existsSync(filePath)) return [];
-      const raw = readFileSync(filePath, 'utf-8');
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      const jobs = (parsed['jobs'] ?? parsed) as Record<string, unknown>[];
-      if (!Array.isArray(jobs)) return [];
-      return jobs.map((entry) => {
-        const schedule = entry['schedule'] as Record<string, unknown> | undefined;
-        const payload = entry['payload'] as Record<string, unknown> | undefined;
-        return {
-          jobId: String(
-            (entry['id'] as string | undefined) ?? (entry['jobId'] as string | undefined) ?? '',
-          ),
-          name: String((entry['name'] as string | undefined) ?? ''),
-          enabled: entry['enabled'] !== false,
-          schedule: {
-            kind: (schedule?.['kind'] as 'cron' | 'every') ?? 'cron',
-            expr: schedule?.['expr'] as string | undefined,
-            everyMs: schedule?.['everyMs'] as number | undefined,
-            tz: schedule?.['tz'] as string | undefined,
-          },
-          message: String((payload?.['message'] as string | undefined) ?? ''),
-        };
-      });
-    } catch {
-      this.logger.warn(`Failed to read cron jobs from ${filePath}`);
-      return [];
-    }
-  }
-
-  /** Sync desired cron jobs to a running container via `openclaw cron` CLI. */
-  private async syncCronJobsToContainer(containerId: string, desired: CronJobDto[]): Promise<void> {
+  /** Sync desired cron jobs to a running container via ZeroClaw HTTP API. */
+  private async syncCronJobsToContainer(
+    deploymentId: string,
+    containerId: string,
+    desired: CronJobDto[],
+  ): Promise<void> {
     // 1. Get current jobs from the container
-    const current = await this.readCronJobsFromContainer(containerId);
+    const current = await this.readCronJobsFromContainer(deploymentId, containerId);
     const currentIds = new Set(current.map((j) => j.jobId));
     const desiredIds = new Set(desired.map((j) => j.jobId));
 
     // 2. Remove jobs that are no longer in the desired list
     for (const job of current) {
       if (!desiredIds.has(job.jobId)) {
-        await this.dockerService.execInContainer(containerId, [
-          'openclaw',
-          'cron',
-          'remove',
-          job.jobId,
-        ]);
+        await this.gatewayService.removeCronJob(deploymentId, job.jobId);
       }
     }
 
     // 3. Add new jobs / update existing ones
     for (const job of desired) {
       if (currentIds.has(job.jobId)) {
-        // Update existing: remove + re-add (openclaw cron edit has limited options)
-        await this.dockerService.execInContainer(containerId, [
-          'openclaw',
-          'cron',
-          'remove',
-          job.jobId,
-        ]);
+        // Update existing: remove + re-add
+        await this.gatewayService.removeCronJob(deploymentId, job.jobId);
       }
 
-      const cmd = [
-        'openclaw',
-        'cron',
-        'add',
-        '--name',
-        job.name,
-        '--message',
-        job.message,
-        '--announce',
-        '--best-effort-deliver',
-      ];
-
-      if (job.schedule.kind === 'cron' && job.schedule.expr) {
-        cmd.push('--cron', job.schedule.expr);
-      } else if (job.schedule.kind === 'every' && job.schedule.everyMs) {
-        cmd.push('--every', `${job.schedule.everyMs / 60_000}m`);
-      }
-
-      if (job.schedule.tz) {
-        cmd.push('--tz', job.schedule.tz);
-      }
-
-      if (!job.enabled) {
-        cmd.push('--disabled');
-      }
-
-      await this.dockerService.execInContainer(containerId, cmd);
+      await this.gatewayService.addCronJob(deploymentId, {
+        name: job.name,
+        enabled: job.enabled,
+        schedule: job.schedule,
+        message: job.message,
+      });
     }
   }
 
@@ -829,12 +902,12 @@ export class DeploymentsService {
   async getCronJobs(userId: string, deploymentId: string): Promise<CronJobDto[]> {
     const deployment = await this.findOneByUser(userId, deploymentId);
 
-    // Prefer reading from running container for accurate state
+    // Read from running container via HTTP API
     if (deployment.containerId && deployment.status === 'RUNNING') {
-      return this.readCronJobsFromContainer(deployment.containerId);
+      return this.readCronJobsFromContainer(deployment.id, deployment.containerId);
     }
 
-    return this.readCronJobs(deployment.volumePath);
+    return [];
   }
 
   /** Update cron jobs for a deployment. */
@@ -857,7 +930,7 @@ export class DeploymentsService {
     }
 
     try {
-      await this.syncCronJobsToContainer(deployment.containerId, dto.jobs);
+      await this.syncCronJobsToContainer(deployment.id, deployment.containerId, dto.jobs);
     } catch (error) {
       this.logger.error(
         `Failed to sync cron jobs to container: ${error instanceof Error ? error.message : String(error)}`,
@@ -875,11 +948,10 @@ export class DeploymentsService {
       `Cron jobs updated (${dto.jobs.length} job${dto.jobs.length === 1 ? '' : 's'})`,
     );
 
-    return this.readCronJobsFromContainer(deployment.containerId);
+    return this.readCronJobsFromContainer(deployment.id, deployment.containerId);
   }
 
-  /** Initiate WhatsApp QR pairing for a deployment. */
-  /** Start WhatsApp QR pairing. Pass force=true to clear stale credentials first. */
+  /** Start WhatsApp QR pairing via ZeroClaw HTTP gateway. */
   async startWhatsAppQr(
     userId: string,
     deploymentId: string,
@@ -903,84 +975,22 @@ export class DeploymentsService {
       });
     }
 
-    if (!deployment.containerId || !deployment.volumePath) {
+    if (!deployment.containerId) {
       throw new BadRequestException({
         errors: [{ code: ErrorCodes.DEPLOY.CONTAINER_FAILED, message: 'Container not available' }],
       });
     }
 
     try {
-      // Check channels.status to determine if WhatsApp is actively connected.
-      let isConnected = false;
-      try {
-        const status = (await this.gatewayService.rpcCall(
-          deployment.containerId,
-          'channels.status',
-          {},
-        )) as {
-          channels?: { whatsapp?: { connected?: boolean } };
-        };
-        isConnected = status?.channels?.whatsapp?.connected === true;
-      } catch {
-        // channels.status may fail if gateway is busy — assume not connected
-      }
-
-      if (isConnected) {
-        return { qrDataUrl: '', alreadyLinked: true, message: 'WhatsApp is already linked.' };
-      }
-
-      // When force=true (first click), clear stale credentials so Baileys doesn't
-      // loop on 401 reconnects. Auto-refreshes pass force=false to avoid destroying
-      // credentials that were just saved after a successful QR scan.
-      if (force) {
-        const credsPath = join(deployment.volumePath, 'credentials', 'whatsapp');
-        if (existsSync(credsPath)) {
-          this.logger.log(`Clearing stale WhatsApp credentials for ${deploymentId}`);
-          rmSync(credsPath, { recursive: true, force: true });
-        }
-        // Recreate the directory so Baileys can save fresh credentials after QR scan.
-        // Must chown to botuser (uid 1001) — mkdirSync creates as root (the API process user),
-        // but the bot container writes credentials as uid 1001.
-        const defaultPath = join(credsPath, 'default');
-        mkdirSync(defaultPath, { recursive: true });
-        try {
-          chownSync(credsPath, 1001, 1001);
-          chownSync(defaultPath, 1001, 1001);
-        } catch {
-          // chown requires root — safe to skip in local dev
-        }
-      }
-
-      // When force=true the container may be mid-401-retry with exponential backoff,
-      // so web.login.start can take 20-30s to respond. Use a longer timeout.
-      const payload = (await this.gatewayService.rpcCall(
-        deployment.containerId,
-        'web.login.start',
-        { force },
-        force ? 45_000 : 15_000,
-      )) as {
-        qrDataUrl?: string;
-        alreadyLinked?: boolean;
-        message?: string;
-      };
-
-      return {
-        qrDataUrl: payload?.qrDataUrl ?? '',
-        alreadyLinked: payload?.alreadyLinked === true,
-        message: payload?.alreadyLinked === true ? (payload?.message ?? '') : '',
-      };
+      return await this.gatewayService.getWhatsAppQr(deployment.id, deployment.containerId, force);
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error);
       this.logger.error(`WhatsApp QR start failed for ${deploymentId}: ${errorMsg}`);
-      const isStarting =
-        errorMsg.includes('non-101') ||
-        errorMsg.includes('ECONNREFUSED') ||
-        errorMsg.includes('ws closed');
       throw new BadRequestException({
         errors: [
           {
             code: ErrorCodes.DEPLOY.GATEWAY_UNREACHABLE,
-            message: isStarting
+            message: errorMsg.includes('ECONNREFUSED')
               ? 'Bot is still starting up. Please wait a moment and try again.'
               : 'Failed to start WhatsApp pairing',
           },
@@ -1012,59 +1022,19 @@ export class DeploymentsService {
       });
     }
 
-    if (!deployment.containerId || !deployment.volumePath) {
+    if (!deployment.containerId) {
       throw new BadRequestException({
         errors: [{ code: ErrorCodes.DEPLOY.CONTAINER_FAILED, message: 'Container not available' }],
       });
     }
 
     try {
-      const payload = (await this.gatewayService.rpcCall(
+      const status = await this.gatewayService.getWhatsAppStatus(
+        deployment.id,
         deployment.containerId,
-        'web.login.wait',
-        { timeoutMs: 5_000 },
-        8_000,
-      )) as { connected?: boolean; message?: string };
+      );
 
-      let isConnected = payload?.connected ?? false;
-
-      // web.login.wait may return connected=false after a 515 reconnect even though
-      // credentials were saved. Fall back to channels.status, but only trust
-      // linked=true when credentials are fresh (< 2min old) to avoid false positives
-      // from stale credentials that would trigger 401 loops.
-      if (!isConnected && deployment.volumePath) {
-        try {
-          const status = (await this.gatewayService.rpcCall(
-            deployment.containerId,
-            'channels.status',
-            {},
-          )) as { channels?: { whatsapp?: { linked?: boolean } } };
-          if (status?.channels?.whatsapp?.linked === true) {
-            const credsFile = join(
-              deployment.volumePath,
-              'credentials',
-              'whatsapp',
-              'default',
-              'creds.json',
-            );
-            try {
-              const ageMs = Date.now() - statSync(credsFile).mtimeMs;
-              if (ageMs < 120_000) {
-                this.logger.log(
-                  `Fresh WhatsApp credentials detected for ${deploymentId} (${Math.round(ageMs / 1000)}s old)`,
-                );
-                isConnected = true;
-              }
-            } catch {
-              // creds.json doesn't exist — not linked
-            }
-          }
-        } catch {
-          // channels.status may fail during 515 reconnect — ignore
-        }
-      }
-
-      if (isConnected) {
+      if (status.connected) {
         this.logger.log(
           `WhatsApp paired for ${deploymentId}, restarting container to start provider`,
         );
@@ -1072,12 +1042,10 @@ export class DeploymentsService {
       }
 
       return {
-        connected: isConnected,
-        message: payload?.message ?? '',
+        connected: status.connected,
+        message: status.message,
       };
     } catch (error) {
-      // Don't throw — the frontend polls this endpoint frequently.
-      // Errors here usually mean the QR was refreshed or the gateway is busy.
       this.logger.warn(
         `WhatsApp status check failed for ${deploymentId}: ${error instanceof Error ? error.message : String(error)}`,
       );
@@ -1085,7 +1053,7 @@ export class DeploymentsService {
     }
   }
 
-  /** Lightweight check whether WhatsApp is linked and running via channels.status. */
+  /** Lightweight check whether WhatsApp is linked and running. */
   async getWhatsAppLinked(
     userId: string,
     deploymentId: string,
@@ -1101,16 +1069,216 @@ export class DeploymentsService {
     }
 
     try {
-      const status = (await this.gatewayService.rpcCall(
+      const status = await this.gatewayService.getWhatsAppStatus(
+        deployment.id,
         deployment.containerId,
-        'channels.status',
-        {},
-      )) as { channels?: { whatsapp?: { linked?: boolean; running?: boolean } } };
-      const wa = status?.channels?.whatsapp;
-      return { linked: wa?.linked === true, running: wa?.running === true };
+      );
+      return { linked: status.linked, running: status.running };
     } catch {
       return { linked: false, running: false };
     }
+  }
+
+  /** Ensure a deployment is running and has a container, then return its container ID. */
+  private async requireRunningContainer(
+    userId: string,
+    deploymentId: string,
+  ): Promise<{ deployment: Deployment; containerId: string }> {
+    const deployment = await this.findOneByUser(userId, deploymentId);
+
+    if (deployment.status !== 'RUNNING' || !deployment.containerId) {
+      throw new BadRequestException({
+        errors: [
+          { code: ErrorCodes.DEPLOY.NOT_RUNNING, message: 'Bot must be running to manage skills' },
+        ],
+      });
+    }
+
+    return { deployment, containerId: deployment.containerId };
+  }
+
+  /** Strip ANSI escape codes and ZeroClaw log prefixes from exec output. */
+  private cleanExecOutput(output: string): string {
+    return (
+      output
+        // Strip ANSI escape sequences
+        // eslint-disable-next-line no-control-regex
+        .replace(/\x1b\[[0-9;]*m/g, '')
+        // Strip ZeroClaw log lines (timestamp + level + module)
+        .replace(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z\s+(TRACE|DEBUG|INFO|WARN|ERROR)\s+\S+.*$/gm, '')
+        .trim()
+    );
+  }
+
+  /** Parse `zeroclaw skills list` output into SkillInfo objects. */
+  private parseSkillsList(output: string): SkillInfo[] {
+    const cleaned = this.cleanExecOutput(output);
+    const skills: SkillInfo[] = [];
+    for (const line of cleaned.split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('No skills') || trimmed.startsWith('Installed')) continue;
+
+      // Expected format: "name vX.Y.Z — Description text"
+      // or tab-separated: "name\tv1.0.0\tDescription text"
+      // or minimal:       "name"
+      const dashMatch = trimmed.match(/^(\S+)\s+v([\d.]+)\s+[—-]+\s+(.*)$/);
+      if (dashMatch) {
+        skills.push({
+          name: dashMatch[1],
+          version: dashMatch[2],
+          description: dashMatch[3] || null,
+        });
+        continue;
+      }
+
+      const parts = trimmed.split(/\s{2,}|\t+/);
+      const name = parts[0];
+      if (!name) continue;
+
+      const version = parts[1]?.startsWith('v') ? parts[1].slice(1) : (parts[1] ?? null);
+      const description = parts.slice(2).join('  ') || null;
+      skills.push({ name, version, description });
+    }
+    return skills;
+  }
+
+  /** List installed skills in a running bot container. */
+  async listSkills(userId: string, deploymentId: string): Promise<SkillInfo[]> {
+    const { containerId } = await this.requireRunningContainer(userId, deploymentId);
+
+    try {
+      const output = await this.dockerService.execInContainer(containerId, [
+        'zeroclaw',
+        'skills',
+        'list',
+      ]);
+      return this.parseSkillsList(output);
+    } catch (error) {
+      this.logger.error(
+        `Failed to list skills for ${deploymentId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      throw new BadRequestException({
+        errors: [{ code: ErrorCodes.DEPLOY.SKILL_EXEC_FAILED, message: 'Failed to list skills' }],
+      });
+    }
+  }
+
+  /**
+   * Convert a GitHub tree URL to a raw content URL for SKILL.md.
+   * e.g. https://github.com/openclaw/skills/tree/main/skills/author/name/SKILL.md
+   *    → https://raw.githubusercontent.com/openclaw/skills/main/skills/author/name/SKILL.md
+   */
+  private toRawSkillUrl(source: string): string | null {
+    const match = source.match(
+      /^https:\/\/github\.com\/([^/]+\/[^/]+)\/tree\/([^/]+)\/(.+?)(?:\/SKILL\.md)?$/,
+    );
+    if (!match) return null;
+    const [, repo, branch, path] = match;
+    return `https://raw.githubusercontent.com/${repo}/${branch}/${path}/SKILL.md`;
+  }
+
+  /** Extract skill name from a GitHub catalog URL (e.g. .../tree/main/skills/author/skillname/SKILL.md). */
+  private extractSkillName(source: string): string | null {
+    const match = source.match(/\/tree\/[^/]+\/skills\/[^/]+\/([^/]+)/);
+    return match?.[1] ?? null;
+  }
+
+  /** Install a skill in a running bot container. */
+  async installSkill(userId: string, deploymentId: string, source: string): Promise<SkillInfo[]> {
+    const { containerId } = await this.requireRunningContainer(userId, deploymentId);
+
+    const rawUrl = this.toRawSkillUrl(source);
+    if (rawUrl) {
+      // GitHub catalog skill — download SKILL.md directly to the volume
+      const skillName = this.extractSkillName(source);
+      if (!skillName) {
+        throw new BadRequestException({
+          errors: [{ code: ErrorCodes.DEPLOY.SKILL_EXEC_FAILED, message: 'Invalid skill URL' }],
+        });
+      }
+
+      try {
+        const res = await fetch(rawUrl);
+        if (!res.ok) {
+          throw new Error(`Failed to fetch SKILL.md: ${res.status}`);
+        }
+        const content = await res.text();
+
+        const volumePath = this.ensureVolumePath(deploymentId);
+        const skillDir = join(volumePath, 'workspace', 'skills', skillName);
+        mkdirSync(skillDir, { recursive: true });
+        writeFileSync(join(skillDir, 'SKILL.md'), content, 'utf-8');
+      } catch (error) {
+        this.logger.error(
+          `Failed to install skill "${source}" for ${deploymentId}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        throw new BadRequestException({
+          errors: [
+            { code: ErrorCodes.DEPLOY.SKILL_EXEC_FAILED, message: 'Failed to install skill' },
+          ],
+        });
+      }
+    } else {
+      // Local path or other source — use zeroclaw CLI
+      try {
+        await this.dockerService.execInContainer(
+          containerId,
+          ['zeroclaw', 'skills', 'install', source],
+          30_000,
+        );
+      } catch (error) {
+        this.logger.error(
+          `Failed to install skill "${source}" for ${deploymentId}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        throw new BadRequestException({
+          errors: [
+            { code: ErrorCodes.DEPLOY.SKILL_EXEC_FAILED, message: 'Failed to install skill' },
+          ],
+        });
+      }
+    }
+
+    await this.activityService.logEvent(deploymentId, 'UPDATED', `Skill installed: ${source}`);
+
+    // Restart container so the daemon picks up the new skill
+    await this.dockerService.restartContainer(containerId);
+
+    // Return updated list
+    const output = await this.dockerService.execInContainer(containerId, [
+      'zeroclaw',
+      'skills',
+      'list',
+    ]);
+    return this.parseSkillsList(output);
+  }
+
+  /** Remove a skill from a running bot container. */
+  async removeSkill(userId: string, deploymentId: string, name: string): Promise<SkillInfo[]> {
+    const { containerId } = await this.requireRunningContainer(userId, deploymentId);
+
+    try {
+      await this.dockerService.execInContainer(containerId, ['zeroclaw', 'skills', 'remove', name]);
+    } catch (error) {
+      this.logger.error(
+        `Failed to remove skill "${name}" for ${deploymentId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      throw new BadRequestException({
+        errors: [{ code: ErrorCodes.DEPLOY.SKILL_EXEC_FAILED, message: 'Failed to remove skill' }],
+      });
+    }
+
+    await this.activityService.logEvent(deploymentId, 'UPDATED', `Skill removed: ${name}`);
+
+    // Restart container so the daemon drops the removed skill
+    await this.dockerService.restartContainer(containerId);
+
+    // Return updated list
+    const output = await this.dockerService.execInContainer(containerId, [
+      'zeroclaw',
+      'skills',
+      'list',
+    ]);
+    return this.parseSkillsList(output);
   }
 
   /** Restart any deployment (admin — no userId filter, works on any status). */
@@ -1204,5 +1372,36 @@ export class DeploymentsService {
     return this.prisma.deployment.delete({
       where: { id: deployment.id },
     });
+  }
+
+  /** ZeroClaw slash commands to register with Telegram. */
+  private static readonly ZEROCLAW_COMMANDS = [
+    { command: 'new', description: 'Start a fresh conversation' },
+    { command: 'model', description: 'Show or switch current model' },
+    { command: 'models', description: 'List available models' },
+    { command: 'approve', description: 'Approve a tool for use' },
+    { command: 'unapprove', description: 'Revoke tool approval' },
+    { command: 'approvals', description: 'Show current approvals' },
+  ];
+
+  /** Register platform-specific bot commands (e.g. Telegram slash command autocomplete). */
+  private async registerPlatformCommands(deployment: Deployment): Promise<void> {
+    if (deployment.platform !== 'TELEGRAM') return;
+
+    try {
+      const token = this.decryptToken(deployment.platformToken);
+      const res = await fetch(`https://api.telegram.org/bot${token}/setMyCommands`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ commands: DeploymentsService.ZEROCLAW_COMMANDS }),
+      });
+      if (!res.ok) {
+        this.logger.warn(`Failed to register Telegram commands: ${res.status}`);
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Failed to register Telegram commands for ${deployment.id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 }
