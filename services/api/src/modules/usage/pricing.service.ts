@@ -10,14 +10,14 @@ export const WARNING_THRESHOLD = 0.8;
 
 /**
  * Conservative per-1M-token fallback rates used when a model has no pricing record.
- * Based on the most expensive model in our catalog (Claude Sonnet 4: $3.00/$15.00)
+ * Based on the most expensive model in our catalog (Claude Haiku 4.5: $0.80/$4.00)
  * with a 2x safety margin to prevent under-billing unknown models.
  */
 export const FALLBACK_RATES = {
-  inputPer1M: 6.0,
-  outputPer1M: 30.0,
-  cacheReadPer1M: 0.6,
-  cacheWritePer1M: 7.5,
+  inputPer1M: 1.6,
+  outputPer1M: 8.0,
+  cacheReadPer1M: 0.16,
+  cacheWritePer1M: 2.0,
 };
 
 /**

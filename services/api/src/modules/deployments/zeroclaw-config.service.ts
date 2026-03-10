@@ -26,9 +26,9 @@ interface GenerateConfigResult {
 
 /** Model ID → OpenRouter model name mapping. All models route through OpenRouter. */
 const MODEL_MAP: Record<string, string> = {
-  claude: 'anthropic/claude-sonnet-4',
-  gpt: 'openai/gpt-5',
-  gemini: 'google/gemini-2.5-pro',
+  claude: 'anthropic/claude-haiku-4.5',
+  gpt: 'openai/gpt-5-mini',
+  gemini: 'google/gemini-2.5-flash',
   deepseek: 'deepseek/deepseek-v3.2',
 };
 
