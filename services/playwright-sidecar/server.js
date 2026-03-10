@@ -199,15 +199,15 @@ async function handleExecute(body) {
   if (!script) throw new Error('Missing required field: script');
   if (script.length > 50_000) throw new Error('Script too large (max 50KB)');
 
-  // Track contexts opened before the script runs so we can close any new ones after
-  const contextsBefore = new Set(browser.contexts());
+  const context = await browser.newContext(DEFAULT_CONTEXT_OPTIONS);
+  const page = await context.newPage();
 
   try {
     const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-    const fn = new AsyncFunction('browser', 'chromium', script);
+    const fn = new AsyncFunction('browser', 'page', 'context', 'chromium', script);
 
     const result = await Promise.race([
-      fn(browser, chromium),
+      fn(browser, page, context, chromium),
       new Promise((_, reject) =>
         setTimeout(() => reject(new Error('Script execution timeout')), TIMEOUT_MS),
       ),
@@ -215,12 +215,7 @@ async function handleExecute(body) {
 
     return { result: result ?? null };
   } finally {
-    // Close any contexts the script created but didn't clean up
-    for (const ctx of browser.contexts()) {
-      if (!contextsBefore.has(ctx)) {
-        await ctx.close().catch(() => {});
-      }
-    }
+    await context.close().catch(() => {});
   }
 }
 

@@ -52,7 +52,7 @@ export class ZeroClawConfigService {
     mkdirSync(screenshotsDir, { recursive: true, mode: 0o777 });
 
     const nodeControlToken = randomBytes(32).toString('hex');
-    const config = this.buildConfig(params, nodeControlToken);
+    const config = this.buildConfig(params);
     const tomlStr = TOML.stringify(config as JsonMap);
 
     const configPath = join(configDir, 'config.toml');
@@ -71,10 +71,7 @@ export class ZeroClawConfigService {
     return { nodeControlToken };
   }
 
-  private buildConfig(
-    params: GenerateConfigParams,
-    nodeControlToken: string,
-  ): Record<string, unknown> {
+  private buildConfig(params: GenerateConfigParams): Record<string, unknown> {
     const modelId = this.resolveModel(params.model);
     const apiKey = this.configService.get('zeroclaw.openrouterApiKey', { infer: true });
 
@@ -89,10 +86,6 @@ export class ZeroClawConfigService {
         port: 42617,
         require_pairing: false,
         allow_public_bind: true,
-        node_control: {
-          enabled: true,
-          auth_token: nodeControlToken,
-        },
       },
     };
 
@@ -150,15 +143,6 @@ export class ZeroClawConfigService {
       forbidden_paths: [],
       max_actions_per_hour: 100,
       max_cost_per_day_cents: 1000,
-    };
-
-    // Allow http_request to reach Docker internal networks (Playwright sidecar)
-    // Without this, ZeroClaw's SSRF protection blocks private IPs that Docker DNS resolves to
-    config['security'] = {
-      url_access: {
-        allow_domains: httpAllowedDomains,
-        allow_cidrs: ['172.16.0.0/12'],
-      },
     };
 
     return config;
@@ -257,22 +241,22 @@ Returns: \`{"title": "...", "url": "...", "file": "/screenshots/screenshot_abc12
 
 ${screenshotInstructions}
 
-## Extract links from a page
-When you need URLs/links (not just text), use \`/execute\`:
+## Advanced: Run Playwright script (/execute)
+Only use when \`/navigate\` and \`/screenshot\` are insufficient (e.g. extracting links, clicking buttons).
+The script receives \`page\` (already open) and \`browser\`. Return the result at the end.
 \`\`\`
 POST http://playwright:3100/execute
-{"script": "await page.goto('https://example.com', {waitUntil:'domcontentloaded'}); const links = await page.evaluate(() => Array.from(document.querySelectorAll('a')).slice(0,50).map(a => ({text:a.innerText.trim(),href:a.href}))); return links;"}
+{"script": "await page.goto('https://example.com', {waitUntil:'domcontentloaded'}); return await page.evaluate(() => Array.from(document.querySelectorAll('a')).slice(0,50).map(a => ({text:a.innerText.trim(),href:a.href})));"}
 \`\`\`
 Returns: \`{"result": [{"text":"...", "href":"..."},...]}\`
 
 ## Rules
-- Always try \`/navigate\` first with just the URL — no selector, no waitUntil
+- Always try \`/navigate\` first — it handles 90% of cases
 - Only use \`/screenshot\` when the user explicitly asks for a screenshot or image
-- Use \`/execute\` when you need links, HTML attributes, or structured data that \`/navigate\` doesn't provide
+- Avoid \`/execute\` unless \`/navigate\` cannot get what you need
 - Do NOT guess CSS selectors — they cause timeouts
-- Do NOT use shell commands (curl, python3, wget, etc.) — they are blocked by security policy
-- Do NOT try to verify, fetch, or download screenshot URLs — just include them in your reply
-- After taking a screenshot, reply IMMEDIATELY with the URL. Do not make any more tool calls.
+- Do NOT use shell commands (curl, python3, wget, etc.) — they are blocked
+- After taking a screenshot, reply IMMEDIATELY with the image. Do not make any more tool calls.
 `;
 
     writeFileSync(join(skillDir, 'SKILL.md'), skillMd, 'utf-8');
@@ -320,7 +304,8 @@ Returns: \`{"result": [{"text":"...", "href":"..."},...]}\`
       [
         '## Web Browsing',
         'You can browse the web, take screenshots, and extract page content using the playwright-browser skill via the `http_request` tool. When asked to visit a URL, read a webpage, or take a screenshot — use it. Never say you cannot access websites.',
-        'IMPORTANT: Minimize tool calls. Combine steps when possible — e.g. use /execute to extract links and navigate in one call instead of separate /navigate calls. Each tool iteration has a cost limit.',
+        'IMPORTANT: Act immediately — do NOT ask clarifying questions when the request is clear. If the user says "take 2 screenshots", just take 2 screenshots of the same page (e.g. desktop + full-page). If they say "open X and summarize", open and summarize. Only ask for clarification when genuinely ambiguous.',
+        'IMPORTANT: Minimize tool calls. Each tool iteration costs money. Do not waste iterations on unnecessary steps.',
       ].join('\n'),
     );
 
@@ -390,10 +375,6 @@ Returns: \`{"result": [{"text":"...", "href":"..."},...]}\`
             bot_token: params.platformToken,
             allowed_users: ['*'],
           },
-          // Disabled: ZeroClaw's Telegram adapter sends reactions in wrong format
-          // (raw emoji instead of ReactionTypeEmoji), causing REACTION_INVALID errors.
-          // Re-enable once fixed upstream.
-          ack_reaction: { telegram: { emojis: [] } },
         };
       case 'discord':
         return {
