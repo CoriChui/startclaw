@@ -117,9 +117,9 @@ export class ZeroClawConfigService {
     }
 
     // Agent settings: control iteration and context limits.
-    // With response compaction (proxy + a11y tree), typical turn is ~10K tokens.
-    // Worst case: 8.5K system + 10 history × ~8K avg + 15 iters × 3K = ~130K < 200K.
-    config['agent'] = { max_tool_iterations: 15, max_history_messages: 10 };
+    // With response compaction (proxy + a11y tree), typical turn is ~3K tokens.
+    // Worst case: 8.5K system + 20 history × ~4K avg + 15 iters × 3K = ~134K < 200K.
+    config['agent'] = { max_tool_iterations: 15, max_history_messages: 20 };
 
     // Skills: "full" inlines skill instructions in system prompt so the model doesn't
     // waste iterations discovering skills. open_skills require git — disabled.
