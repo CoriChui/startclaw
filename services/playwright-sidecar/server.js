@@ -27,6 +27,23 @@ const TIMEOUT_MS = parseInt(process.env.PAGE_TIMEOUT_MS || '30000', 10);
 const MAX_BODY_BYTES = 512 * 1024; // 512 KB request body limit
 const SCREENSHOTS_DIR = '/screenshots';
 
+/** Common cookie consent button selectors (Google, generic GDPR banners). */
+const CONSENT_SELECTORS = [
+  // Google consent
+  'button:has-text("Accept all")',
+  'button:has-text("Alle akzeptieren")',
+  'button:has-text("Tout accepter")',
+  'button:has-text("Aceptar todo")',
+  // Generic GDPR / cookie banners
+  'button:has-text("Accept cookies")',
+  'button:has-text("Accept All")',
+  'button:has-text("Allow all")',
+  'button:has-text("I agree")',
+  '[id*="cookie"] button:has-text("Accept")',
+  '[class*="cookie"] button:has-text("Accept")',
+  '[class*="consent"] button:has-text("Accept")',
+];
+
 let browser;
 let activeSessions = 0;
 
@@ -76,18 +93,40 @@ function releaseSlot() {
   activeSessions = Math.max(0, activeSessions - 1);
 }
 
+/** Default context options: US English locale to avoid geo-specific consent walls. */
+const DEFAULT_CONTEXT_OPTIONS = {
+  locale: 'en-US',
+  timezoneId: 'America/New_York',
+  userAgent:
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+};
+
+/** Try to dismiss cookie consent dialogs (best-effort, non-blocking). */
+async function dismissConsent(page) {
+  for (const sel of CONSENT_SELECTORS) {
+    try {
+      const btn = await page.$(sel);
+      if (btn && (await btn.isVisible())) {
+        await btn.click();
+        await page.waitForTimeout(500);
+        return;
+      }
+    } catch {
+      // ignore — selector didn't match or page navigated
+    }
+  }
+}
+
 /** Navigate to a URL and return text content. */
 async function handleNavigate(body) {
   const { url, waitUntil = 'domcontentloaded', selector } = body;
   if (!url) throw new Error('Missing required field: url');
 
-  const context = await browser.newContext({
-    userAgent:
-      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-  });
+  const context = await browser.newContext(DEFAULT_CONTEXT_OPTIONS);
   const page = await context.newPage();
   try {
     await page.goto(url, { waitUntil, timeout: TIMEOUT_MS });
+    await dismissConsent(page);
     if (selector) {
       await page.waitForSelector(selector, { timeout: TIMEOUT_MS });
     }
@@ -113,13 +152,13 @@ async function handleScreenshot(body) {
   if (!url) throw new Error('Missing required field: url');
 
   const context = await browser.newContext({
+    ...DEFAULT_CONTEXT_OPTIONS,
     viewport: { width, height },
-    userAgent:
-      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   });
   const page = await context.newPage();
   try {
     await page.goto(url, { waitUntil, timeout: TIMEOUT_MS });
+    await dismissConsent(page);
     if (selector) {
       await page.waitForSelector(selector, { timeout: TIMEOUT_MS });
     }
