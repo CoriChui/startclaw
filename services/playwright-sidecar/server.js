@@ -265,6 +265,69 @@ async function handleExecute(body) {
   }
 }
 
+/** Max response body size for proxied API calls (chars). */
+const MAX_PROXY_RESPONSE = 30_000;
+
+/**
+ * Proxy an HTTP request to an external API and truncate the response.
+ * Used for Composio and other APIs whose responses can be enormous (285KB+ for emails).
+ * Truncates the response body to MAX_PROXY_RESPONSE chars to prevent context overflow.
+ */
+async function handleProxy(body) {
+  const { url, method = 'POST', headers = {}, data } = body;
+  if (!url) throw new Error('Missing required field: url');
+
+  const parsedUrl = new URL(url);
+  const isHttps = parsedUrl.protocol === 'https:';
+  const httpModule = isHttps ? await import('node:https') : await import('node:http');
+
+  const requestBody = data ? JSON.stringify(data) : undefined;
+
+  const response = await new Promise((resolve, reject) => {
+    const reqOpts = {
+      hostname: parsedUrl.hostname,
+      port: parsedUrl.port || (isHttps ? 443 : 80),
+      path: parsedUrl.pathname + parsedUrl.search,
+      method: method.toUpperCase(),
+      headers: {
+        ...headers,
+        ...(requestBody ? { 'Content-Length': Buffer.byteLength(requestBody) } : {}),
+      },
+      timeout: TIMEOUT_MS,
+    };
+
+    const httpReq = httpModule.request(reqOpts, (httpRes) => {
+      const chunks = [];
+      httpRes.on('data', (chunk) => chunks.push(chunk));
+      httpRes.on('end', () => {
+        const rawBody = Buffer.concat(chunks).toString('utf-8');
+        resolve({ status: httpRes.statusCode, body: rawBody });
+      });
+    });
+
+    httpReq.on('error', reject);
+    httpReq.on('timeout', () => { httpReq.destroy(); reject(new Error('Proxy request timeout')); });
+    if (requestBody) httpReq.write(requestBody);
+    httpReq.end();
+  });
+
+  let responseBody = response.body;
+  let truncated = false;
+
+  if (responseBody.length > MAX_PROXY_RESPONSE) {
+    truncated = true;
+    responseBody = responseBody.slice(0, MAX_PROXY_RESPONSE);
+  }
+
+  return {
+    status: response.status,
+    body: responseBody,
+    truncated,
+    originalSize: response.body.length,
+    ...(truncated ? { warning: `Response truncated from ${response.body.length} to ${MAX_PROXY_RESPONSE} chars. Ask for fewer results to get complete data.` } : {}),
+  };
+}
+
 /** Route handler. */
 async function handleRequest(req, res) {
   // CORS preflight
@@ -323,6 +386,9 @@ async function handleRequest(req, res) {
         break;
       case '/execute':
         result = await handleExecute(body);
+        break;
+      case '/proxy':
+        result = await handleProxy(body);
         break;
       default:
         res.writeHead(404, { 'Content-Type': 'application/json' });
