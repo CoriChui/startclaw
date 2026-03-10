@@ -36,14 +36,7 @@ export class ZeroClawUsageService {
    */
   readUsageDelta(deploymentId: string): SessionTokenUsage | null {
     const dataDir = this.configService.get('zeroclaw.dataDir', { infer: true });
-    const tracePath = join(
-      dataDir,
-      deploymentId,
-      '.zeroclaw',
-      'workspace',
-      'state',
-      'runtime-trace.jsonl',
-    );
+    const tracePath = join(dataDir, deploymentId, 'workspace', 'state', 'runtime-trace.jsonl');
 
     if (!existsSync(tracePath)) {
       return null;
