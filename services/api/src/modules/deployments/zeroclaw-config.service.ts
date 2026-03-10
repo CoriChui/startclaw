@@ -117,9 +117,9 @@ export class ZeroClawConfigService {
     }
 
     // Agent settings: limit tool iterations to prevent runaway loops.
-    // 20 allows complex multi-step tasks (browse → navigate → extract → screenshot → summarize)
-    // while still capping cost. 10-15 was too low for Reddit/HN comment browsing tasks.
-    config['agent'] = { max_tool_iterations: 20 };
+    // 10 is enough for most tasks (navigate + screenshot + reply). Each iteration
+    // adds to context window, so fewer = cheaper. Was 20 but caused context overflow.
+    config['agent'] = { max_tool_iterations: 10 };
 
     // Skills: "full" inlines skill instructions in system prompt so the model doesn't
     // waste iterations discovering skills. open_skills require git — disabled.
@@ -217,7 +217,7 @@ IMPORTANT: Always include the full URL in your final reply. Do NOT say "click th
 
     const skillMd = `---
 name: playwright-browser
-version: 0.4.0
+version: 0.5.0
 description: Browse the web and extract page content via Playwright sidecar.
 ---
 
@@ -225,12 +225,16 @@ description: Browse the web and extract page content via Playwright sidecar.
 
 Browse the web via \`http_request\` tool. Base URL: \`http://playwright:3100\`
 
-## Extract page text (default — use this first)
+## Extract page content (default — use this first)
 \`\`\`
 POST http://playwright:3100/navigate
 {"url": "https://example.com"}
 \`\`\`
-Returns: \`{"title": "...", "url": "...", "content": "full page text..."}\`
+Returns: \`{"title": "...", "url": "...", "content": "...", "format": "accessibility_tree|text"}\`
+
+Content is returned as a compact accessibility tree (YAML with roles, names, structure) by default. This is highly token-efficient. Falls back to cleaned text if the accessibility tree is unavailable.
+
+To force plain text: \`{"url": "https://example.com", "format": "text"}\`
 
 ## Screenshot
 \`\`\`
@@ -247,6 +251,7 @@ ${screenshotInstructions}
 - Do NOT use shell commands (curl, python3, wget, etc.) — they are blocked
 - After taking a screenshot, reply IMMEDIATELY with the image. Do not make any more tool calls.
 - For multiple screenshots, call \`/screenshot\` once per URL and include all images in your reply.
+- ONE tool call per task when possible. Do not navigate to the same URL multiple times.
 `;
 
     writeFileSync(join(skillDir, 'SKILL.md'), skillMd, 'utf-8');

@@ -117,9 +117,21 @@ async function dismissConsent(page) {
   }
 }
 
-/** Navigate to a URL and return text content. */
+/** Max content size for text fallback (chars). */
+const MAX_TEXT_CONTENT = 30_000;
+
+/**
+ * Navigate to a URL and return structured page content.
+ *
+ * Uses Playwright's accessibility tree snapshot (ariaSnapshot) as the primary
+ * content format — compact YAML with roles, names, and structure. Falls back
+ * to cleaned innerText if the accessibility tree is too small (< 50 chars).
+ *
+ * Accessibility snapshots are ~90% smaller than raw innerText, dramatically
+ * reducing token usage in LLM context windows.
+ */
 async function handleNavigate(body) {
-  const { url, waitUntil = 'domcontentloaded', selector } = body;
+  const { url, waitUntil = 'domcontentloaded', selector, format = 'auto' } = body;
   if (!url) throw new Error('Missing required field: url');
 
   const context = await browser.newContext(DEFAULT_CONTEXT_OPTIONS);
@@ -131,9 +143,43 @@ async function handleNavigate(body) {
       await page.waitForSelector(selector, { timeout: TIMEOUT_MS });
     }
     const title = await page.title();
-    const content = await page.evaluate(() => document.body.innerText);
     const pageUrl = page.url();
-    return { title, url: pageUrl, content: content.slice(0, 200_000) };
+
+    // Try accessibility tree first (compact, structured, token-efficient)
+    let content;
+    let contentFormat;
+
+    if (format !== 'text') {
+      try {
+        const snapshot = await page.locator('body').ariaSnapshot();
+        if (snapshot && snapshot.length > 50) {
+          content = snapshot.slice(0, MAX_TEXT_CONTENT);
+          contentFormat = 'accessibility_tree';
+        }
+      } catch {
+        // ariaSnapshot may fail on some pages — fall through to text
+      }
+    }
+
+    // Fallback to cleaned text content
+    if (!content) {
+      const rawText = await page.evaluate(() => {
+        // Remove nav, footer, scripts, styles, ads for cleaner content
+        const removeSelectors = ['nav', 'footer', 'script', 'style', 'noscript',
+          '[role="navigation"]', '[role="banner"]', '[role="contentinfo"]',
+          '.cookie-banner', '.ad', '.ads', '.advertisement'];
+        const cloned = document.body.cloneNode(true);
+        for (const sel of removeSelectors) {
+          cloned.querySelectorAll(sel).forEach(el => el.remove());
+        }
+        return cloned.innerText;
+      });
+      // Collapse excessive whitespace
+      content = rawText.replace(/\n{3,}/g, '\n\n').replace(/ {2,}/g, ' ').trim().slice(0, MAX_TEXT_CONTENT);
+      contentFormat = 'text';
+    }
+
+    return { title, url: pageUrl, content, format: contentFormat };
   } finally {
     await context.close();
   }
