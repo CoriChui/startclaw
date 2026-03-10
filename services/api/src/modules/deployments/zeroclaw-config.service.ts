@@ -175,7 +175,10 @@ export class ZeroClawConfigService {
 
     // Install built-in playwright-browser skill
     const screenshotBaseUrl = this.getScreenshotBaseUrl();
-    this.writePlaywrightSkill(workspaceDir, params.platform, screenshotBaseUrl);
+    const sidecarToken = this.configService.get('zeroclaw.playwrightSidecarToken', {
+      infer: true,
+    });
+    this.writePlaywrightSkill(workspaceDir, params.platform, screenshotBaseUrl, sidecarToken);
   }
 
   /** Derive the public screenshot URL from the frontend URL. */
@@ -200,6 +203,7 @@ export class ZeroClawConfigService {
     workspaceDir: string,
     platform: string,
     screenshotBaseUrl: string,
+    sidecarToken: string,
   ): void {
     const skillDir = join(workspaceDir, 'skills', 'playwright-browser');
     mkdirSync(skillDir, { recursive: true });
@@ -235,6 +239,12 @@ description: Browse the web and extract page content via Playwright sidecar.
 
 Browse the web via \`http_request\` tool. Base URL: \`http://playwright:3100\`
 
+**IMPORTANT: Every request MUST include these headers:**
+\`\`\`
+Authorization: Bearer ${sidecarToken}
+Content-Type: application/json
+\`\`\`
+
 ## Extract page text (default — use this first)
 \`\`\`
 POST http://playwright:3100/navigate
@@ -267,7 +277,7 @@ Returns: \`{"result": [{"text":"...", "href":"..."},...]}\`
 - Do NOT use shell commands (curl, python3, wget, etc.) — they are blocked by security policy
 - Do NOT try to verify, fetch, or download screenshot URLs — just include them in your reply
 - After taking a screenshot, reply IMMEDIATELY with the URL. Do not make any more tool calls.
-- All requests need \`Content-Type: application/json\` header
+- All requests MUST include the \`Authorization: Bearer\` header shown above
 `;
 
     writeFileSync(join(skillDir, 'SKILL.md'), skillMd, 'utf-8');
