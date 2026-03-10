@@ -214,7 +214,7 @@ export class DeploymentsService {
 
     // Set Telegram Mini App menu button (best-effort)
     if (dto.platform.toUpperCase() === 'TELEGRAM') {
-      const miniAppUrl = `https://startclaw.ai/miniapp/${deployment.id}`;
+      const miniAppUrl = `${this.configService.get('frontendUrl', { infer: true })}/miniapp/${deployment.id}`;
       void this.telegramService.setMenuButton(dto.platformToken, 'Sessions', miniAppUrl);
     }
 
@@ -721,7 +721,7 @@ export class DeploymentsService {
     // Set Telegram Mini App menu button on restart (best-effort)
     if (deployment.platform === 'TELEGRAM') {
       const plainToken = this.decryptToken(deployment.platformToken);
-      const miniAppUrl = `https://startclaw.ai/miniapp/${deployment.id}`;
+      const miniAppUrl = `${this.configService.get('frontendUrl', { infer: true })}/miniapp/${deployment.id}`;
       void this.telegramService.setMenuButton(plainToken, 'Sessions', miniAppUrl);
     }
 
