@@ -1,12 +1,12 @@
 import { FALLBACK_RATES } from '../pricing.service';
 
 describe('FALLBACK_RATES', () => {
-  it('uses conservative input rate ($0.50/1M)', () => {
-    expect(FALLBACK_RATES.inputPer1M).toBe(0.5);
+  it('uses conservative input rate ($1.60/1M)', () => {
+    expect(FALLBACK_RATES.inputPer1M).toBe(1.6);
   });
 
-  it('uses conservative output rate ($4.00/1M)', () => {
-    expect(FALLBACK_RATES.outputPer1M).toBe(4.0);
+  it('uses conservative output rate ($8.00/1M)', () => {
+    expect(FALLBACK_RATES.outputPer1M).toBe(8.0);
   });
 
   it('has non-zero cache read rate', () => {
@@ -40,13 +40,13 @@ describe('cost calculation formula', () => {
   });
 
   it('calculates input cost correctly', () => {
-    // 1M input tokens at $0.50/1M = $0.50
-    expect(calculateCost(1_000_000, 0, 0, 0, FALLBACK_RATES)).toBe(0.5);
+    // 1M input tokens at $1.60/1M = $1.60
+    expect(calculateCost(1_000_000, 0, 0, 0, FALLBACK_RATES)).toBe(1.6);
   });
 
   it('calculates output cost correctly', () => {
-    // 1M output tokens at $4.00/1M = $4.00
-    expect(calculateCost(0, 1_000_000, 0, 0, FALLBACK_RATES)).toBe(4.0);
+    // 1M output tokens at $8.00/1M = $8.00
+    expect(calculateCost(0, 1_000_000, 0, 0, FALLBACK_RATES)).toBe(8.0);
   });
 
   it('calculates combined cost correctly', () => {
