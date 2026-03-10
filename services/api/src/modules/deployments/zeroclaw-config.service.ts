@@ -132,10 +132,12 @@ export class ZeroClawConfigService {
     // waste iterations discovering skills. open_skills require git — disabled.
     config['skills'] = { open_skills_enabled: false, prompt_injection_mode: 'full' };
 
-    // Playwright sidecar: enable http_request tool with playwright hostname allowed
+    // Playwright sidecar + Composio API: enable http_request tool
+    const httpAllowedDomains = ['playwright'];
+    if (composioApiKey) httpAllowedDomains.push('backend.composio.dev');
     config['http_request'] = {
       enabled: true,
-      allowed_domains: ['playwright'],
+      allowed_domains: httpAllowedDomains,
       timeout_secs: 60,
     };
 
@@ -154,7 +156,7 @@ export class ZeroClawConfigService {
     // Without this, ZeroClaw's SSRF protection blocks private IPs that Docker DNS resolves to
     config['security'] = {
       url_access: {
-        allow_domains: ['playwright'],
+        allow_domains: httpAllowedDomains,
         allow_cidrs: ['172.16.0.0/12'],
       },
     };
@@ -326,8 +328,40 @@ Returns: \`{"result": [{"text":"...", "href":"..."},...]}\`
     if (composioApiKey) {
       sections.push(
         [
-          '## Composio Tool Calls',
-          'When calling Composio actions, always use UNDERSCORE format for action slugs (e.g. `gmail_list_emails`, `gmail_send_email`). Never use hyphens or generic names — always use the full underscore-separated Composio action name.',
+          '## Composio Integrations (Gmail, Calendar, Slack, GitHub, etc.)',
+          `Your Composio entity ID is: \`${params.deploymentId}\``,
+          `Composio API key: \`${composioApiKey}\``,
+          '',
+          'Use the `http_request` tool to call Composio REST API at `https://backend.composio.dev`.',
+          '',
+          '### Connect an app (e.g. Gmail)',
+          '```',
+          'POST https://backend.composio.dev/api/v1/connectedAccounts',
+          `X-API-KEY: ${composioApiKey}`,
+          'Content-Type: application/json',
+          '',
+          `{"integration_id": "<integration_id>", "entity_id": "${params.deploymentId}", "redirectUri": "https://backend.composio.dev/callback"}`,
+          '```',
+          'First get the integration ID: `GET https://backend.composio.dev/api/v1/integrations?appName=gmail`',
+          'The response contains a `redirectUrl` — send it to the user to complete OAuth.',
+          '',
+          '### Execute an action',
+          '```',
+          'POST https://backend.composio.dev/api/v2/actions/<ACTION_NAME>/execute',
+          `X-API-KEY: ${composioApiKey}`,
+          'Content-Type: application/json',
+          '',
+          `{"entityId": "${params.deploymentId}", "appName": "<app>", "input": {...}}`,
+          '```',
+          '',
+          '### Common actions',
+          '- `GMAIL_FETCH_EMAILS` — list emails (input: `{"max_results": 5}`)',
+          '- `GMAIL_SEND_EMAIL` — send email (input: `{"recipient_email": "...", "subject": "...", "body": "..."}`)',
+          '- `GMAIL_GET_EMAIL` — get full email by ID',
+          '- `GOOGLECALENDAR_LIST_EVENTS` — list calendar events',
+          '- `GITHUB_LIST_REPOS` — list repos',
+          '',
+          'IMPORTANT: Always include the `X-API-KEY` header. Always pass `entityId` in the request body.',
         ].join('\n'),
       );
     }
