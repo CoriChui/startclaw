@@ -179,6 +179,22 @@ build-api:
         - pnpm-lock.yaml
         - docker-compose.yml
 
+build-playwright:
+  stage: build
+  image: docker:27
+  before_script: []
+  script:
+    - docker build -f services/playwright-sidecar/Dockerfile
+      --cache-from startclaw-playwright:latest
+      -t startclaw-playwright:$CI_COMMIT_SHORT_SHA
+      -t startclaw-playwright:latest
+      services/playwright-sidecar
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - services/playwright-sidecar/**/*
+        - docker-compose.yml
+
 build-web:
   stage: build
   variables:
@@ -221,6 +237,24 @@ deploy-api:
         - docker-compose.yml
   environment:
     name: production/api
+    url: https://api.startclaw.ai
+
+deploy-playwright:
+  stage: deploy
+  image: docker:27
+  before_script: []
+  script:
+    - git config --global --add safe.directory /opt/startclaw
+    - git -C /opt/startclaw pull origin main
+    - docker compose -f /opt/startclaw/docker-compose.yml build playwright
+    - docker compose -f /opt/startclaw/docker-compose.yml up -d --force-recreate playwright
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - services/playwright-sidecar/**/*
+        - docker-compose.yml
+  environment:
+    name: production/playwright
     url: https://api.startclaw.ai
 
 deploy-web:
