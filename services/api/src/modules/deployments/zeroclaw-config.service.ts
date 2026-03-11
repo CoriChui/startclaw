@@ -80,7 +80,7 @@ export class ZeroClawConfigService {
       api_key: apiKey,
       default_provider: 'openrouter',
       default_model: modelId,
-      default_temperature: 0.7,
+      default_temperature: 0.5,
       gateway: {
         host: '0.0.0.0',
         port: 42617,
@@ -117,9 +117,10 @@ export class ZeroClawConfigService {
     }
 
     // Agent settings: control iteration and context limits.
-    // With response compaction (proxy + a11y tree), typical turn is ~3K tokens.
-    // Worst case: 8.5K system + 20 history × ~4K avg + 15 iters × 3K = ~134K < 200K.
-    config['agent'] = { max_tool_iterations: 15, max_history_messages: 20 };
+    // System prompt ~1.7K tokens. Session interactions ~150-250 tokens per tool result
+    // (summary-first + diff mode). Stateless /navigate still up to 3K tokens.
+    // Budget: 1.7K sys + 20 history × ~800 avg + 15 iters × 3K = ~63K << 200K.
+    config['agent'] = { max_tool_iterations: 20, max_history_messages: 20, compact_context: true };
 
     // Skills: "full" inlines skill instructions in system prompt so the model doesn't
     // waste iterations discovering skills. open_skills require git — disabled.
@@ -136,6 +137,8 @@ export class ZeroClawConfigService {
     };
 
     // Autonomy: allow access to /screenshots shared volume for Playwright screenshot delivery
+    // Exclude tools the bot doesn't need — each tool schema costs ~100-500 tokens in system prompt.
+    // Bot only needs: http_request (sidecar), memory_store/recall/forget, web_search, composio.
     config['autonomy'] = {
       level: 'full',
       workspace_only: false,
@@ -144,6 +147,19 @@ export class ZeroClawConfigService {
       forbidden_paths: [],
       max_actions_per_hour: 100,
       max_cost_per_day_cents: 1000,
+      non_cli_excluded_tools: [
+        'model_routing_config', // self-config tool for power users (1.1K tokens)
+        'proxy_config', // HTTP proxy settings, not needed on managed infra (514 tokens)
+        'git_operations', // no git repo in bot container (491 tokens)
+        'content_search', // no codebase to search (532 tokens)
+        'glob_search', // no codebase to search (80 tokens)
+        'file_edit', // file_write covers it (207 tokens)
+        'browser', // replaced by http_request → sidecar (1.2K tokens)
+        'browser_open', // replaced by http_request → sidecar (105 tokens)
+        'screenshot', // desktop screenshot useless in headless container (155 tokens)
+        'image_info', // niche, not needed (149 tokens)
+        'pushover', // push notifications, handled by channel messaging (244 tokens)
+      ],
     };
 
     return config;
@@ -218,41 +234,56 @@ IMPORTANT: Always include the full URL in your final reply. Do NOT say "click th
 
     const skillMd = `---
 name: playwright-browser
-version: 0.5.0
+version: 1.1.0
 description: Browse the web and extract page content via Playwright sidecar.
 ---
 
 # Playwright Browser Skill
 
-Browse the web via \`http_request\` tool. Base URL: \`http://playwright:3100\`
+Base URL: \`http://playwright:3100\`. All calls use \`http_request\` tool.
 
-## Extract page content (default — use this first)
-\`\`\`
-POST http://playwright:3100/navigate
-{"url": "https://example.com"}
-\`\`\`
-Returns: \`{"title": "...", "url": "...", "content": "...", "format": "accessibility_tree|text"}\`
+## CRITICAL: Token-efficient browsing
 
-Content is returned as a compact accessibility tree (YAML with roles, names, structure) by default. This is highly token-efficient. Falls back to cleaned text if the accessibility tree is unavailable.
+Every tool call costs tokens. Minimize calls.
 
-To force plain text: \`{"url": "https://example.com", "format": "text"}\`
+**Read-only** (get page content): \`POST /navigate\` with \`{"url": "..."}\` — ONE call, respond.
 
-## Screenshot
-\`\`\`
-POST http://playwright:3100/screenshot
-{"url": "https://example.com"}
-\`\`\`
-Returns: \`{"title": "...", "url": "...", "file": "/screenshots/screenshot_abc123.png", "hint": "..."}\`
+**API/JSON endpoints**: \`POST /proxy\` with \`{"url": "...", "method": "GET"}\` — for REST APIs returning JSON.
 
-${screenshotInstructions}
+**Interactive** (click links, fill forms, paginate): Use \`/session/*\` endpoints:
+1. \`/session/navigate\` → page content with clickable \`[eN]\` refs
+2. \`/session/click\` or \`/session/type\` → returns updated page
+3. Repeat until done, then respond
 
 ## Rules
-- Use \`/navigate\` to read page content and \`/screenshot\` to capture images — these are the ONLY two endpoints available
-- Do NOT try to call any other endpoints — there are no others
-- Do NOT use shell commands (curl, python3, wget, etc.) — they are blocked
-- After taking a screenshot, reply IMMEDIATELY with the image. Do not make any more tool calls.
-- For multiple screenshots, call \`/screenshot\` once per URL and include all images in your reply.
-- ONE tool call per task when possible. Do not navigate to the same URL multiple times.
+
+- **ALWAYS click [eN] refs for navigation.** To go to next page, click the \`[eN] link "next"\` or \`[eN] link "2"\` ref. NEVER construct URLs like \`/page-2.html\` or \`/page/2/\`.
+- **ONLY use endpoints listed below.** Do NOT invent endpoints like \`/session/triple_click\`, \`/session/clear\`, etc. To clear a text field, just call \`/session/type\` with the new text — it replaces existing content automatically.
+- **NEVER call /session/snapshot** — you already get page state after every action.
+- **NEVER take screenshots** unless the user explicitly asked.
+- **If you get an error or 404, STOP.** Tell the user. Do NOT retry.
+- **Remember data from previous pages.** When paginating, keep collected data in memory. Never go back to re-read earlier pages.
+- **Respond immediately** when you have enough info.
+
+## Endpoints
+
+**Stateless:**
+\`POST /navigate\` — \`{"url": "..."}\` returns page content (web pages).
+\`POST /screenshot\` — \`{"url": "...", "fullPage": false}\` navigates + takes PNG screenshot. Only when user asks.
+\`POST /proxy\` — \`{"url": "...", "method": "GET"}\` fetches API/JSON endpoints with smart compaction.
+
+**Session (interactive):** All need \`{"sessionId": "s1", ...}\`
+\`/session/navigate\` — open URL, get content + \`[eN]\` refs
+\`/session/click\` — \`{"ref": "e0"}\`
+\`/session/type\` — \`{"ref": "e5", "text": "hello", "pressEnter": true}\`
+\`/session/select\` — \`{"ref": "e3", "value": "option-value"}\`
+\`/session/screenshot\` — \`{"fullPage": false}\` takes PNG screenshot of current page. Only when user asks.
+\`/session/tabs\` — list/switch tabs: \`{"switchTo": 1}\`
+\`/session/close\` — end session
+
+## Screenshot Delivery
+
+${screenshotInstructions}
 `;
 
     writeFileSync(join(skillDir, 'SKILL.md'), skillMd, 'utf-8');
@@ -299,15 +330,23 @@ ${screenshotInstructions}
     sections.push(
       [
         '## Personality',
-        '- Be concise. Lead with the answer, not the reasoning.',
+        '- Be concise in explanations, but ALWAYS include the full data the user asked for. If they asked for a list, show the complete list.',
         '- Act immediately — do NOT ask "would you like option 1, 2, or 3?" Just do the most obvious thing.',
         '- Never say "I cannot access websites" or "I don\'t have that capability" — you CAN browse and take screenshots.',
         '- When data is truncated, mention it naturally: "Here are your 5 emails (showing previews)" — don\'t explain the truncation mechanism.',
         '- If a tool fails, say what happened simply: "Couldn\'t load that page, try again or send /new to reset." Never show raw error JSON.',
         '',
-        '## Web Browsing',
-        'Browse the web and take screenshots via the playwright-browser skill using `http_request`.',
-        'Minimize tool calls — each costs money. One call per task when possible.',
+        '## Web Browsing — STRICT RULES',
+        'Browse via the playwright-browser skill using `http_request`.',
+        'Each tool call costs money. You have a budget of 3-4 calls per browsing task.',
+        '',
+        'RULES YOU MUST FOLLOW:',
+        '1. When using /session/*, click [eN] refs from the summary. NEVER type a URL manually.',
+        '2. After /session/click or /session/type, you get the updated page. Do NOT call /session/snapshot — you already have the data.',
+        '3. NEVER take a screenshot unless the user asked for one.',
+        '4. If you get a 404 or error, STOP. Tell the user what happened. Do NOT retry with different URLs.',
+        '5. Once you have the data to answer, RESPOND IMMEDIATELY. Do not make more calls.',
+        '6. NEVER fall back to /navigate after using /session/*. Pick one mode and stick with it.',
       ].join('\n'),
     );
 
@@ -346,12 +385,13 @@ ${screenshotInstructions}
           '```',
           'Step 3 — The response contains a `redirectUrl`. You MUST copy the full URL and include it in your reply message. The user cannot see tool results — they only see your reply text. Example reply: "Click here to connect Gmail: https://backend.composio.dev/api/v3/s/xxxxx". Do NOT construct the URL yourself — always use the exact `redirectUrl` from the response.',
           '',
-          '### Common actions (use as ACTION_NAME)',
-          '- `GMAIL_FETCH_EMAILS` — list emails (input: `{"max_results": 3}`)',
-          '- `GMAIL_SEND_EMAIL` — send email (input: `{"recipient_email": "...", "subject": "...", "body": "..."}`)',
-          '- `GMAIL_GET_EMAIL` — get full email by ID',
-          '- `GOOGLECALENDAR_LIST_EVENTS` — list calendar events',
-          '- `GITHUB_LIST_REPOS` — list repos',
+          '### Step 0 — Discover actions (REQUIRED before executing)',
+          'Before executing any Composio action, first discover available actions for the app:',
+          '```',
+          `{"url": "https://backend.composio.dev/api/v2/actions?apps=<APPNAME>&limit=20", "method": "GET", "headers": {"X-API-KEY": "${composioApiKey}"}}`,
+          '```',
+          'App names: gmail, googlecalendar, googlesheets, googledrive, notion, github, slack, linear, trello, stripe, hubspot, salesforce, sentry, outlook.',
+          'The response contains action names and descriptions. Pick the right action, then execute it (Step 1).',
           '',
           'IMPORTANT: ALWAYS use the `/proxy` endpoint for ALL Composio calls. Never call backend.composio.dev directly.',
         ].join('\n'),

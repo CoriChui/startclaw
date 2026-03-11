@@ -216,7 +216,7 @@ export default function BotDetailPage() {
 
         {/* Tabs */}
         <Tabs defaultValue="overview">
-          <TabsList className="justify-start">
+          <TabsList className="justify-start overflow-x-auto">
             <TabsTrigger value="overview">Overview</TabsTrigger>
             <TabsTrigger value="settings">Settings</TabsTrigger>
             <TabsTrigger value="skills">Skills</TabsTrigger>

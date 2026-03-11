@@ -345,14 +345,14 @@ function SessionBlock({ session, index }: { session: Session; index: number }) {
   return (
     <div>
       {/* Session header — text + horizontal rule */}
-      <div className="flex items-center gap-2 mb-4">
+      <div className="flex items-center gap-2 mb-4 min-w-0">
         <MessageSquare className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
         <span className="text-xs font-medium whitespace-nowrap">Session {index + 1}</span>
-        <span className="text-xs text-muted-foreground whitespace-nowrap">
+        <span className="text-xs text-muted-foreground whitespace-nowrap hidden sm:inline">
           {formatFullTimestamp(session.startedAt)}
         </span>
-        <div className="flex-1 h-px bg-border" />
-        <div className="flex items-center gap-3 text-[11px] text-muted-foreground whitespace-nowrap">
+        <div className="flex-1 h-px bg-border min-w-4 hidden sm:block" />
+        <div className="flex items-center gap-3 text-[11px] text-muted-foreground whitespace-nowrap ml-auto shrink-0">
           <span>
             {session.turns.length} turn{session.turns.length !== 1 ? 's' : ''}
           </span>
