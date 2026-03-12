@@ -1493,6 +1493,32 @@ async function handleNavigate(body) {
       contentFormat = 'text';
     }
 
+    // For large pages, return headings outline + truncated content
+    // so the bot gets page structure without 8K of raw tree
+    const NAVIGATE_SUMMARY_THRESHOLD = 6000;
+    if (content.length > NAVIGATE_SUMMARY_THRESHOLD && contentFormat === 'accessibility_tree') {
+      const headings = extractHeadings(content);
+      const outline = headings.length > 0
+        ? headings.slice(0, 15).map(h => `${'  '.repeat(Math.max(0, h.level - 1))}- ${h.text}`).join('\n')
+          + (headings.length > 15 ? `\n  ...and ${headings.length - 15} more sections` : '')
+        : '';
+      const summarized = [
+        outline ? `## Page outline\n${outline}\n` : '',
+        '## Content (truncated)',
+        content.slice(0, NAVIGATE_SUMMARY_THRESHOLD),
+      ].filter(Boolean).join('\n');
+
+      const result = {
+        title,
+        url: pageUrl,
+        content: summarized,
+        format: 'summary',
+        originalSize,
+      };
+      setCachedNavigate(url, result);
+      return result;
+    }
+
     const result = {
       title,
       url: pageUrl,
