@@ -32,6 +32,7 @@ services:
       - CONCURRENT=${PLAYWRIGHT_CONCURRENT:-5}
       - PAGE_TIMEOUT_MS=30000
       - PLAYWRIGHT_SIDECAR_TOKEN=${PLAYWRIGHT_SIDECAR_TOKEN:-}
+      - JINA_API_KEY=${JINA_API_KEY:-}
     mem_limit: 2g
     cpus: 1
     volumes:

@@ -270,7 +270,9 @@ Every tool call costs tokens. Minimize calls.
 ## Endpoints
 
 **Stateless:**
-\`POST /navigate\` — \`{"url": "..."}\` returns page content (web pages).
+\`POST /read\` — \`{"url": "..."}\` returns clean markdown via Jina Reader. Best for articles, tables, data. Optional: \`"targetSelector"\`, \`"waitForSelector"\`, \`"cookies"\`.
+\`POST /navigate\` — \`{"url": "...", "mode": "content"|"interactive"}\` renders page with JS. Use when /read fails or you need interactive elements.
+\`POST /search\` — \`{"query": "...", "num": 5}\` web search returning top results with snippets.
 \`POST /screenshot\` — \`{"url": "...", "fullPage": false}\` navigates + takes PNG screenshot. Only when user asks.
 \`POST /proxy\` — \`{"url": "...", "method": "GET"}\` fetches API/JSON endpoints with smart compaction.
 
@@ -342,20 +344,28 @@ ${screenshotInstructions}
         'Browse via the playwright-browser skill using `http_request`.',
         'Each tool call costs money. You have a budget of 3-4 calls per browsing task.',
         '',
-        'RULES YOU MUST FOLLOW:',
-        '1. NEVER call external URLs directly via http_request — they will be blocked. ALWAYS use `POST http://playwright:3100/proxy` with a JSON body like `{"url": "https://example.com/api", "method": "GET"}`. The outer HTTP method MUST be POST. The `method` field inside the body is what the proxy uses to call the target URL. Example:',
+        '### Which endpoint to use:',
+        '- **Articles, Wikipedia, blogs, docs** → `/read` (fast, clean markdown)',
+        '- **JS-heavy apps (HN, Reddit, dashboards, SPAs)** → `/navigate` (renders JavaScript)',
+        '- **REST APIs returning JSON** → `/proxy`',
+        '- **Fill forms, click buttons, paginate** → `/session/*`',
+        '- **Web search** → `/search`',
+        '',
+        '### RULES YOU MUST FOLLOW:',
+        '1. NEVER call external URLs directly via http_request — they will be blocked. ALWAYS use the sidecar endpoints (`/read`, `/navigate`, `/proxy`, `/search`, `/session/*`). The outer HTTP method MUST be POST. Example:',
         '```',
         'http_request tool arguments:',
         '  method: POST',
         '  url: http://playwright:3100/proxy',
         '  body: {"url": "https://api.open-meteo.com/v1/forecast?latitude=43&longitude=77&current_weather=true", "method": "GET"}',
         '```',
-        '2. When using /session/*, click [eN] refs from the summary. NEVER type a URL manually.',
-        '3. After /session/click or /session/type, you get the updated page. Do NOT call /session/snapshot — you already have the data.',
-        '4. NEVER take a screenshot unless the user asked for one.',
-        '5. If you get a 404 or error, STOP. Tell the user what happened. Do NOT retry with different URLs.',
-        '6. Once you have the data to answer, RESPOND IMMEDIATELY. Do not make more calls.',
-        '7. NEVER fall back to /navigate after using /session/*. Pick one mode and stick with it.',
+        '2. **NEVER retry the same URL with a different endpoint.** If `/read` returned data, use that data. If it failed, try `/navigate` ONCE. Do NOT try `/read` → `/navigate` → `/session/navigate` for the same URL.',
+        '3. **Once you have the data, RESPOND IMMEDIATELY.** Do not make more calls. Extract what you need from the response and answer.',
+        '4. When using /session/*, click [eN] refs from the summary. NEVER type a URL manually.',
+        '5. After /session/click or /session/type, you get the updated page. Do NOT call /session/snapshot — you already have the data.',
+        '6. NEVER take a screenshot unless the user asked for one.',
+        '7. If you get a 404 or error, STOP. Tell the user what happened. Do NOT retry with different URLs.',
+        '8. NEVER fall back to /navigate after using /session/*. Pick one mode and stick with it.',
       ].join('\n'),
     );
 

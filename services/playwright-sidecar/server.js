@@ -5,7 +5,9 @@
  * Bots call this via their built-in `http_request` tool.
  *
  * Endpoints (stateless):
- *   POST /navigate   — navigate to URL, return text content
+ *   POST /navigate   — navigate to URL, return text content (ariaSnapshot)
+ *   POST /read       — fetch clean markdown via Jina Reader (tables, articles)
+ *   POST /search     — web search via Jina (returns top 5 results with snippets)
  *   POST /screenshot — navigate to URL, return PNG screenshot
  *   POST /proxy      — proxy HTTP request with response compaction
  *   GET  /health     — liveness check
@@ -83,6 +85,43 @@ function setCachedNavigate(url, result) {
       if (now - val.timestamp > NAVIGATE_CACHE_TTL_MS) navigateCache.delete(key);
     }
   }
+}
+
+// ─── Cross-endpoint URL dedup ────────────────────────────────────────────────
+// Tracks every successful URL fetch across ALL endpoints (/read, /navigate, /proxy).
+// When a model tries the same URL via a different endpoint, returns the cached
+// result immediately with a firm hint — prevents endpoint-hopping loops.
+const urlFetchLog = new Map(); // normalized url -> { result, endpoint, timestamp }
+const URL_FETCH_LOG_TTL_MS = 120_000; // 2 minutes
+
+function logUrlFetch(url, endpoint, result) {
+  const key = url.replace(/\/$/, '');
+  const existing = urlFetchLog.get(key);
+  // Only store if this result has more content than what we already have
+  const newSize = result.content?.length || result.contentSize || 0;
+  const existingSize = existing?.result?.content?.length || existing?.result?.contentSize || 0;
+  if (!existing || newSize > existingSize) {
+    urlFetchLog.set(key, { result, endpoint, timestamp: Date.now() });
+  }
+  // Evict old entries
+  if (urlFetchLog.size > 50) {
+    const now = Date.now();
+    for (const [k, v] of urlFetchLog) {
+      if (now - v.timestamp > URL_FETCH_LOG_TTL_MS) urlFetchLog.delete(k);
+    }
+  }
+}
+
+function getUrlFetchLog(url, currentEndpoint) {
+  const key = url.replace(/\/$/, '');
+  const entry = urlFetchLog.get(key);
+  if (!entry || (Date.now() - entry.timestamp) > URL_FETCH_LOG_TTL_MS) {
+    urlFetchLog.delete(key);
+    return null;
+  }
+  // Only block if a DIFFERENT endpoint already fetched this URL
+  if (entry.endpoint === currentEndpoint) return null;
+  return entry;
 }
 
 // ─── Interactive Session Management ──────────────────────────────────────────
@@ -274,6 +313,13 @@ async function dismissConsent(page) {
 /** Max content size for page content (chars). Kept in sync with proxy limit
  * to avoid context blowup during multi-step browsing (10+ calls per turn). */
 const MAX_TEXT_CONTENT = 8_000;
+
+/** Max content size for /read endpoint (Jina markdown is already compact). */
+const MAX_READ_CONTENT = 12_000;
+const JINA_TIMEOUT_MS = 10_000; // 10s timeout for Jina Reader API
+
+/** Default User-Agent for outbound requests (proxy, Jina). */
+const DEFAULT_USER_AGENT = 'Mozilla/5.0 (compatible; ZeroClaw/1.0; +https://startclaw.ai)';
 
 /**
  * Clean extracted text: decode HTML entities, strip residual tags,
@@ -752,6 +798,12 @@ async function resilientGoto(page, url, waitUntil = 'domcontentloaded') {
 async function handleSessionNavigate(body) {
   const { sessionId = 's1', url, waitUntil = 'domcontentloaded', selector } = body;
   if (!url) throw new Error('Missing required field: url');
+
+  // Cross-endpoint dedup: if /read or /navigate already fetched this URL, return that data
+  const priorSessionFetch = getUrlFetchLog(url, '/session/navigate');
+  if (priorSessionFetch) {
+    return { ...priorSessionFetch.result, hint: `Already fetched via ${priorSessionFetch.endpoint}. STOP fetching this URL. Use this data to answer NOW.` };
+  }
 
   const { session, isNew } = await getOrCreateSession(sessionId);
   const page = getActivePage(session);
@@ -1402,13 +1454,22 @@ async function handleSessionReadContent(body) {
 /**
  * Navigate to a URL and return structured page content.
  *
- * Uses Playwright's accessibility tree snapshot (ariaSnapshot) as the primary
- * content format — compact YAML with roles, names, and structure. Falls back
- * to cleaned innerText if the accessibility tree is too small (< 50 chars).
+ * Modes:
+ *   - "content" (default): full page content via ariaSnapshot → Jina fallback for large pages
+ *   - "interactive": only buttons, links, inputs (~90% smaller, for form/click tasks)
+ *
+ * Falls back to cleaned innerText if the accessibility tree is too small (< 50 chars).
+ * Large pages (>6K chars) automatically fetch clean markdown via Jina Reader.
  */
 async function handleNavigate(body) {
-  const { url, waitUntil = 'domcontentloaded', selector, format = 'auto' } = body;
+  const { url, waitUntil = 'domcontentloaded', selector, format = 'auto', mode = 'content' } = body;
   if (!url) throw new Error('Missing required field: url');
+
+  // Cross-endpoint dedup: if /read or /proxy already fetched this URL, return that data
+  const priorNavFetch = getUrlFetchLog(url, '/navigate');
+  if (priorNavFetch) {
+    return { ...priorNavFetch.result, hint: `Already fetched via ${priorNavFetch.endpoint}. STOP fetching this URL. Use this data to answer NOW.` };
+  }
 
   // Block if a session already has this URL loaded — use session data instead
   const normalizedNavUrl = url.replace(/\/$/, '');
@@ -1443,6 +1504,32 @@ async function handleNavigate(body) {
 
     // Inject accessible labels for CSS-only content (e.g., star ratings)
     await injectAccessibleLabels(page);
+
+    // Interactive mode: return only clickable/input elements (buttons, links, inputs, selects)
+    // ~90% smaller than full snapshot — use when the model wants to see what it can interact with.
+    if (mode === 'interactive') {
+      try {
+        const snapshot = await page.locator('body').ariaSnapshot();
+        if (snapshot && snapshot.length > 50) {
+          originalSize = snapshot.length;
+          const lines = snapshot.split('\n');
+          const interactiveRoles = ['button', 'link', 'textbox', 'searchbox', 'combobox', 'checkbox', 'radio', 'switch', 'slider', 'select', 'option', 'menuitem', 'tab'];
+          const interactiveLines = lines.filter(line => {
+            const trimmed = line.trimStart();
+            return trimmed.startsWith('- ') && interactiveRoles.some(role => trimmed.startsWith(`- ${role} `) || trimmed.startsWith(`- ${role}:`));
+          });
+          content = interactiveLines.join('\n').slice(0, MAX_TEXT_CONTENT);
+          contentFormat = 'interactive';
+        }
+      } catch {
+        // fall through
+      }
+      if (!content) content = '(no interactive elements found)';
+      const result = { title, url: pageUrl, content, format: contentFormat || 'interactive', originalSize };
+      setCachedNavigate(url, result);
+      logUrlFetch(url, '/navigate', result);
+      return result;
+    }
 
     // Try accessibility tree first (compact, structured, token-efficient)
     if (format !== 'text') {
@@ -1493,29 +1580,136 @@ async function handleNavigate(body) {
       contentFormat = 'text';
     }
 
-    // For large pages, return headings outline + truncated content
-    // so the bot gets page structure without 8K of raw tree
+    // For large pages, try Jina Reader for clean markdown (tables, articles).
+    // Falls back to heading outline + truncated ariaSnapshot if Jina fails.
     const NAVIGATE_SUMMARY_THRESHOLD = 6000;
     if (content.length > NAVIGATE_SUMMARY_THRESHOLD && contentFormat === 'accessibility_tree') {
-      const headings = extractHeadings(content);
-      const outline = headings.length > 0
-        ? headings.slice(0, 15).map(h => `${'  '.repeat(Math.max(0, h.level - 1))}- ${h.text}`).join('\n')
-          + (headings.length > 15 ? `\n  ...and ${headings.length - 15} more sections` : '')
-        : '';
-      const summarized = [
-        outline ? `## Page outline\n${outline}\n` : '',
-        '## Content (truncated)',
-        content.slice(0, NAVIGATE_SUMMARY_THRESHOLD),
-      ].filter(Boolean).join('\n');
+      // Try Jina first — returns clean markdown with full tables
+      // Skip if Jina returns very little (JS-rendered page) — fall through to ariaSnapshot
+      const jina = await fetchJina(url, MAX_READ_CONTENT);
+      if (jina && jina.contentSize >= 500) {
+        const result = {
+          title: jina.title || title,
+          url: pageUrl,
+          content: jina.content,
+          format: 'markdown',
+          originalSize: jina.originalSize,
+          ...(jina.truncated ? { truncated: true } : {}),
+        };
+        setCachedNavigate(url, result);
+        logUrlFetch(url, '/navigate', result);
+        return result;
+      }
 
+      // Jina failed — extract markdown from DOM directly via page.evaluate()
+      const domMarkdown = await page.evaluate(() => {
+        // Find main content container
+        const mainSelectors = ['main', 'article', '[role="main"]', '.mw-parser-output', '#bodyContent', '#content', '.post-content', '.entry-content', '.article-body'];
+        let root = null;
+        for (const sel of mainSelectors) {
+          root = document.querySelector(sel);
+          if (root) break;
+        }
+        if (!root) root = document.body;
+
+        // Clone and strip non-content elements
+        const clone = root.cloneNode(true);
+        const removeSelectors = ['nav', 'footer', 'header', 'script', 'style', 'noscript', 'iframe', 'svg',
+          '[role="navigation"]', '[role="banner"]', '[role="contentinfo"]', '[role="complementary"]',
+          '.sidebar', '.navbox', '.mw-editsection', '.reference', '.reflist', '.catlinks', '.sistersitebox',
+          '.toc', '.cookie-banner', '.ad', '.ads', '.advertisement', '.social-share', '.related-posts',
+          '.mw-jump-link', '.mw-indicators', '#coordinates', '.noprint'];
+        for (const sel of removeSelectors) {
+          clone.querySelectorAll(sel).forEach(el => el.remove());
+        }
+
+        const parts = [];
+
+        function processNode(node) {
+          if (node.nodeType === Node.TEXT_NODE) {
+            const text = node.textContent.trim();
+            if (text) parts.push(text);
+            return;
+          }
+          if (node.nodeType !== Node.ELEMENT_NODE) return;
+
+          const tag = node.tagName.toLowerCase();
+
+          // Headings
+          if (/^h[1-6]$/.test(tag)) {
+            const level = parseInt(tag[1]);
+            const text = node.textContent.trim();
+            if (text) parts.push('\n' + '#'.repeat(level) + ' ' + text + '\n');
+            return;
+          }
+
+          // Tables → markdown pipe format
+          if (tag === 'table') {
+            const rows = node.querySelectorAll('tr');
+            if (rows.length === 0) return;
+            const tableRows = [];
+            for (const row of rows) {
+              const cells = row.querySelectorAll('th, td');
+              const rowData = Array.from(cells).map(c => c.textContent.trim().replace(/\|/g, '\\|').replace(/\n+/g, ' '));
+              if (rowData.some(c => c)) tableRows.push('| ' + rowData.join(' | ') + ' |');
+              // Add separator after header row (first row with <th>)
+              if (row.querySelector('th') && tableRows.length === 1) {
+                tableRows.push('| ' + rowData.map(() => '---').join(' | ') + ' |');
+              }
+            }
+            if (tableRows.length > 0) parts.push('\n' + tableRows.join('\n') + '\n');
+            return;
+          }
+
+          // Lists
+          if (tag === 'ul' || tag === 'ol') {
+            const items = node.querySelectorAll(':scope > li');
+            items.forEach((li, i) => {
+              const prefix = tag === 'ol' ? `${i + 1}. ` : '- ';
+              parts.push(prefix + li.textContent.trim().replace(/\n+/g, ' '));
+            });
+            parts.push('');
+            return;
+          }
+
+          // Paragraphs
+          if (tag === 'p') {
+            const text = node.textContent.trim();
+            if (text) parts.push(text + '\n');
+            return;
+          }
+
+          // Block elements — recurse
+          if (['div', 'section', 'main', 'article', 'aside', 'figure', 'figcaption', 'blockquote', 'dl', 'dd', 'dt'].includes(tag)) {
+            for (const child of node.childNodes) {
+              processNode(child);
+            }
+            return;
+          }
+
+          // Inline/other — just get text
+          const text = node.textContent.trim();
+          if (text) parts.push(text);
+        }
+
+        for (const child of clone.childNodes) {
+          processNode(child);
+        }
+
+        return parts.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+      });
+
+      const domContent = domMarkdown.slice(0, MAX_READ_CONTENT);
       const result = {
         title,
         url: pageUrl,
-        content: summarized,
-        format: 'summary',
-        originalSize,
+        content: domContent,
+        format: 'markdown',
+        originalSize: domMarkdown.length,
+        ...(domMarkdown.length > MAX_READ_CONTENT ? { truncated: true } : {}),
       };
       setCachedNavigate(url, result);
+      logUrlFetch(url, '/navigate', result);
       return result;
     }
 
@@ -1527,6 +1721,7 @@ async function handleNavigate(body) {
       ...(originalSize > MAX_TEXT_CONTENT ? { truncated: true, originalSize } : {}),
     };
     setCachedNavigate(url, result);
+    logUrlFetch(url, '/navigate', result);
     return result;
   } finally {
     await context.close();
@@ -1671,9 +1866,222 @@ function compactJson(value, depth = 0) {
  * 3. Falls back to hard character truncation if result is still too large
  * Works for any API (Composio, Notion, Slack, GitHub, etc.)
  */
+/**
+ * POST /search — web search via Jina Search API (s.jina.ai).
+ * Returns top 5 results with title, URL, and description snippet.
+ */
+async function handleSearch(body) {
+  const { query, num = 5 } = body;
+  if (!query) throw new Error('Missing required field: query');
+
+  const cacheKey = `search:${query}`;
+  const cached = getCachedNavigate(cacheKey);
+  if (cached) {
+    return { ...cached, hint: 'Cached search result. Use this data to answer. Do NOT search again.' };
+  }
+
+  const searchUrl = `https://s.jina.ai/${encodeURIComponent(query)}`;
+  const searchHeaders = {
+    'Accept': 'application/json',
+    'User-Agent': DEFAULT_USER_AGENT,
+    'X-Retain-Images': 'none',
+    'X-Retain-Links': 'none',
+  };
+  const apiKey = process.env.JINA_API_KEY;
+  if (apiKey) {
+    searchHeaders['Authorization'] = `Bearer ${apiKey}`;
+  }
+
+  try {
+    const https = await import('node:https');
+    const response = await new Promise((resolve, reject) => {
+      const req = https.request(searchUrl, {
+        method: 'GET',
+        headers: searchHeaders,
+        timeout: TIMEOUT_MS,
+      }, (res) => {
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => {
+          resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf-8') });
+        });
+      });
+      req.on('error', reject);
+      req.on('timeout', () => { req.destroy(); reject(new Error('Jina Search timeout')); });
+      req.end();
+    });
+
+    if (response.status !== 200) {
+      return { error: `Search failed (${response.status}). Try a different query.`, query };
+    }
+
+    const parsed = JSON.parse(response.body);
+    const results = (parsed.data || []).slice(0, num).map((r, i) => ({
+      rank: i + 1,
+      title: r.title || '',
+      url: r.url || '',
+      snippet: (r.description || r.content || '').slice(0, 300),
+    }));
+
+    const result = { query, results, count: results.length };
+    setCachedNavigate(cacheKey, result);
+    return result;
+  } catch (err) {
+    console.error(`[handleSearch] ${query}: ${err.message}`);
+    return { error: `Search failed: ${err.message}`, query };
+  }
+}
+
+/**
+ * Fetch clean markdown for a URL via Jina Reader API.
+ * Returns { title, content, originalSize } or null on failure.
+ * Used as a shared helper by /read, /navigate (large page fallback), and /proxy (HTML fallback).
+ */
+async function fetchJina(url, maxChars = MAX_READ_CONTENT, options = {}) {
+  const jinaUrl = `https://r.jina.ai/${url}`;
+  const jinaHeaders = {
+    'Accept': 'application/json',
+    'User-Agent': DEFAULT_USER_AGENT,
+    'X-Return-Format': 'markdown',
+    // Target main content, strip nav/chrome/noise
+    'X-Target-Selector': 'main,article,[role="main"],.mw-parser-output,#bodyContent',
+    'X-Remove-Selector': 'nav,.sidebar,.navbox,.mw-editsection,.reference,.reflist,.catlinks,.sistersitebox,.toc,footer,header,[role="navigation"],[role="banner"],[role="complementary"]',
+    // Strip images and simplify links to plain text — saves ~50% tokens
+    'X-Retain-Images': 'none',
+    'X-Retain-Links': 'text',
+  };
+  // Optional: wait for a CSS selector before extracting (SPAs, dynamic content)
+  if (options.waitForSelector) {
+    jinaHeaders['X-Wait-For-Selector'] = options.waitForSelector;
+  }
+  // Optional: pass cookies for authenticated pages
+  if (options.cookies) {
+    jinaHeaders['X-Set-Cookie'] = options.cookies;
+  }
+  // Optional: override target selector
+  if (options.targetSelector) {
+    jinaHeaders['X-Target-Selector'] = options.targetSelector;
+  }
+  const apiKey = process.env.JINA_API_KEY;
+  if (apiKey) {
+    jinaHeaders['Authorization'] = `Bearer ${apiKey}`;
+  }
+
+  try {
+    const https = await import('node:https');
+    const response = await new Promise((resolve, reject) => {
+      const req = https.request(jinaUrl, {
+        method: 'GET',
+        headers: jinaHeaders,
+        timeout: JINA_TIMEOUT_MS,
+      }, (res) => {
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => {
+          resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf-8') });
+        });
+      });
+      req.on('error', reject);
+      req.on('timeout', () => { req.destroy(); reject(new Error('Jina Reader request timeout (10s)')); });
+      req.end();
+    });
+
+    if (response.status !== 200) return null;
+
+    // Parse JSON response
+    let rawContent;
+    let title;
+    try {
+      const parsed = JSON.parse(response.body);
+      rawContent = parsed.data?.content || '';
+      title = parsed.data?.title || url;
+    } catch {
+      // Fallback: raw text response
+      rawContent = response.body;
+      title = url;
+    }
+
+    const originalSize = rawContent.length;
+
+    // Light cleanup — Jina handles image/link stripping via X-Retain-* headers
+    let content = rawContent
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+
+    const truncated = content.length > maxChars;
+    if (truncated) content = content.slice(0, maxChars);
+
+    return { title, content, originalSize, contentSize: content.length, truncated };
+  } catch (err) {
+    console.error(`[fetchJina] ${url}: ${err.message}`);
+    return null;
+  }
+}
+
+/** POST /read — fetch clean markdown via Jina Reader API. */
+async function handleRead(body) {
+  const { url, waitForSelector, cookies, targetSelector } = body;
+  if (!url) throw new Error('Missing required field: url');
+
+  // Cross-endpoint dedup: if /navigate or /proxy already fetched this URL, return that data
+  const priorFetch = getUrlFetchLog(url, '/read');
+  if (priorFetch) {
+    return { ...priorFetch.result, hint: `Already fetched via ${priorFetch.endpoint}. STOP fetching this URL. Use this data to answer NOW.` };
+  }
+
+  // Block if a session already has this URL loaded
+  const normalizedUrl = url.replace(/\/$/, '');
+  for (const [sid, session] of sessions) {
+    if (session.visitedUrls && session.visitedUrls.has(normalizedUrl) && session.lastContent) {
+      return {
+        error: `You already have this page in session "${sid}". Use the data from your session response. Do NOT fetch the same URL again with /read.`,
+      };
+    }
+  }
+
+  // Return cached result
+  const cacheKey = `read:${url}`;
+  const cached = getCachedNavigate(cacheKey);
+  if (cached) {
+    return { ...cached, hint: 'Cached result — you already fetched this URL. Use this data to answer. Do NOT fetch it again.' };
+  }
+
+  const jinaOptions = {};
+  if (waitForSelector) jinaOptions.waitForSelector = waitForSelector;
+  if (cookies) jinaOptions.cookies = cookies;
+  if (targetSelector) jinaOptions.targetSelector = targetSelector;
+  const jina = await fetchJina(url, MAX_READ_CONTENT, jinaOptions);
+  if (!jina) {
+    return { error: 'Jina Reader failed. Use POST /navigate as fallback.', url };
+  }
+
+  const result = {
+    title: jina.title,
+    url,
+    content: jina.content,
+    format: 'markdown',
+    originalSize: jina.originalSize,
+    contentSize: jina.contentSize,
+    ...(jina.truncated ? { truncated: true } : {}),
+    // Hint when Jina returns very little content — likely a JS-rendered page
+    ...(jina.contentSize < 500 ? { hint: 'Very little content extracted — this is likely a JavaScript-rendered page. Use POST /navigate with {"url": "..."} instead to get full content.' } : {}),
+  };
+  setCachedNavigate(cacheKey, result);
+  if (jina.contentSize >= 500) logUrlFetch(url, '/read', result);
+  return result;
+}
+
 async function handleProxy(body) {
   const { url, method = 'GET', headers = {}, data } = body;
   if (!url) throw new Error('Missing required field: url');
+
+  // Cross-endpoint dedup: if /read or /navigate already fetched this URL, return that data
+  if (method === 'GET') {
+    const priorProxyFetch = getUrlFetchLog(url, '/proxy');
+    if (priorProxyFetch) {
+      return { ...priorProxyFetch.result, hint: `Already fetched via ${priorProxyFetch.endpoint}. STOP fetching this URL. Use this data to answer NOW.` };
+    }
+  }
 
   // Block /proxy for URLs already loaded in a session — use session data instead
   const normalizedProxyUrl = url.replace(/\/$/, '');
@@ -1699,6 +2107,8 @@ async function handleProxy(body) {
       path: parsedUrl.pathname + parsedUrl.search,
       method: method.toUpperCase(),
       headers: {
+        'User-Agent': DEFAULT_USER_AGENT,
+        'Accept': '*/*',
         ...headers,
         ...(requestBody ? { 'Content-Length': Buffer.byteLength(requestBody) } : {}),
       },
@@ -1741,10 +2151,21 @@ async function handleProxy(body) {
     }
     compacted = responseBody.length < originalSize;
   } catch {
-    // Not JSON — check if it's HTML (bot should use /navigate instead)
+    // Not JSON — check if it's HTML; auto-convert via Jina instead of rejecting
     if (response.body.trimStart().startsWith('<') || (response.body.includes('<html') || response.body.includes('<!DOCTYPE'))) {
+      const jina = await fetchJina(url, MAX_PROXY_RESPONSE);
+      if (jina) {
+        return {
+          status: response.status,
+          body: jina.content,
+          format: 'markdown',
+          originalSize: jina.originalSize,
+          contentSize: jina.contentSize,
+          ...(jina.truncated ? { truncated: true } : {}),
+        };
+      }
       return {
-        error: 'This URL returns HTML, not JSON. Use POST /navigate instead of /proxy for web pages. Do NOT retry with /proxy.',
+        error: 'This URL returns HTML and Jina Reader could not parse it. Use POST /navigate instead.',
         url,
       };
     }
@@ -1829,6 +2250,12 @@ async function handleRequest(req, res) {
       case '/proxy':
         result = await handleProxy(body);
         break;
+      case '/read':
+        result = await handleRead(body);
+        break;
+      case '/search':
+        result = await handleSearch(body);
+        break;
       // Interactive session endpoints
       case '/session/navigate':
         result = await handleSessionNavigate(body);
@@ -1863,7 +2290,7 @@ async function handleRequest(req, res) {
       default:
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({
-          error: `Unknown endpoint "${req.url}". Available: /navigate, /screenshot, /proxy, /session/navigate, /session/click, /session/type, /session/select, /session/snapshot, /session/screenshot, /session/tabs, /session/wait, /session/close. Do NOT invent endpoints.`,
+          error: `Unknown endpoint "${req.url}". Available: /navigate, /read, /search, /screenshot, /proxy, /session/navigate, /session/click, /session/type, /session/select, /session/snapshot, /session/screenshot, /session/tabs, /session/wait, /session/close. Do NOT invent endpoints.`,
         }));
         return;
     }
