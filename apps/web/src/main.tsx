@@ -9,12 +9,16 @@ import { CrispChat } from '@/components/crisp-chat';
 import { AppRoutes } from '@/routes';
 import { captureFbclid } from '@/lib/meta-cookies';
 import { captureUtmParams } from '@/lib/utm';
-import { trackPageView } from '@/lib/tracking';
+import { trackPageView, trackCheckoutReturn } from '@/lib/tracking';
 import './app/globals.css';
 
 // Capture ad click params from landing URL before SPA navigation loses them
 captureFbclid();
 captureUtmParams();
+
+// Fire purchase/subscribe conversion events immediately on Stripe redirect,
+// before auth guard can redirect to /login and discard query params
+trackCheckoutReturn();
 
 function RouteTracker() {
   const location = useLocation();

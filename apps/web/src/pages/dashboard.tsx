@@ -26,59 +26,11 @@ export default function BotsPage() {
   useEffect(() => {
     const checkout = searchParams.get('checkout');
 
-    if (checkout === 'success') {
-      const sessionId = searchParams.get('session_id') ?? '';
-      const amount = parseFloat(searchParams.get('amount') ?? '49');
-
-      // Meta Pixel — Subscribe event (deduped with CAPI via session_id as eventID)
-      fbq('track', 'Subscribe', { currency: 'USD', value: amount }, { eventID: sessionId });
-
-      // GA4 — purchase event for reporting
-      gtag('event', 'purchase', {
-        currency: 'USD',
-        value: amount,
-        transaction_id: sessionId,
-      });
-
-      // Google Ads — Purchase conversion
-      gtag('event', 'conversion', {
-        send_to: CONVERSION_LABELS.PURCHASE,
-        value: amount,
-        currency: 'USD',
-        transaction_id: sessionId,
-      });
-
-      // Immediately refetch deployments so the user sees DEPLOYING status
-      void queryClient.invalidateQueries({ queryKey: DEPLOYMENTS_KEY });
-
-      searchParams.delete('checkout');
-      searchParams.delete('session_id');
-      searchParams.delete('amount');
-      setSearchParams(searchParams, { replace: true });
-    }
-
-    if (checkout === 'topup_success') {
-      const sessionId = searchParams.get('session_id') ?? '';
-      const amount = parseFloat(searchParams.get('amount') ?? '0');
-
-      if (amount > 0) {
-        // Meta Pixel — Purchase event for top-up revenue (deduped with CAPI)
-        fbq('track', 'Purchase', { currency: 'USD', value: amount }, { eventID: sessionId });
-
-        // GA4 — purchase event for reporting
-        gtag('event', 'purchase', {
-          currency: 'USD',
-          value: amount,
-          transaction_id: sessionId,
-        });
-
-        // Google Ads — Purchase conversion for top-up
-        gtag('event', 'conversion', {
-          send_to: CONVERSION_LABELS.PURCHASE,
-          value: amount,
-          currency: 'USD',
-          transaction_id: sessionId,
-        });
+    if (checkout === 'success' || checkout === 'topup_success') {
+      // Conversion tracking already fired in main.tsx (trackCheckoutReturn) before auth guard.
+      // Here we just clean up params and refetch data.
+      if (checkout === 'success') {
+        void queryClient.invalidateQueries({ queryKey: DEPLOYMENTS_KEY });
       }
 
       searchParams.delete('checkout');

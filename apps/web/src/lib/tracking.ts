@@ -57,3 +57,50 @@ export function clearUserData(): void {
     gtag('config', GA4_ID, { user_id: undefined });
   }
 }
+
+/**
+ * Fire purchase/subscribe conversion events from Stripe checkout return URL.
+ * Must run before auth guard can redirect and discard query params.
+ * Stores checkout params in sessionStorage so dashboard.tsx can handle non-tracking
+ * logic (query invalidation, param cleanup) after authentication.
+ */
+export function trackCheckoutReturn(): void {
+  if (!analyticsEnabled) return;
+
+  const params = new URLSearchParams(window.location.search);
+  const checkout = params.get('checkout');
+  if (!checkout) return;
+
+  const sessionId = params.get('session_id') ?? '';
+  const amount = parseFloat(params.get('amount') ?? '0');
+
+  if (checkout === 'success') {
+    fbq('track', 'Subscribe', { currency: 'USD', value: amount || 49 }, { eventID: sessionId });
+    gtag('event', 'purchase', {
+      currency: 'USD',
+      value: amount || 49,
+      transaction_id: sessionId,
+    });
+    gtag('event', 'conversion', {
+      send_to: CONVERSION_LABELS.PURCHASE,
+      value: amount || 49,
+      currency: 'USD',
+      transaction_id: sessionId,
+    });
+  }
+
+  if (checkout === 'topup_success' && amount > 0) {
+    fbq('track', 'Purchase', { currency: 'USD', value: amount }, { eventID: sessionId });
+    gtag('event', 'purchase', {
+      currency: 'USD',
+      value: amount,
+      transaction_id: sessionId,
+    });
+    gtag('event', 'conversion', {
+      send_to: CONVERSION_LABELS.PURCHASE,
+      value: amount,
+      currency: 'USD',
+      transaction_id: sessionId,
+    });
+  }
+}

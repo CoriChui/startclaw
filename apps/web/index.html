@@ -44,10 +44,7 @@
 
     <!-- Google Analytics 4 + Google Ads + Meta Pixel (disabled when VITE_ANALYTICS_ENABLED=false) -->
     <script>
-      // Always define stubs so direct gtag/fbq calls never throw ReferenceError
       window.dataLayer = window.dataLayer || [];
-      window.gtag = function(){};
-      window.fbq = function(){};
 
       if ('%VITE_ANALYTICS_ENABLED%' !== 'false') {
         // GA4 + Google Ads
@@ -55,8 +52,8 @@
         _s.async = true;
         _s.src = 'https://www.googletagmanager.com/gtag/js?id=G-CMBEFV9ZW3';
         document.head.appendChild(_s);
-        window.dataLayer = window.dataLayer || [];
         function gtag(){dataLayer.push(arguments);}
+        window.gtag = gtag;
         gtag('js', new Date());
         gtag('consent', 'default', {
           analytics_storage: 'granted',
@@ -79,6 +76,10 @@
         'https://connect.facebook.net/en_US/fbevents.js');
         fbq('init', '1644404593234503');
         fbq('track', 'PageView');
+      } else {
+        // Stubs so direct gtag/fbq calls never throw ReferenceError when analytics is disabled
+        window.gtag = function(){};
+        window.fbq = function(){};
       }
     </script>
   </head>
