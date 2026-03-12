@@ -24,7 +24,7 @@ export function SidebarMobile() {
 
   function handleSignOut() {
     logout();
-    window.location.href = 'https://startclaw.ai';
+    window.location.href = '/login';
   }
 
   function isActive(href: string) {
