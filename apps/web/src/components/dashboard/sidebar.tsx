@@ -20,8 +20,8 @@ export function Sidebar() {
     ? [...baseNavItems, { icon: Shield, label: 'Admin', href: '/dashboard/admin' }]
     : baseNavItems;
 
-  function handleSignOut() {
-    logout();
+  async function handleSignOut() {
+    await logout();
     window.location.href = '/login';
   }
 

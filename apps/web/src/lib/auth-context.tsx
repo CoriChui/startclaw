@@ -14,7 +14,7 @@ interface AuthContextValue {
   loginWithEmail: (email: string, password: string) => Promise<{ metaEventId: string }>;
   register: (email: string, password: string, name?: string) => Promise<{ metaEventId: string }>;
   refreshUser: () => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -73,10 +73,10 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const logout = useCallback(() => {
-    void authApi.logout().catch(() => {});
+  const logout = useCallback(async () => {
     setUser(null);
     clearUserData();
+    await authApi.logout().catch(() => {});
   }, []);
 
   const value = useMemo<AuthContextValue>(

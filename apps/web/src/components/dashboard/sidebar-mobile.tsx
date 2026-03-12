@@ -22,8 +22,8 @@ export function SidebarMobile() {
     : baseNavItems;
   const { isOpen, close } = useSidebar();
 
-  function handleSignOut() {
-    logout();
+  async function handleSignOut() {
+    await logout();
     window.location.href = '/login';
   }
 
