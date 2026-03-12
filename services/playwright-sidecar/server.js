@@ -271,10 +271,9 @@ async function dismissConsent(page) {
   }
 }
 
-/** Max content size for page content (chars). Higher than proxy because
- * browsing needs more content to be useful (articles, docs, etc.).
- * Usually only 1-2 navigate calls per turn, not 15. */
-const MAX_TEXT_CONTENT = 16_000;
+/** Max content size for page content (chars). Kept in sync with proxy limit
+ * to avoid context blowup during multi-step browsing (10+ calls per turn). */
+const MAX_TEXT_CONTENT = 8_000;
 
 /**
  * Clean extracted text: decode HTML entities, strip residual tags,
@@ -486,7 +485,7 @@ function stripSubtreeByRole(snapshot, roleName) {
 function truncateRepeatedItems(text) {
   const lines = text.split('\n');
   const result = [];
-  const MAX_ITEMS = 30;
+  const MAX_ITEMS = 15;
 
   // Track consecutive listitem counts at each indent level
   let currentIndent = -1;
@@ -1347,7 +1346,7 @@ async function takeInteractiveSnapshot(session, page) {
   // For small-to-medium pages, return full compact tree so the bot has all data
   // (prices, descriptions, etc.) without needing a second call.
   // For large pages, return the heading+elements summary to save tokens.
-  const FULL_TREE_THRESHOLD = 16000;
+  const FULL_TREE_THRESHOLD = 6000;
   if (fullContent.length <= FULL_TREE_THRESHOLD) {
     session.lastSentFormat = 'full';
     return {
