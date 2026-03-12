@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, CreditCard, RotateCcw, Loader2, Smartphone, Trash2 } from 'lucide-react';
 import { DeploymentStatus, Platform } from '@startclaw/shared';
