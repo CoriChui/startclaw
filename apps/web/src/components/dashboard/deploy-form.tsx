@@ -188,7 +188,7 @@ export function DeployForm({
       platformToken: defaultValuesProp?.platformToken ?? '',
       slackAppToken: '',
       whatsappPhoneNumberId: '',
-      model: 'gpt',
+      model: 'claude',
       systemPrompt: defaultValuesProp?.systemPrompt ?? '',
       ownerChatId: '',
     },

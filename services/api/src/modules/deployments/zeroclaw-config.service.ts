@@ -160,6 +160,7 @@ export class ZeroClawConfigService {
         'image_info', // niche, not needed (149 tokens)
         'pushover', // push notifications, handled by channel messaging (244 tokens)
         'web_search', // replaced by http_request → sidecar /proxy for real-time data (310 tokens)
+        'web_search_tool', // alias for web_search — some models see this name instead
       ],
     };
 
@@ -342,7 +343,13 @@ ${screenshotInstructions}
         'Each tool call costs money. You have a budget of 3-4 calls per browsing task.',
         '',
         'RULES YOU MUST FOLLOW:',
-        '1. NEVER call external URLs directly via http_request — they will be blocked. ALWAYS route through `http://playwright:3100/proxy` with `{"url": "...", "method": "GET"}`. This applies to ALL external APIs and websites.',
+        '1. NEVER call external URLs directly via http_request — they will be blocked. ALWAYS use `POST http://playwright:3100/proxy` with a JSON body like `{"url": "https://example.com/api", "method": "GET"}`. The outer HTTP method MUST be POST. The `method` field inside the body is what the proxy uses to call the target URL. Example:',
+        '```',
+        'http_request tool arguments:',
+        '  method: POST',
+        '  url: http://playwright:3100/proxy',
+        '  body: {"url": "https://api.open-meteo.com/v1/forecast?latitude=43&longitude=77&current_weather=true", "method": "GET"}',
+        '```',
         '2. When using /session/*, click [eN] refs from the summary. NEVER type a URL manually.',
         '3. After /session/click or /session/type, you get the updated page. Do NOT call /session/snapshot — you already have the data.',
         '4. NEVER take a screenshot unless the user asked for one.',
