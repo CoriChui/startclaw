@@ -159,6 +159,7 @@ export class ZeroClawConfigService {
         'screenshot', // desktop screenshot useless in headless container (155 tokens)
         'image_info', // niche, not needed (149 tokens)
         'pushover', // push notifications, handled by channel messaging (244 tokens)
+        'web_search', // replaced by http_request → sidecar /proxy for real-time data (310 tokens)
       ],
     };
 
@@ -341,12 +342,13 @@ ${screenshotInstructions}
         'Each tool call costs money. You have a budget of 3-4 calls per browsing task.',
         '',
         'RULES YOU MUST FOLLOW:',
-        '1. When using /session/*, click [eN] refs from the summary. NEVER type a URL manually.',
-        '2. After /session/click or /session/type, you get the updated page. Do NOT call /session/snapshot — you already have the data.',
-        '3. NEVER take a screenshot unless the user asked for one.',
-        '4. If you get a 404 or error, STOP. Tell the user what happened. Do NOT retry with different URLs.',
-        '5. Once you have the data to answer, RESPOND IMMEDIATELY. Do not make more calls.',
-        '6. NEVER fall back to /navigate after using /session/*. Pick one mode and stick with it.',
+        '1. NEVER call external URLs directly via http_request — they will be blocked. ALWAYS route through `http://playwright:3100/proxy` with `{"url": "...", "method": "GET"}`. This applies to ALL external APIs and websites.',
+        '2. When using /session/*, click [eN] refs from the summary. NEVER type a URL manually.',
+        '3. After /session/click or /session/type, you get the updated page. Do NOT call /session/snapshot — you already have the data.',
+        '4. NEVER take a screenshot unless the user asked for one.',
+        '5. If you get a 404 or error, STOP. Tell the user what happened. Do NOT retry with different URLs.',
+        '6. Once you have the data to answer, RESPOND IMMEDIATELY. Do not make more calls.',
+        '7. NEVER fall back to /navigate after using /session/*. Pick one mode and stick with it.',
       ].join('\n'),
     );
 
