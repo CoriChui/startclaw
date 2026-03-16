@@ -1,9 +1,13 @@
-FROM mcr.microsoft.com/playwright:v1.51.0-noble
+FROM mcr.microsoft.com/playwright:v1.58.0-noble
 
 WORKDIR /app
 
-# Install playwright as a dependency (provides the Node.js API)
-RUN npm init -y && npm install playwright@1.51.0
+# Install dependencies from package.json
+COPY package.json .
+RUN npm install
+
+# Install Patchright's patched Chromium (anti-detection)
+RUN npx patchright install chromium
 
 COPY server.js .
 

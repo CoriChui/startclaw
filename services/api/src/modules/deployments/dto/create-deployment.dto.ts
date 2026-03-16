@@ -40,6 +40,18 @@ export class CreateDeploymentDto {
   @MaxLength(4000)
   systemPrompt?: string;
 
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  soulMd?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  userMd?: string;
+
   @ApiPropertyOptional({ example: '123456789' })
   @IsOptional()
   @IsString()

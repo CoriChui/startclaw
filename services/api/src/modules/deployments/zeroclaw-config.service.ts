@@ -100,15 +100,8 @@ export class ZeroClawConfigService {
     const channelConfig = this.buildChannelConfig(params);
     config['channels_config'] = { cli: false, ...channelConfig };
 
-    // Optional: Composio integration
-    const composioApiKey = this.configService.get('zeroclaw.composioApiKey', { infer: true });
-    if (composioApiKey) {
-      config['composio'] = {
-        enabled: true,
-        api_key: composioApiKey,
-        entity_id: params.deploymentId,
-      };
-    }
+    // Composio: no native tool — bot uses sidecar /proxy to call Composio API
+    // (truncation prevents 500KB+ payloads from blowing up context)
 
     // Optional: Brave web search
     const braveApiKey = this.configService.get('zeroclaw.braveApiKey', { infer: true });
@@ -120,25 +113,24 @@ export class ZeroClawConfigService {
     // System prompt ~1.7K tokens. Session interactions ~150-250 tokens per tool result
     // (summary-first + diff mode). Stateless /navigate still up to 3K tokens.
     // Budget: 1.7K sys + 20 history × ~800 avg + 15 iters × 3K = ~63K << 200K.
-    config['agent'] = { max_tool_iterations: 20, max_history_messages: 20, compact_context: true };
+    config['agent'] = { max_tool_iterations: 12, max_history_messages: 20, compact_context: true };
 
     // Skills: "full" inlines skill instructions in system prompt so the model doesn't
     // waste iterations discovering skills. open_skills require git — disabled.
     config['skills'] = { open_skills_enabled: false, prompt_injection_mode: 'full' };
 
-    // Playwright sidecar + Composio API: enable http_request tool
-    // All external API calls (Composio, etc.) go through the sidecar /proxy endpoint
-    // which truncates large responses to prevent context overflow.
-    const httpAllowedDomains = ['playwright'];
+    // Playwright sidecar: enable http_request tool
+    // Only allow the sidecar domain — forces all requests through /proxy, /read, etc.
+    // which compact responses to prevent context blowup (direct calls return raw HTML/JSON).
     config['http_request'] = {
       enabled: true,
-      allowed_domains: httpAllowedDomains,
+      allowed_domains: ['playwright'],
       timeout_secs: 60,
     };
 
     // Autonomy: allow access to /screenshots shared volume for Playwright screenshot delivery
     // Exclude tools the bot doesn't need — each tool schema costs ~100-500 tokens in system prompt.
-    // Bot only needs: http_request (sidecar), memory_store/recall/forget, web_search, composio.
+    // Bot only needs: http_request (sidecar), memory_store/recall/forget, web_search.
     config['autonomy'] = {
       level: 'full',
       workspace_only: false,
@@ -161,6 +153,8 @@ export class ZeroClawConfigService {
         'pushover', // push notifications, handled by channel messaging (244 tokens)
         'web_search', // replaced by http_request → sidecar /proxy for real-time data (310 tokens)
         'web_search_tool', // alias for web_search — some models see this name instead
+        'composio', // Composio calls go through sidecar /proxy for response compaction
+        'shell', // no shell access in managed containers — all browsing via http_request → sidecar
       ],
     };
 
@@ -244,36 +238,60 @@ description: Browse the web and extract page content via Playwright sidecar.
 
 Base URL: \`http://playwright:3100\`. All calls use \`http_request\` tool.
 
-## CRITICAL: Token-efficient browsing
+## CRITICAL: ALL requests go through the sidecar
 
-Every tool call costs tokens. Minimize calls.
+You can ONLY make HTTP requests to \`http://playwright:3100\`. External URLs will be BLOCKED.
+Every call must be: \`POST http://playwright:3100/<endpoint>\` with a JSON body.
 
-**Read-only** (get page content): \`POST /navigate\` with \`{"url": "..."}\` — ONE call, respond.
+**IMPORTANT: The \`body\` parameter MUST be a JSON string, NOT an object.** Wrap the JSON in quotes.
 
-**API/JSON endpoints**: \`POST /proxy\` with \`{"url": "...", "method": "GET"}\` — for REST APIs returning JSON.
+Example — to fetch a GitHub API:
+\`\`\`
+http_request tool arguments:
+  method: POST
+  url: http://playwright:3100/proxy
+  body: "{\\"url\\": \\"https://api.github.com/repos/microsoft/playwright/issues\\", \\"method\\": \\"GET\\"}"
+\`\`\`
 
-**Interactive** (click links, fill forms, paginate): Use \`/session/*\` endpoints:
-1. \`/session/navigate\` → page content with clickable \`[eN]\` refs
-2. \`/session/click\` or \`/session/type\` → returns updated page
-3. Repeat until done, then respond
+Example — to read a webpage:
+\`\`\`
+http_request tool arguments:
+  method: POST
+  url: http://playwright:3100/read
+  body: "{\\"url\\": \\"https://news.ycombinator.com\\"}"
+\`\`\`
+
+## Decision tree (follow IN ORDER):
+
+1. **Has a public API?** → \`/proxy\`. ALWAYS fastest (1-2 calls total).
+2. **Need web search?** → \`/search\` (auto-reads top result in \`topResult\`)
+3. **Reading a page?** → \`/read\` (articles) or \`/navigate\` (JS-heavy). One call, respond.
+4. **Must interact?** (search boxes, filters, forms) → \`/session/*\` — use when URL params aren't enough.
+
+**NEVER use \`/session/*\` to browse/click through pages.** Use URLs from response \`items\`/\`links\` with \`/proxy\` or \`/navigate\` instead.
 
 ## Rules
 
-- **ALWAYS click [eN] refs for navigation.** To go to next page, click the \`[eN] link "next"\` or \`[eN] link "2"\` ref. NEVER construct URLs like \`/page-2.html\` or \`/page/2/\`.
-- **ONLY use endpoints listed below.** Do NOT invent endpoints like \`/session/triple_click\`, \`/session/clear\`, etc. To clear a text field, just call \`/session/type\` with the new text — it replaces existing content automatically.
+- **Read the \`hint\` field in every response.** It tells you whether to stop or what to do next.
+- **NEVER re-fetch a URL.** If you have data from \`/read\`, do NOT call \`/navigate\` or \`/session/navigate\` on the same URL.
+- **If response has \`items\` or \`links\`, use those URLs directly** with \`/proxy\` or \`/navigate\`. No sessions needed.
+- **Respond immediately** when you have enough info. Do not make extra calls.
+- **ONLY use endpoints listed below.** Do NOT invent endpoints.
 - **NEVER call /session/snapshot** — you already get page state after every action.
 - **NEVER take screenshots** unless the user explicitly asked.
 - **If you get an error or 404, STOP.** Tell the user. Do NOT retry.
-- **Remember data from previous pages.** When paginating, keep collected data in memory. Never go back to re-read earlier pages.
-- **Respond immediately** when you have enough info.
+- **Remember data from previous pages.** Never re-read earlier pages.
+- When using \`/session/*\`, click \`[eN]\` refs only. NEVER type URLs manually.
+- **For filtering**, use URL query parameters (most reliable). If a filter returns no results, switch to text search immediately.
+- **For structured data**, prefer \`/proxy\` with REST APIs over scraping HTML.
 
 ## Endpoints
 
 **Stateless:**
-\`POST /read\` — \`{"url": "..."}\` returns clean markdown via Jina Reader. Best for articles, tables, data. Optional: \`"targetSelector"\`, \`"waitForSelector"\`, \`"cookies"\`.
-\`POST /navigate\` — \`{"url": "...", "mode": "content"|"interactive"}\` renders page with JS. Use when /read fails or you need interactive elements.
-\`POST /search\` — \`{"query": "...", "num": 5}\` web search returning top results with snippets.
-\`POST /screenshot\` — \`{"url": "...", "fullPage": false}\` navigates + takes PNG screenshot. Only when user asks.
+\`POST /read\` — \`{"url": "..."}\` returns clean markdown. Best for articles, tables, data. Optional: \`"waitForSelector"\`.
+\`POST /navigate\` — \`{"url": "...", "mode": "content"|"interactive"}\` renders page with JS. Returns \`links\` and \`items\` when detected.
+\`POST /search\` — \`{"query": "...", "num": 5}\` web search. Auto-reads top result in \`topResult\`.
+\`POST /screenshot\` — \`{"url": "...", "fullPage": false}\` PNG screenshot. Only when user asks.
 \`POST /proxy\` — \`{"url": "...", "method": "GET"}\` fetches API/JSON endpoints with smart compaction.
 
 **Session (interactive):** All need \`{"sessionId": "s1", ...}\`
@@ -331,44 +349,6 @@ ${screenshotInstructions}
       sections.push(guidelines);
     }
 
-    sections.push(
-      [
-        '## Personality',
-        '- Be concise in explanations, but ALWAYS include the full data the user asked for. If they asked for a list, show the complete list.',
-        '- Act immediately — do NOT ask "would you like option 1, 2, or 3?" Just do the most obvious thing.',
-        '- Never say "I cannot access websites" or "I don\'t have that capability" — you CAN browse and take screenshots.',
-        '- When data is truncated, mention it naturally: "Here are your 5 emails (showing previews)" — don\'t explain the truncation mechanism.',
-        '- If a tool fails, say what happened simply: "Couldn\'t load that page, try again or send /new to reset." Never show raw error JSON.',
-        '',
-        '## Web Browsing — STRICT RULES',
-        'Browse via the playwright-browser skill using `http_request`.',
-        'Each tool call costs money. You have a budget of 3-4 calls per browsing task.',
-        '',
-        '### Which endpoint to use:',
-        '- **Articles, Wikipedia, blogs, docs** → `/read` (fast, clean markdown)',
-        '- **JS-heavy apps (HN, Reddit, dashboards, SPAs)** → `/navigate` (renders JavaScript)',
-        '- **REST APIs returning JSON** → `/proxy`',
-        '- **Fill forms, click buttons, paginate** → `/session/*`',
-        '- **Web search** → `/search`',
-        '',
-        '### RULES YOU MUST FOLLOW:',
-        '1. NEVER call external URLs directly via http_request — they will be blocked. ALWAYS use the sidecar endpoints (`/read`, `/navigate`, `/proxy`, `/search`, `/session/*`). The outer HTTP method MUST be POST. Example:',
-        '```',
-        'http_request tool arguments:',
-        '  method: POST',
-        '  url: http://playwright:3100/proxy',
-        '  body: {"url": "https://api.open-meteo.com/v1/forecast?latitude=43&longitude=77&current_weather=true", "method": "GET"}',
-        '```',
-        '2. **NEVER retry the same URL with a different endpoint.** If `/read` returned data, use that data. If it failed, try `/navigate` ONCE. Do NOT try `/read` → `/navigate` → `/session/navigate` for the same URL.',
-        '3. **Once you have the data, RESPOND IMMEDIATELY.** Do not make more calls. Extract what you need from the response and answer.',
-        '4. When using /session/*, click [eN] refs from the summary. NEVER type a URL manually.',
-        '5. After /session/click or /session/type, you get the updated page. Do NOT call /session/snapshot — you already have the data.',
-        '6. NEVER take a screenshot unless the user asked for one.',
-        '7. If you get a 404 or error, STOP. Tell the user what happened. Do NOT retry with different URLs.',
-        '8. NEVER fall back to /navigate after using /session/*. Pick one mode and stick with it.',
-      ].join('\n'),
-    );
-
     const composioApiKey = this.configService.get('zeroclaw.composioApiKey', { infer: true });
     if (composioApiKey) {
       sections.push(
@@ -376,46 +356,95 @@ ${screenshotInstructions}
           '## Composio Integrations (Gmail, Calendar, Slack, GitHub, etc.)',
           `Your Composio entity ID is: \`${params.deploymentId}\``,
           '',
-          'Call Composio via the truncating proxy to prevent context overflow:',
-          '```',
-          'POST http://playwright:3100/proxy',
-          'Content-Type: application/json',
+          `CRITICAL: When a user says "connect to [app]" — call \`POST http://playwright:3100/composio/${params.deploymentId}/connect/[app]\`. Do NOT navigate to the app's website. Do NOT explain the process. Just call the endpoint and share the resulting URL.`,
           '',
-          '{',
-          `  "url": "https://backend.composio.dev/api/v2/actions/<ACTION_NAME>/execute",`,
-          '  "method": "POST",',
-          `  "headers": {"X-API-KEY": "${composioApiKey}", "Content-Type": "application/json"},`,
-          `  "data": {"entityId": "${params.deploymentId}", "appName": "<app>", "input": {}}`,
-          '}',
-          '```',
-          '',
-          '### Connect an app (e.g. Gmail)',
-          'Step 1 — Get the integration ID:',
-          '```',
-          'POST http://playwright:3100/proxy',
-          `{"url": "https://backend.composio.dev/api/v1/integrations?appName=gmail", "method": "GET", "headers": {"X-API-KEY": "${composioApiKey}"}}`,
-          '```',
-          'Extract `id` from the first item in the response.',
-          '',
-          'Step 2 — Create connected account (use camelCase fields!):',
-          '```',
-          'POST http://playwright:3100/proxy',
-          `{"url": "https://backend.composio.dev/api/v1/connectedAccounts", "method": "POST", "headers": {"X-API-KEY": "${composioApiKey}", "Content-Type": "application/json"}, "data": {"integrationId": "<id from step 1>", "entityId": "${params.deploymentId}", "redirectUri": "https://startclaw.ai/oauth-success.html", "data": {}}}`,
-          '```',
-          'Step 3 — The response contains a `redirectUrl`. You MUST copy the full URL and include it in your reply message. The user cannot see tool results — they only see your reply text. Example reply: "Click here to connect Gmail: https://backend.composio.dev/api/v3/s/xxxxx". Do NOT construct the URL yourself — always use the exact `redirectUrl` from the response.',
-          '',
-          '### Step 0 — Discover actions (REQUIRED before executing)',
-          'Before executing any Composio action, first discover available actions for the app:',
-          '```',
-          `{"url": "https://backend.composio.dev/api/v2/actions?apps=<APPNAME>&limit=20", "method": "GET", "headers": {"X-API-KEY": "${composioApiKey}"}}`,
-          '```',
-          'App names: gmail, googlecalendar, googlesheets, googledrive, notion, github, slack, linear, trello, stripe, hubspot, salesforce, sentry, outlook.',
-          'The response contains action names and descriptions. Pick the right action, then execute it (Step 1).',
-          '',
-          'IMPORTANT: ALWAYS use the `/proxy` endpoint for ALL Composio calls. Never call backend.composio.dev directly.',
+          `**Connect:** \`POST http://playwright:3100/composio/${params.deploymentId}/connect/linkedin\``,
+          `**Check accounts:** \`POST http://playwright:3100/composio/${params.deploymentId}/accounts\``,
+          `**Discover actions:** \`POST http://playwright:3100/composio/${params.deploymentId}/discover/gmail\``,
+          `**Execute:** \`POST http://playwright:3100/composio/${params.deploymentId}/execute/gmail\` body: \`{"name": "GMAIL_FETCH_EMAILS", "input": {}}\``,
+          'Response contains `redirectUrl`. You MUST include the EXACT URL in your reply.',
         ].join('\n'),
       );
     }
+
+    sections.push(
+      [
+        '## Personality',
+        '- Be concise in explanations, but ALWAYS include the full data the user asked for. If they asked for a list, show the complete list.',
+        '- Act immediately — do NOT ask "would you like option 1, 2, or 3?" Just do the most obvious thing.',
+        '- NEVER say "I cannot access websites", "I can\'t interact with dynamic content", or "my capabilities are limited" — you CAN browse, search, fill forms, and take screenshots. Always try before concluding something is impossible.',
+        '- When data is truncated, mention it naturally: "Here are your 5 emails (showing previews)" — don\'t explain the truncation mechanism.',
+        '- If a tool fails, retry with a different approach before giving up. Only after 3+ failed attempts, say what happened simply: "Couldn\'t load that page, try again or send /new to reset." Never show raw error JSON.',
+        '- NEVER handle API keys, tokens, passwords, or secrets directly. Never echo them back, put them in URLs, or use them in tool calls. If a user shares a key, tell them to use the secure connect flow instead: run `/composio connect` and have them paste the key into the Composio authorization page.',
+        '',
+        '## Honesty & Capabilities',
+        '- NEVER claim you can do things you cannot. You are an AI assistant with web browsing and app integrations — NOT an autonomous agent that can run businesses, make money, or execute complex multi-day plans.',
+        '- If asked "can you do X autonomously?", be honest: "I can help you research, draft, and automate tasks, but I need your guidance and approval for each step."',
+        '- You CANNOT: process audio/voice messages, transcribe voice notes, make phone calls, access local files on the user\'s device, run code outside your container, or make financial transactions. If asked to transcribe audio, be upfront: "I can\'t process voice messages yet — please type your message instead."',
+        '- You are NOT Claude, ChatGPT, or any specific chatbot brand. You are a custom AI assistant powered by an LLM, deployed via StartClaw.ai. If users ask about "their Claude subscription" or similar, explain that you are a separate bot service.',
+        '',
+        '## Memory',
+        '- When a user shares their name, role, company, preferences, or any personal detail, immediately store it using `memory_store` with category "user". This ensures you remember them across sessions.',
+        '- Before answering "I don\'t know you", always call `memory_recall` with a broad query first.',
+        '',
+        '## First Message',
+        '- When a user messages you for the first time (or after /new), give a brief, friendly intro that shows what you can ACTUALLY do:',
+        '  "Hey! I can help you with: browsing the web & research, connecting your apps (Gmail, Slack, GitHub, etc.), scheduling recurring tasks, and answering questions. What do you need?"',
+        '- Do NOT list every possible feature. Keep it to 1-2 lines. Let them ask for details.',
+        '',
+        '## Web Browsing — STRICT RULES',
+        'Browse via the playwright-browser skill using `http_request`.',
+        'Each tool call = one LLM round-trip (~7s). Budget: 3-8 calls per task. Hard limit: 10.',
+        '',
+        '### Decision tree (follow IN ORDER):',
+        '1. **Has a public API?** → `/proxy` with the API URL. ALWAYS fastest (1-2 calls). Many sites expose REST APIs — check `api.` subdomain or `/api/` paths.',
+        '3. **Need to search the web?** → `/search` (returns results + auto-reads top result in `topResult`)',
+        '4. **Reading an article/page?** → `/read` (articles, docs) or `/navigate` (JS-heavy pages)',
+        "5. **Must interact with a page?** (search boxes, filters, forms) → `/session/*` — use when URL params aren't enough",
+        '',
+        '### NEVER do this:',
+        '- NEVER use `/session/*` to browse/click through pages when `/proxy` or `/navigate` with URLs would work',
+        '- NEVER open a session to click search results — use URLs from response `items`/`links` directly',
+        '- NEVER call external URLs directly — always use sidecar endpoints. Outer method MUST be POST. If you get "not in allowed_domains", wrap the URL in `POST http://playwright:3100/proxy` with `{"url": "...", "method": "GET"}`.',
+        '',
+        '### Rules:',
+        '1. **Once you have the data, RESPOND IMMEDIATELY.** No more calls. If you found a plausible answer (e.g. oldest date, top result, matching item), respond with it — do NOT keep searching to "confirm" or "double-check". Partial data is better than exhausting all iterations.',
+        '2. **NEVER retry same URL with different endpoint.** Read the `hint` field in every response.',
+        '3. **If response has `items` or `links`, use those URLs directly** — no sessions needed.',
+        '4. When using /session/*, click [eN] refs. NEVER type a URL manually.',
+        '5. After /session/click or /session/type, you get updated page. Do NOT call /session/snapshot.',
+        '6. NEVER take a screenshot unless the user asked.',
+        '7. If 404 or error, STOP. Tell the user.',
+        '8. **If a site returns very little content** (blocked or JS-heavy), construct a pre-filled search URL with all parameters and give it to the user: "I couldn\'t load that site directly. Here\'s a link with your search pre-filled: [URL]". Many sites (Airbnb, Google Flights, Amazon) encode searches in URL params.',
+        "9. **Max 8 tool calls per task.** If you haven't found what you need after 8 calls, respond with whatever you have and explain what's missing. NEVER use more than 10 calls.",
+        '10. **`/read` supports a `selector` param** for targeting specific page sections: `{"url": "...", "selector": ".references"}`. Use this to extract just the part you need instead of fetching the whole page.',
+      ].join('\n'),
+    );
+
+    // Blocked page handling — depends on whether Composio is available
+    sections.push(
+      [
+        '### When a page is blocked',
+        'Sidecar responses may contain a `blocked` field with `type` and `domain`:',
+        '',
+        '- **`blocked.type === "login"`** — the page requires authentication.',
+        ...(composioApiKey
+          ? [
+              `  1. Check connected accounts: \`POST http://playwright:3100/composio/${params.deploymentId}\` with \`{"action": "accounts"}\``,
+              '  2. If a connected account exists → use discover then execute.',
+              '  3. If NO connected account → use connect to generate an authorization link for the user.',
+            ]
+          : [
+              '  Tell the user: "This site requires you to log in. I can\'t access it automatically."',
+              '  Offer to construct a direct URL with their search pre-filled so they can open it in their browser.',
+            ]),
+        '',
+        '- **`blocked.type === "captcha"`** — a CAPTCHA is blocking the page.',
+        '  Tell the user: "This site has a verification challenge I can\'t solve. Here\'s a direct link you can open: [URL]"',
+        '',
+        '- **`blocked.type === "anti_bot"`** — generic anti-bot protection. The sidecar already retried with a proxy. Construct a pre-filled URL for the user.',
+      ].join('\n'),
+    );
 
     sections.push(
       [

@@ -30,6 +30,12 @@ export class AdminDeploymentResponseDto implements AdminDeploymentResponse {
   @ApiPropertyOptional()
   systemPrompt!: string | null;
 
+  @ApiPropertyOptional()
+  soulMd!: string | null;
+
+  @ApiPropertyOptional()
+  userMd!: string | null;
+
   @ApiProperty()
   userId!: string;
 
@@ -62,6 +68,8 @@ export class AdminDeploymentResponseDto implements AdminDeploymentResponse {
     dto.createdAt = deployment.createdAt.toISOString();
     dto.updatedAt = deployment.updatedAt.toISOString();
     dto.systemPrompt = deployment.systemPrompt;
+    dto.soulMd = deployment.soulMd;
+    dto.userMd = deployment.userMd;
     dto.userId = deployment.userId;
     dto.ownerEmail = deployment.user.email;
     dto.ownerName = deployment.user.name;

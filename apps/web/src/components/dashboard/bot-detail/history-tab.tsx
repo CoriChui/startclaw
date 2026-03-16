@@ -11,6 +11,7 @@ import {
   Zap,
   MessageSquare,
   User,
+  RefreshCw,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -226,7 +227,7 @@ function ToolCallBlock({ toolCall }: { toolCall: SessionToolCall }) {
 }
 
 function TurnCard({ turn, isLast }: { turn: SessionTurnResponse; isLast: boolean }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(!!turn.inProgress);
   const isCommand = turn.userMessage.trim().startsWith('/');
 
   return (
@@ -267,12 +268,28 @@ function TurnCard({ turn, isLast }: { turn: SessionTurnResponse; isLast: boolean
             {truncate(turn.userMessage, 140)}
           </p>
 
-          {/* Grouped tool summary — only on collapsed */}
+          {/* Stats + tool summary — always visible */}
           {!expanded && (
             <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+              {(turn.inputTokens > 0 || turn.outputTokens > 0) && (
+                <span className="text-[11px] text-muted-foreground flex items-center gap-0.5">
+                  <Zap className="h-2.5 w-2.5" />
+                  {formatTokens(turn.inputTokens)} in / {formatTokens(turn.outputTokens)} out
+                </span>
+              )}
+              {turn.durationMs > 0 && (
+                <span className="text-[11px] text-muted-foreground flex items-center gap-0.5">
+                  <Clock className="h-2.5 w-2.5" />
+                  {formatDuration(turn.durationMs)}
+                </span>
+              )}
+              {turn.iterations > 1 && (
+                <span className="text-[11px] text-muted-foreground">
+                  {turn.iterations} iterations
+                </span>
+              )}
               {turn.toolCalls.length > 0 &&
                 (() => {
-                  // Group tool calls by name
                   const grouped = new Map<string, number>();
                   for (const tc of turn.toolCalls) {
                     grouped.set(tc.tool, (grouped.get(tc.tool) ?? 0) + 1);
@@ -288,7 +305,16 @@ function TurnCard({ turn, isLast }: { turn: SessionTurnResponse; isLast: boolean
                     </span>
                   ));
                 })()}
-              {!turn.success && (
+              {turn.inProgress && (
+                <Badge
+                  variant="outline"
+                  className="text-[10px] px-1.5 py-0 border-yellow-500/50 text-yellow-500"
+                >
+                  <Loader2 className="h-2.5 w-2.5 animate-spin mr-1" />
+                  Processing
+                </Badge>
+              )}
+              {!turn.success && !turn.inProgress && (
                 <Badge variant="destructive" className="text-[10px] px-1.5 py-0">
                   Error
                 </Badge>
@@ -328,7 +354,14 @@ function TurnCard({ turn, isLast }: { turn: SessionTurnResponse; isLast: boolean
 
               {/* Bot response */}
               <div className="border-l-2 border-muted-foreground/20 pl-3">
-                <CollapsibleResponse text={turn.botResponse} />
+                {turn.inProgress && !turn.botResponse ? (
+                  <div className="flex items-center gap-2 text-sm text-muted-foreground py-1">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>Generating response... (iter {turn.iterations})</span>
+                  </div>
+                ) : (
+                  <CollapsibleResponse text={turn.botResponse} />
+                )}
               </div>
             </div>
           </div>
@@ -377,12 +410,19 @@ function SessionBlock({ session, index }: { session: Session; index: number }) {
 
 export function HistoryTab({ deploymentId }: { deploymentId: string }) {
   const [offset, setOffset] = useState(0);
-  const { data: turns, isLoading } = useSessionHistory(deploymentId, PAGE_SIZE, offset);
+  const {
+    data: turns,
+    isLoading,
+    refetch,
+    isFetching,
+  } = useSessionHistory(deploymentId, PAGE_SIZE, offset);
 
   const sessions = useMemo(() => {
     if (!turns || turns.length === 0) return [];
     return groupIntoSessions(turns);
   }, [turns]);
+
+  const hasInProgress = turns?.some((t) => t.inProgress);
 
   if (isLoading) {
     return (
@@ -394,9 +434,17 @@ export function HistoryTab({ deploymentId }: { deploymentId: string }) {
 
   if (!turns || turns.length === 0) {
     return (
-      <p className="text-sm text-muted-foreground text-center py-12">
-        No conversation history yet. History appears after your bot processes messages.
-      </p>
+      <div>
+        <div className="flex justify-end mb-4">
+          <Button variant="ghost" size="sm" onClick={() => refetch()} disabled={isFetching}>
+            <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${isFetching ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+        </div>
+        <p className="text-sm text-muted-foreground text-center py-12">
+          No conversation history yet. History appears after your bot processes messages.
+        </p>
+      </div>
     );
   }
 
@@ -404,6 +452,19 @@ export function HistoryTab({ deploymentId }: { deploymentId: string }) {
 
   return (
     <div className="space-y-8">
+      <div className="flex items-center justify-end">
+        {hasInProgress && (
+          <span className="text-xs text-yellow-500 flex items-center gap-1 mr-auto">
+            <Loader2 className="h-3 w-3 animate-spin" />
+            Bot is processing a message...
+          </span>
+        )}
+        <Button variant="ghost" size="sm" onClick={() => refetch()} disabled={isFetching}>
+          <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${isFetching ? 'animate-spin' : ''}`} />
+          Refresh
+        </Button>
+      </div>
+
       {sessions.map((session, i) => (
         <SessionBlock key={session.id} session={session} index={i} />
       ))}

@@ -6,10 +6,11 @@
  *
  * Endpoints (stateless):
  *   POST /navigate   — navigate to URL, return text content (ariaSnapshot)
- *   POST /read       — fetch clean markdown via Jina Reader (tables, articles)
- *   POST /search     — web search via Jina (returns top 5 results with snippets)
+ *   POST /read       — fetch clean markdown via Jina Reader (fallback: Playwright + Turndown)
+ *   POST /search     — web search via Brave Search API (returns top 5 results with snippets)
  *   POST /screenshot — navigate to URL, return PNG screenshot
  *   POST /proxy      — proxy HTTP request with response compaction
+ *   POST /batch      — execute multi-step JS script with pre-loaded browser helpers
  *   GET  /health     — liveness check
  *
  * Endpoints (interactive sessions — persistent browser context):
@@ -29,10 +30,19 @@
  */
 
 import { createServer } from 'node:http';
-import { chromium } from 'playwright';
+import { chromium } from 'patchright';
+import { FingerprintGenerator } from 'fingerprint-generator';
+import { FingerprintInjector } from 'fingerprint-injector';
 import { writeFile, readFile, mkdir } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import vm from 'node:vm';
+import https from 'node:https';
+import TurndownService from 'turndown';
+import { gfm } from 'turndown-plugin-gfm';
+
+const turndown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced' });
+turndown.use(gfm);
 
 const PORT = parseInt(process.env.PORT || '3100', 10);
 const TOKEN = process.env.PLAYWRIGHT_SIDECAR_TOKEN || '';
@@ -41,6 +51,7 @@ const TIMEOUT_MS = parseInt(process.env.PAGE_TIMEOUT_MS || '30000', 10);
 const MAX_BODY_BYTES = 512 * 1024; // 512 KB request body limit
 const SCREENSHOTS_DIR = '/screenshots';
 const STORAGE_DIR = '/tmp/session-storage';
+const RESIDENTIAL_PROXY_URL = process.env.RESIDENTIAL_PROXY_URL || ''; // e.g. http://user:pass@gate.decodo.com:7777
 
 /** Common cookie consent button selectors (Google, generic GDPR banners). */
 const CONSENT_SELECTORS = [
@@ -60,7 +71,296 @@ const CONSENT_SELECTORS = [
 ];
 
 let browser;
+let proxyBrowser; // Lazy-initialized browser routed through residential proxy
 let activeSessions = 0;
+
+/** Fingerprint generator — creates realistic browser fingerprints per context. */
+const fingerprintGenerator = new FingerprintGenerator();
+const fingerprintInjector = new FingerprintInjector();
+
+/** Stealth launch args — reduce headless detection surface. */
+const STEALTH_ARGS = [
+  '--no-sandbox',
+  '--disable-setuid-sandbox',
+  '--disable-dev-shm-usage',
+  '--disable-blink-features=AutomationControlled',
+  '--disable-features=AutomationControlled',
+  '--window-size=1920,1080',
+];
+
+/**
+ * Stealth init script injected into every new context.
+ * Fixes: navigator.webdriver, window.chrome, navigator.plugins, WebGL renderer,
+ * performance.memory, Permissions API, iframe consistency.
+ */
+const STEALTH_INIT_SCRIPT = `
+  // 1. Remove navigator.webdriver — delete first, then redefine
+  delete Object.getPrototypeOf(navigator).webdriver;
+  Object.defineProperty(navigator, 'webdriver', { get: () => false, configurable: true });
+
+  // 2. Inject window.chrome object (headless Chromium lacks it)
+  if (!window.chrome) {
+    window.chrome = {
+      app: { isInstalled: false, InstallState: { DISABLED: 'disabled', INSTALLED: 'installed', NOT_INSTALLED: 'not_installed' }, RunningState: { CANNOT_RUN: 'cannot_run', READY_TO_RUN: 'ready_to_run', RUNNING: 'running' } },
+      runtime: {
+        onMessage: { addListener: () => {}, removeListener: () => {} },
+        sendMessage: () => {},
+        connect: () => ({ onMessage: { addListener: () => {} }, postMessage: () => {} }),
+        PlatformOs: { MAC: 'mac', WIN: 'win', ANDROID: 'android', CROS: 'cros', LINUX: 'linux', OPENBSD: 'openbsd' },
+        PlatformArch: { ARM: 'arm', X86_32: 'x86-32', X86_64: 'x86-64', MIPS: 'mips', MIPS64: 'mips64' },
+        PlatformNaclArch: { ARM: 'arm', X86_32: 'x86-32', X86_64: 'x86-64', MIPS: 'mips', MIPS64: 'mips64' },
+        RequestUpdateCheckStatus: { THROTTLED: 'throttled', NO_UPDATE: 'no_update', UPDATE_AVAILABLE: 'update_available' },
+        OnInstalledReason: { INSTALL: 'install', UPDATE: 'update', CHROME_UPDATE: 'chrome_update', SHARED_MODULE_UPDATE: 'shared_module_update' },
+        OnRestartRequiredReason: { APP_UPDATE: 'app_update', OS_UPDATE: 'os_update', PERIODIC: 'periodic' },
+      },
+      loadTimes: () => ({}),
+      csi: () => ({}),
+    };
+  }
+
+  // 3. Fake navigator.plugins (headless has 0, real Chrome has 5)
+  const fakePlugins = [
+    { name: 'Chrome PDF Plugin', filename: 'internal-pdf-viewer', description: 'Portable Document Format' },
+    { name: 'Chrome PDF Viewer', filename: 'mhjfbmdgcfjbbpaeojofohoefgiehjai', description: '' },
+    { name: 'Chromium PDF Viewer', filename: 'internal-pdf-viewer', description: '' },
+    { name: 'Microsoft Edge PDF Viewer', filename: 'internal-pdf-viewer', description: '' },
+    { name: 'WebKit built-in PDF', filename: 'internal-pdf-viewer', description: '' },
+  ];
+  const pluginArray = Object.create(PluginArray.prototype);
+  fakePlugins.forEach((p, i) => {
+    const plugin = Object.create(Plugin.prototype);
+    Object.defineProperties(plugin, {
+      name: { value: p.name, enumerable: true },
+      filename: { value: p.filename, enumerable: true },
+      description: { value: p.description, enumerable: true },
+      length: { value: 1, enumerable: true },
+    });
+    Object.defineProperty(pluginArray, i, { value: plugin, enumerable: true });
+  });
+  Object.defineProperty(pluginArray, 'length', { value: fakePlugins.length, enumerable: true });
+  Object.defineProperty(pluginArray, 'refresh', { value: () => {} });
+  Object.defineProperty(navigator, 'plugins', { get: () => pluginArray });
+
+  // 4. Spoof WebGL renderer to hide SwiftShader
+  const origGetParameter = WebGLRenderingContext.prototype.getParameter;
+  WebGLRenderingContext.prototype.getParameter = function(param) {
+    if (param === 0x9245) return 'Google Inc. (NVIDIA)'; // UNMASKED_VENDOR_WEBGL
+    if (param === 0x9246) return 'ANGLE (NVIDIA, NVIDIA GeForce GTX 1650 Direct3D11 vs_5_0 ps_5_0, D3D11)'; // UNMASKED_RENDERER_WEBGL
+    return origGetParameter.call(this, param);
+  };
+  if (typeof WebGL2RenderingContext !== 'undefined') {
+    const origGetParameter2 = WebGL2RenderingContext.prototype.getParameter;
+    WebGL2RenderingContext.prototype.getParameter = function(param) {
+      if (param === 0x9245) return 'Google Inc. (NVIDIA)';
+      if (param === 0x9246) return 'ANGLE (NVIDIA, NVIDIA GeForce GTX 1650 Direct3D11 vs_5_0 ps_5_0, D3D11)';
+      return origGetParameter2.call(this, param);
+    };
+  }
+
+  // 5. Fix Permissions API (headless leaks via notification permission state)
+  const origQuery = Permissions.prototype.query;
+  Permissions.prototype.query = function(desc) {
+    if (desc.name === 'notifications') {
+      return Promise.resolve({ state: Notification.permission, onchange: null });
+    }
+    return origQuery.call(this, desc);
+  };
+
+  // 6. Fake performance.memory (Chrome-only API, missing in headless)
+  if (!performance.memory) {
+    Object.defineProperty(performance, 'memory', {
+      get: () => ({
+        jsHeapSizeLimit: 2172649472,
+        totalJSHeapSize: 35839900,
+        usedJSHeapSize: 23028516,
+      }),
+      configurable: true,
+    });
+  }
+
+`;
+
+/** Known anti-bot / CAPTCHA markers in page content. */
+const BLOCKED_MARKERS = [
+  'cf-browser-verification',
+  'challenge-platform',
+  'captcha',
+  'Access Denied',
+  'Just a moment',
+  'Checking your browser',
+  'Please verify you are a human',
+  'Pardon Our Interruption',
+  'blocked',
+  'Attention Required',
+];
+
+/**
+ * Detect if a page response looks blocked (anti-bot, CAPTCHA, empty shell).
+ * Pass title to distinguish genuinely small pages (example.com) from blocked ones.
+ */
+function isBlocked(content, title = '') {
+  const lower = (content || '').toLowerCase();
+  // Check for anti-bot markers first
+  if (BLOCKED_MARKERS.some(marker => lower.includes(marker.toLowerCase()))) return true;
+  // No content at all = definitely blocked
+  if (!content || content.length < 50) return true;
+  // Content that's just empty groups/items with no real text (JS shell with no real data)
+  const stripped = content.replace(/[-:\s\d]/g, '').replace(/(group|items|showing|region|list|text|word|search|results|map|heading)/gi, '');
+  if (stripped.length < 50) return true;
+  // Very short content = likely blocked (JS-heavy page that didn't render)
+  // Even pages with a valid title can be blocked shells
+  if (content.length < 200) return true;
+  return false;
+}
+
+// ─── Block Classification ─────────────────────────────────────────────────────
+
+/** CAPTCHA markers in page content (subset of BLOCKED_MARKERS). */
+const CAPTCHA_CONTENT_MARKERS = [
+  'captcha', 'verify you are a human', 'challenge-platform',
+  'cf-browser-verification', 'please verify',
+];
+
+/** Login/auth markers in page content. */
+const LOGIN_CONTENT_MARKERS = [
+  'sign in', 'log in', 'login', 'enter your password',
+  'enter your email', 'create an account', 'forgot password',
+  'single sign-on', 'sso', 'authenticate',
+];
+
+/**
+ * Classify a block by inspecting the live page DOM.
+ * Returns null if page is not blocked, or { type, domain, details }.
+ *
+ * Types:
+ *   'captcha'  — CAPTCHA challenge (reCAPTCHA, hCaptcha, Turnstile)
+ *   'login'    — login/auth form requiring credentials
+ *   'anti_bot' — generic anti-bot wall (Cloudflare "Just a moment", etc.)
+ */
+async function classifyBlock(page) {
+  try {
+    const result = await page.evaluate(() => {
+      const lower = (document.body?.innerText || '').toLowerCase();
+      const url = location.href;
+      const domain = location.hostname;
+
+      // ── CAPTCHA detection (highest priority — often overlays login pages)
+      const hasCaptchaWidget =
+        !!document.querySelector('.g-recaptcha, [data-sitekey], #g-recaptcha-response') ||
+        !!document.querySelector('.h-captcha, [data-hcaptcha-sitekey]') ||
+        !!document.querySelector('.cf-turnstile, [data-turnstile-sitekey], input[name="cf-turnstile-response"]') ||
+        !!document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare"]');
+      if (hasCaptchaWidget) {
+        const captchaType =
+          document.querySelector('.g-recaptcha, [data-sitekey]:not(.h-captcha):not(.cf-turnstile), iframe[src*="recaptcha"]') ? 'reCAPTCHA' :
+          document.querySelector('.h-captcha, [data-hcaptcha-sitekey], iframe[src*="hcaptcha"]') ? 'hCaptcha' :
+          'Cloudflare Turnstile';
+        return { type: 'captcha', domain, details: `${captchaType} widget detected` };
+      }
+
+      // ── Login detection
+      const passwordInputs = document.querySelectorAll('input[type="password"]');
+      const loginForms = document.querySelectorAll(
+        'form[action*="login"], form[action*="signin"], form[action*="sign-in"], ' +
+        'form[action*="auth"], form[action*="session"], form[action*="account"]'
+      );
+      const oauthButtons = document.querySelectorAll(
+        '[class*="google-sign"], [class*="oauth"], [data-provider], ' +
+        'a[href*="accounts.google.com/o/oauth"], a[href*="github.com/login/oauth"], ' +
+        'a[href*="appleid.apple.com/auth"], button[class*="social-login"]'
+      );
+      const hasLoginMarker = [
+        'sign in', 'log in', 'enter your password', 'enter your email',
+        'forgot password', 'single sign-on',
+      ].some(m => lower.includes(m));
+
+      if (passwordInputs.length > 0 || loginForms.length > 0 || (oauthButtons.length > 0 && hasLoginMarker)) {
+        const details = [
+          passwordInputs.length > 0 && 'password field',
+          loginForms.length > 0 && 'login form',
+          oauthButtons.length > 0 && 'OAuth buttons',
+        ].filter(Boolean).join(' + ');
+        return { type: 'login', domain, details };
+      }
+
+      // ── Anti-bot detection (Cloudflare interstitial, access denied, etc.)
+      const antiBot = [
+        'just a moment', 'checking your browser', 'attention required',
+        'access denied', 'pardon our interruption', 'blocked',
+      ].some(m => lower.includes(m));
+      // Also check for Cloudflare challenge scripts
+      const hasChallengeScript = !!document.querySelector(
+        'script[src*="challenge-platform"], #challenge-running, #cf-wrapper'
+      );
+      if (antiBot || hasChallengeScript) {
+        return { type: 'anti_bot', domain, details: 'Anti-bot challenge page' };
+      }
+
+      // ── Empty shell (JS-rendered page that didn't load)
+      const text = (document.body?.innerText || '').trim();
+      if (text.length < 50) {
+        return { type: 'anti_bot', domain, details: 'Empty page (JS shell or blocked)' };
+      }
+
+      return null;
+    });
+    return result;
+  } catch {
+    return null;
+  }
+}
+
+/** Parse proxy URL into Playwright proxy config with separate username/password. */
+function parseProxyUrl(proxyUrl) {
+  try {
+    const parsed = new URL(proxyUrl);
+    const config = {
+      server: `${parsed.protocol}//${parsed.hostname}:${parsed.port}`,
+    };
+    if (parsed.username) config.username = decodeURIComponent(parsed.username);
+    if (parsed.password) config.password = decodeURIComponent(parsed.password);
+    return config;
+  } catch {
+    // Fallback: treat as server-only
+    return { server: proxyUrl };
+  }
+}
+
+/** Get or launch the proxy browser (lazy — only created on first blocked request). */
+async function getProxyBrowser() {
+  if (!RESIDENTIAL_PROXY_URL) return null;
+  if (proxyBrowser && proxyBrowser.isConnected()) return proxyBrowser;
+  const proxyConfig = parseProxyUrl(RESIDENTIAL_PROXY_URL);
+  console.log(`Launching proxy browser with residential proxy (${proxyConfig.server})...`);
+  proxyBrowser = await chromium.launch({
+    args: STEALTH_ARGS,
+    proxy: proxyConfig,
+  });
+  console.log(`Proxy browser launched: ${proxyBrowser.version()}`);
+  return proxyBrowser;
+}
+
+/** Create a new browser context with injected fingerprint. Uses proxy browser if useProxy is true. */
+async function createContext(options = {}, useProxy = false) {
+  const b = useProxy ? await getProxyBrowser() : browser;
+  const target = b || browser;
+  const { fingerprint, headers } = fingerprintGenerator.getFingerprint({
+    browsers: ['chrome'],
+    operatingSystems: ['linux'],
+    devices: ['desktop'],
+    locales: ['en-US'],
+  });
+  const context = await target.newContext({
+    ...DEFAULT_CONTEXT_OPTIONS,
+    userAgent: fingerprint.navigator.userAgent,
+    viewport: { width: fingerprint.screen.width, height: fingerprint.screen.height },
+    extraHTTPHeaders: { 'accept-language': headers['accept-language'] || 'en-US,en;q=0.9' },
+    ...options,
+  });
+  await fingerprintInjector.attachFingerprintToPlaywright(context, { fingerprint, headers });
+  await context.addInitScript(STEALTH_INIT_SCRIPT);
+  return context;
+}
 
 // ─── Stateless Navigate Cache ────────────────────────────────────────────────
 // Prevents re-fetching the same URL within a short window (e.g., bot re-requesting books.toscrape.com)
@@ -176,10 +476,21 @@ async function getOrCreateSession(sessionId) {
     // No saved state — start fresh
   }
 
+  const { fingerprint, headers } = fingerprintGenerator.getFingerprint({
+    browsers: ['chrome'],
+    operatingSystems: ['linux'],
+    devices: ['desktop'],
+    locales: ['en-US'],
+  });
   const context = await browser.newContext({
     ...DEFAULT_CONTEXT_OPTIONS,
+    userAgent: fingerprint.navigator.userAgent,
+    viewport: { width: fingerprint.screen.width, height: fingerprint.screen.height },
+    extraHTTPHeaders: { 'accept-language': headers['accept-language'] || 'en-US,en;q=0.9' },
     ...(storageState ? { storageState } : {}),
   });
+  await fingerprintInjector.attachFingerprintToPlaywright(context, { fingerprint, headers });
+  await context.addInitScript(STEALTH_INIT_SCRIPT);
   const page = await context.newPage();
   const session = {
     context,
@@ -250,7 +561,8 @@ function authenticate(req, res) {
   return false;
 }
 
-/** Read request body as JSON. */
+/** Read request body as JSON. Handles double-stringified bodies
+ * (some models send body as a JSON string instead of object). */
 function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -266,7 +578,13 @@ function readBody(req) {
     });
     req.on('end', () => {
       try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString()));
+        const raw = Buffer.concat(chunks).toString().trim();
+        let parsed = raw ? JSON.parse(raw) : {};
+        // Unwrap double-stringified JSON (e.g. body sent as string instead of object)
+        if (typeof parsed === 'string') {
+          try { parsed = JSON.parse(parsed); } catch {}
+        }
+        resolve(parsed);
       } catch {
         reject(new Error('Invalid JSON'));
       }
@@ -290,9 +608,11 @@ function releaseSlot() {
 const DEFAULT_CONTEXT_OPTIONS = {
   locale: 'en-US',
   timezoneId: 'America/New_York',
-  userAgent:
-    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
 };
+
+/** Fallback User-Agent for non-browser HTTP requests (e.g. /proxy raw fetch). */
+const DEFAULT_USER_AGENT =
+  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 /** Try to dismiss cookie consent dialogs (best-effort, non-blocking). */
 async function dismissConsent(page) {
@@ -310,17 +630,14 @@ async function dismissConsent(page) {
   }
 }
 
-/** Max content size for page content (chars). Kept in sync with proxy limit
- * to avoid context blowup during multi-step browsing (10+ calls per turn). */
-const MAX_TEXT_CONTENT = 8_000;
+/** Max content size for page content (chars).
+ * 12K balances completeness (fewer "...and N more items" truncations)
+ * against context budget (~126K chars per turn with 15 iterations). */
+const MAX_TEXT_CONTENT = 12_000;
 
-/** Max content size for /read endpoint (Jina markdown is already compact). */
+/** Max content size for /read endpoint. */
 const MAX_READ_CONTENT = 12_000;
-const JINA_TIMEOUT_MS = 10_000; // 10s timeout for Jina Reader API
-
-/** Default User-Agent for outbound requests (proxy, Jina). */
-const DEFAULT_USER_AGENT = 'Mozilla/5.0 (compatible; ZeroClaw/1.0; +https://startclaw.ai)';
-
+const JINA_TIMEOUT_MS = 10_000;
 /**
  * Clean extracted text: decode HTML entities, strip residual tags,
  * collapse whitespace, remove common boilerplate patterns.
@@ -846,6 +1163,22 @@ async function handleSessionNavigate(body) {
   await dismissConsent(page);
   if (selector) await page.waitForSelector(selector, { timeout: TIMEOUT_MS });
 
+  // Check for login/CAPTCHA blocks before returning snapshot
+  const block = await classifyBlock(page);
+  if (block && (block.type === 'login' || block.type === 'captcha')) {
+    console.log(`[blocked] /session/navigate ${block.type} on ${url}: ${block.details}`);
+    const snapshot = await takeInteractiveSnapshot(session, page);
+    snapshot.blocked = {
+      type: block.type,
+      domain: block.domain,
+      details: block.details,
+    };
+    snapshot.hint = block.type === 'login'
+      ? 'This page requires login. Check your Composio connected accounts for this domain. If connected, use the Composio API. If not, ask the user to connect via Composio or log in manually.'
+      : 'This page has a CAPTCHA. Ask the user to help solve it.';
+    return snapshot;
+  }
+
   return await takeInteractiveSnapshot(session, page);
 }
 
@@ -864,9 +1197,52 @@ async function handleSessionClick(body) {
   const page = getActivePage(session);
   const locator = buildLocator(page, elemRef);
 
-  await locator.first().click({ timeout: TIMEOUT_MS });
+  try {
+    await locator.first().click({ timeout: 5000 });
+  } catch (err) {
+    // On timeout, extract the element's href and auto-navigate there
+    const href = elemRef.role === 'link' ? await page.evaluate((name) => {
+      const links = document.querySelectorAll('a');
+      for (const a of links) {
+        if (a.textContent.trim().includes(name)) return a.href;
+      }
+      return null;
+    }, elemRef.name || '').catch(() => null) : null;
+
+    if (href) {
+      // Auto-navigate to the link target — saves a round-trip
+      try {
+        await resilientGoto(page, href, 'domcontentloaded');
+        session.visitedUrls.set(href.replace(/\/$/, ''), 1);
+        const result = await takeInteractiveSnapshot(session, page);
+        result.hint = (result.hint || '') + ` (auto-navigated to ${href} after click timeout)`;
+        return result;
+      } catch {
+        return { error: `Click failed and auto-navigation to ${href} also failed. Try /navigate with this URL directly.` };
+      }
+    }
+    return {
+      error: `Click on [${ref}] failed: ${err.message.split('\n')[0]}. Try navigating directly to the target URL. Do NOT retry the same click.`,
+    };
+  }
   // Wait for navigation or DOM update
   await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => {});
+
+  // Check for login/CAPTCHA blocks after click (e.g. "Sign in" button, form submit)
+  const block = await classifyBlock(page);
+  if (block && (block.type === 'login' || block.type === 'captcha')) {
+    console.log(`[blocked] /session/click ${block.type} on ${page.url()}: ${block.details}`);
+    const snapshot = await takeInteractiveSnapshot(session, page);
+    snapshot.blocked = {
+      type: block.type,
+      domain: block.domain,
+      details: block.details,
+    };
+    snapshot.hint = block.type === 'login'
+      ? 'This page requires login. Check your Composio connected accounts for this domain. If connected, use the Composio API. If not, ask the user to connect via Composio or log in manually.'
+      : 'This page has a CAPTCHA. Ask the user to help solve it.';
+    return snapshot;
+  }
 
   return await takeInteractiveSnapshot(session, page);
 }
@@ -1291,6 +1667,76 @@ async function injectAccessibleLabels(page) {
  *
  * Full content included in every navigate/click response.
  */
+/** Extract top links from the current page (shared by /navigate and /session). */
+async function extractPageLinks(page, baseUrl) {
+  return page.evaluate((base) => {
+    const links = [];
+    const seen = new Set();
+    const anchors = document.querySelectorAll('main a[href], article a[href], [role="main"] a[href], .content a[href]');
+    const els = anchors.length > 0 ? anchors : document.querySelectorAll('a[href]');
+    for (const a of els) {
+      const text = a.textContent.trim().slice(0, 80);
+      if (!text || text.length < 2) continue;
+      try {
+        const href = new URL(a.getAttribute('href'), base).href;
+        if (seen.has(href) || href.startsWith('javascript:') || href.startsWith('mailto:')) continue;
+        seen.add(href);
+        links.push({ text, url: href });
+        if (links.length >= 20) break;
+      } catch { /* skip */ }
+    }
+    return links;
+  }, baseUrl);
+}
+
+/** Extract structured items from listing/search pages (generic pattern detection). */
+async function extractPageItems(page, baseUrl) {
+  return page.evaluate((base) => {
+    const items = [];
+    // Specific selectors first (data-testid patterns, known classes)
+    const specificSelectors = [
+      '[data-testid*="issue"], [data-testid*="result"], [data-testid*="item"]',
+      '.js-issue-row, .issue-list-item, .search-result, .repo-list-item',
+    ];
+    // Generic: any list item or container with a heading + link
+    const genericSelectors = [
+      'li:has(h3 a), li:has(h2 a), li:has(h4 a)',
+      '.card:has(a), .item:has(a), .row:has(a)',
+      // Repeated containers: divs with heading links (common pattern for listings)
+      'div > h3 > a[href], div > h2 > a[href]',
+    ];
+
+    // Try specific first, then generic
+    for (const sel of [...specificSelectors, ...genericSelectors]) {
+      try {
+        const els = document.querySelectorAll(sel);
+        if (els.length < 2) continue;
+        for (const el of els) {
+          // For direct anchor selectors (h3 > a), the element IS the link
+          const isLink = el.tagName === 'A';
+          const link = isLink ? el : el.querySelector('a[href]');
+          const titleEl = isLink ? el : (el.querySelector('h2, h3, h4, [data-testid*="title"], .title') || link);
+          if (!link || !titleEl) continue;
+          const title = titleEl.textContent.trim().slice(0, 120);
+          if (!title) continue;
+          const href = new URL(link.getAttribute('href'), base).href;
+          const meta = isLink ? null : el.querySelector('time, .age, .timestamp, relative-time, [datetime]');
+          // Deduplicate by URL
+          if (items.some(i => i.url === href)) continue;
+          items.push({
+            title,
+            url: href,
+            ...(meta ? { date: meta.getAttribute('datetime') || meta.textContent.trim().slice(0, 30) } : {}),
+          });
+          if (items.length >= 10) break;
+        }
+        if (items.length > 0) break;
+      } catch { /* selector not supported */ }
+    }
+    return items;
+  }, baseUrl);
+}
+
 async function takeInteractiveSnapshot(session, page) {
   const title = await page.title();
   const pageUrl = page.url();
@@ -1307,11 +1753,15 @@ async function takeInteractiveSnapshot(session, page) {
     // Fall through to text
   }
 
-  // Fast path: raw snapshot unchanged → skip all processing
+  // Fast path: raw snapshot unchanged → skip all processing but include links as exit ramp
   if (rawSnapshot && session.lastRawSnapshot && rawSnapshot === session.lastRawSnapshot) {
+    const links = await extractPageLinks(page, pageUrl);
     return {
       format: 'no_change',
-      hint: 'Page unchanged. Same [eN] refs still valid.',
+      ...(links.length > 0 ? { links } : {}),
+      hint: links.length > 0
+        ? 'Page unchanged after click. Here are URLs you can navigate to directly instead of clicking. Use /navigate or /proxy with these URLs.'
+        : 'Page unchanged. Same [eN] refs still valid.',
     };
   }
 
@@ -1395,6 +1845,36 @@ async function takeInteractiveSnapshot(session, page) {
   session.lastContentFormat = contentFormat;
   session.lastSentFormat = null;
 
+  // Detect empty/no-results pages and suggest better strategies
+  const sessionLooksEmpty = fullContent.length < 300 || /no results|0 results|nothing found|no items|no matching/i.test(fullContent);
+  let sessionEmptySuggestion = '';
+  if (sessionLooksEmpty) {
+    try {
+      const query = new URL(pageUrl).search;
+      const hasLabelFilter = /label[:%3A]/i.test(query);
+      if (hasLabelFilter) {
+        sessionEmptySuggestion = ' Filter by label returned no results — the label may not exist. Remove the label filter and search by text instead. Do NOT try other label variations.';
+      } else {
+        sessionEmptySuggestion = ' Page has very little content. Try broader search terms or search by text instead of labels/tags.';
+      }
+    } catch { /* not a valid URL */ }
+  }
+
+  // Extract structured items + links for direct navigation (same as stateless /navigate)
+  const sessionItems = await extractPageItems(page, pageUrl);
+  const sessionLinks = await extractPageLinks(page, pageUrl);
+
+  // Build hint based on what we found
+  let sessionHint = '';
+  if (sessionItems.length > 0) {
+    sessionHint = `Found ${sessionItems.length} items with direct URLs. Use these URLs with /navigate or /proxy instead of clicking through the page.`;
+  } else if (session.elementRefs.size > 0) {
+    sessionHint = 'Use [eN] refs to interact.';
+  } else {
+    sessionHint = 'No interactive elements found on this page.';
+  }
+  sessionHint += sessionEmptySuggestion;
+
   // For small-to-medium pages, return full compact tree so the bot has all data
   // (prices, descriptions, etc.) without needing a second call.
   // For large pages, return the heading+elements summary to save tokens.
@@ -1407,9 +1887,9 @@ async function takeInteractiveSnapshot(session, page) {
       content: fullContent,
       format: 'full',
       elementCount: session.elementRefs.size,
-      hint: session.elementRefs.size > 0
-        ? 'Use [eN] refs to interact.'
-        : 'No interactive elements found on this page.',
+      ...(sessionItems.length > 0 ? { items: sessionItems } : {}),
+      ...(sessionLinks.length > 0 ? { links: sessionLinks } : {}),
+      hint: sessionHint,
     };
   }
 
@@ -1422,9 +1902,9 @@ async function takeInteractiveSnapshot(session, page) {
     format: 'summary',
     elementCount: session.elementRefs.size,
     fullContentSize: fullContent.length,
-    hint: session.elementRefs.size > 0
-      ? 'Use [eN] refs to interact. Respond with the data you have.'
-      : 'No interactive elements found on this page.',
+    ...(sessionItems.length > 0 ? { items: sessionItems } : {}),
+    ...(sessionLinks.length > 0 ? { links: sessionLinks } : {}),
+    hint: sessionHint,
   };
 }
 
@@ -1455,11 +1935,11 @@ async function handleSessionReadContent(body) {
  * Navigate to a URL and return structured page content.
  *
  * Modes:
- *   - "content" (default): full page content via ariaSnapshot → Jina fallback for large pages
+ *   - "content" (default): full page content via ariaSnapshot → Turndown markdown for large/data pages
  *   - "interactive": only buttons, links, inputs (~90% smaller, for form/click tasks)
  *
  * Falls back to cleaned innerText if the accessibility tree is too small (< 50 chars).
- * Large pages (>6K chars) automatically fetch clean markdown via Jina Reader.
+ * Large pages (>6K chars) or pages with tables/articles automatically get Turndown markdown.
  */
 async function handleNavigate(body) {
   const { url, waitUntil = 'domcontentloaded', selector, format = 'auto', mode = 'content' } = body;
@@ -1487,7 +1967,7 @@ async function handleNavigate(body) {
     return { ...cached, hint: 'Cached result — you already fetched this URL. Use this data to answer. Do NOT fetch it again.' };
   }
 
-  const context = await browser.newContext(DEFAULT_CONTEXT_OPTIONS);
+  const context = await createContext({}, false);
   const page = await context.newPage();
   try {
     await resilientGoto(page, url, waitUntil);
@@ -1580,145 +2060,157 @@ async function handleNavigate(body) {
       contentFormat = 'text';
     }
 
-    // For large pages, try Jina Reader for clean markdown (tables, articles).
-    // Falls back to heading outline + truncated ariaSnapshot if Jina fails.
+    // For large pages OR pages with tables/data, extract markdown via Turndown.
+    // Markdown is better than accessibility tree for data extraction (tables, lists, articles).
     const NAVIGATE_SUMMARY_THRESHOLD = 6000;
-    if (content.length > NAVIGATE_SUMMARY_THRESHOLD && contentFormat === 'accessibility_tree') {
-      // Try Jina first — returns clean markdown with full tables
-      // Skip if Jina returns very little (JS-rendered page) — fall through to ariaSnapshot
-      const jina = await fetchJina(url, MAX_READ_CONTENT);
-      if (jina && jina.contentSize >= 500) {
+    const hasDataContent = await page.evaluate(() => {
+      return document.querySelectorAll('table').length > 0
+        || document.querySelectorAll('article').length > 0;
+    });
+    if ((content.length > NAVIGATE_SUMMARY_THRESHOLD || hasDataContent) && contentFormat === 'accessibility_tree') {
+      const extracted = await extractMarkdown(page, url, MAX_READ_CONTENT);
+      if (extracted && extracted.contentSize >= 500) {
         const result = {
-          title: jina.title || title,
+          title: extracted.title || title,
           url: pageUrl,
-          content: jina.content,
+          content: extracted.content,
           format: 'markdown',
-          originalSize: jina.originalSize,
-          ...(jina.truncated ? { truncated: true } : {}),
+          originalSize: extracted.originalSize,
+          ...(extracted.truncated ? { truncated: true } : {}),
+          hint: 'Full markdown extracted. Do NOT re-fetch this URL via /session/navigate or /read. Check `meta` for structured data.',
+          meta: extractContentMeta(extracted.content),
         };
         setCachedNavigate(url, result);
         logUrlFetch(url, '/navigate', result);
         return result;
       }
+    }
 
-      // Jina failed — extract markdown from DOM directly via page.evaluate()
-      const domMarkdown = await page.evaluate(() => {
-        // Find main content container
-        const mainSelectors = ['main', 'article', '[role="main"]', '.mw-parser-output', '#bodyContent', '#content', '.post-content', '.entry-content', '.article-body'];
-        let root = null;
-        for (const sel of mainSelectors) {
-          root = document.querySelector(sel);
-          if (root) break;
+    // Classify the block type using live DOM inspection
+    let block = await classifyBlock(page);
+
+    // Cloudflare interstitial — wait up to 8s for JS challenge to auto-resolve
+    if (block?.type === 'anti_bot' && /cloudflare|just a moment|checking your browser/i.test(block.details || content)) {
+      console.log(`[cf-wait] Cloudflare challenge detected on ${url}, waiting for auto-resolve...`);
+      for (let wait = 0; wait < 3; wait++) {
+        await page.waitForTimeout(3000);
+        const newContent = await page.locator('body').ariaSnapshot().catch(() => '');
+        if (newContent && newContent.length > 500 && !isBlocked(newContent, await page.title())) {
+          console.log(`[cf-wait] Cloudflare challenge resolved after ${(wait + 1) * 3}s`);
+          content = compactA11yTree(newContent).slice(0, MAX_TEXT_CONTENT);
+          contentFormat = 'accessibility_tree';
+          title = await page.title();
+          block = null;
+          break;
         }
-        if (!root) root = document.body;
+      }
+    }
 
-        // Clone and strip non-content elements
-        const clone = root.cloneNode(true);
-        const removeSelectors = ['nav', 'footer', 'header', 'script', 'style', 'noscript', 'iframe', 'svg',
-          '[role="navigation"]', '[role="banner"]', '[role="contentinfo"]', '[role="complementary"]',
-          '.sidebar', '.navbox', '.mw-editsection', '.reference', '.reflist', '.catlinks', '.sistersitebox',
-          '.toc', '.cookie-banner', '.ad', '.ads', '.advertisement', '.social-share', '.related-posts',
-          '.mw-jump-link', '.mw-indicators', '#coordinates', '.noprint'];
-        for (const sel of removeSelectors) {
-          clone.querySelectorAll(sel).forEach(el => el.remove());
-        }
-
-        const parts = [];
-
-        function processNode(node) {
-          if (node.nodeType === Node.TEXT_NODE) {
-            const text = node.textContent.trim();
-            if (text) parts.push(text);
-            return;
-          }
-          if (node.nodeType !== Node.ELEMENT_NODE) return;
-
-          const tag = node.tagName.toLowerCase();
-
-          // Headings
-          if (/^h[1-6]$/.test(tag)) {
-            const level = parseInt(tag[1]);
-            const text = node.textContent.trim();
-            if (text) parts.push('\n' + '#'.repeat(level) + ' ' + text + '\n');
-            return;
-          }
-
-          // Tables → markdown pipe format
-          if (tag === 'table') {
-            const rows = node.querySelectorAll('tr');
-            if (rows.length === 0) return;
-            const tableRows = [];
-            for (const row of rows) {
-              const cells = row.querySelectorAll('th, td');
-              const rowData = Array.from(cells).map(c => c.textContent.trim().replace(/\|/g, '\\|').replace(/\n+/g, ' '));
-              if (rowData.some(c => c)) tableRows.push('| ' + rowData.join(' | ') + ' |');
-              // Add separator after header row (first row with <th>)
-              if (row.querySelector('th') && tableRows.length === 1) {
-                tableRows.push('| ' + rowData.map(() => '---').join(' | ') + ' |');
-              }
-            }
-            if (tableRows.length > 0) parts.push('\n' + tableRows.join('\n') + '\n');
-            return;
-          }
-
-          // Lists
-          if (tag === 'ul' || tag === 'ol') {
-            const items = node.querySelectorAll(':scope > li');
-            items.forEach((li, i) => {
-              const prefix = tag === 'ol' ? `${i + 1}. ` : '- ';
-              parts.push(prefix + li.textContent.trim().replace(/\n+/g, ' '));
-            });
-            parts.push('');
-            return;
-          }
-
-          // Paragraphs
-          if (tag === 'p') {
-            const text = node.textContent.trim();
-            if (text) parts.push(text + '\n');
-            return;
-          }
-
-          // Block elements — recurse
-          if (['div', 'section', 'main', 'article', 'aside', 'figure', 'figcaption', 'blockquote', 'dl', 'dd', 'dt'].includes(tag)) {
-            for (const child of node.childNodes) {
-              processNode(child);
-            }
-            return;
-          }
-
-          // Inline/other — just get text
-          const text = node.textContent.trim();
-          if (text) parts.push(text);
-        }
-
-        for (const child of clone.childNodes) {
-          processNode(child);
-        }
-
-        return parts.join('\n').replace(/\n{3,}/g, '\n\n').trim();
-      });
-
-      const domContent = domMarkdown.slice(0, MAX_READ_CONTENT);
+    // Login/CAPTCHA → return blocked response (proxy won't help with credentials)
+    if (block && (block.type === 'login' || block.type === 'captcha')) {
+      console.log(`[blocked] /navigate ${block.type} on ${url}: ${block.details}`);
       const result = {
         title,
         url: pageUrl,
-        content: domContent,
-        format: 'markdown',
-        originalSize: domMarkdown.length,
-        ...(domMarkdown.length > MAX_READ_CONTENT ? { truncated: true } : {}),
+        content: content.slice(0, 500),
+        format: contentFormat,
+        blocked: {
+          type: block.type,
+          domain: block.domain,
+          details: block.details,
+        },
+        hint: block.type === 'login'
+          ? 'This page requires login. Check if you have a Composio connected account for this domain. If yes, use the Composio API instead of browser login. If no, ask the user to connect the app via Composio or offer to open a browser session for them to log in manually.'
+          : 'This page has a CAPTCHA. Ask the user to help solve it by opening a browser session.',
       };
-      setCachedNavigate(url, result);
-      logUrlFetch(url, '/navigate', result);
       return result;
     }
 
+    // Anti-bot/empty → retry via residential proxy (different IP may help)
+    if (RESIDENTIAL_PROXY_URL && (block?.type === 'anti_bot' || isBlocked(content, title))) {
+      console.log(`[proxy-retry] /navigate blocked for ${url}, retrying via residential proxy`);
+      const proxyContext = await createContext({}, true);
+      const proxyPage = await proxyContext.newPage();
+      try {
+        await resilientGoto(proxyPage, url, waitUntil);
+        // Wait for JS-rendered content to populate (SPAs load data after DOMContentLoaded)
+        await proxyPage.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+        await dismissConsent(proxyPage);
+        const proxyTitle = await proxyPage.title();
+        const proxyUrl = proxyPage.url();
+
+        // Try Turndown extraction first (most reliable for blocked sites)
+        const extracted = await extractMarkdown(proxyPage, url, MAX_READ_CONTENT);
+        if (extracted && extracted.contentSize >= 200) {
+          const result = {
+            title: extracted.title || proxyTitle,
+            url: proxyUrl,
+            content: extracted.content,
+            format: 'markdown',
+            originalSize: extracted.originalSize,
+            ...(extracted.truncated ? { truncated: true } : {}),
+            hint: 'Content extracted via residential proxy. Do NOT re-fetch this URL.',
+            proxied: true,
+          };
+          setCachedNavigate(url, result);
+          logUrlFetch(url, '/navigate', result);
+          return result;
+        }
+
+        // Fallback to aria snapshot via proxy
+        const snapshot = await proxyPage.locator('body').ariaSnapshot().catch(() => '');
+        const proxyContent = (snapshot && snapshot.length > 200)
+          ? compactA11yTree(snapshot).slice(0, MAX_TEXT_CONTENT)
+          : '(Site blocked — very little content available)';
+        const result = {
+          title: proxyTitle || title,
+          url: proxyUrl || pageUrl,
+          content: proxyContent,
+          format: snapshot && snapshot.length > 200 ? 'accessibility_tree' : 'text',
+          proxied: true,
+          hint: 'This site has anti-bot protection. Content may be limited. Consider constructing a pre-filled URL for the user.',
+        };
+        setCachedNavigate(url, result);
+        logUrlFetch(url, '/navigate', result);
+        return result;
+      } finally {
+        await proxyContext.close();
+      }
+    }
+
+    // Extract structured items + links using shared helpers
+    const items = await extractPageItems(page, pageUrl);
+    const links = await extractPageLinks(page, pageUrl);
+
+    // Detect empty/low-content pages (e.g. "No results" after filtering) — suggest alternatives
+    const looksEmpty = content.length < 300 || /no results|0 results|nothing found|no items|no matching/i.test(content);
+    let emptySuggestion = '';
+    if (looksEmpty) {
+      // Detect filter syntax in URL and suggest text search instead
+      const query = new URL(pageUrl).search;
+      const hasLabelFilter = /label[:%3A]/i.test(query);
+      const hasStatusFilter = /status[:%3A]|state[:%3A]|is[:%3A]/i.test(query);
+      if (hasLabelFilter) {
+        emptySuggestion = 'Filter by label returned no results — the label may not exist on this site. Remove the label filter and search by text instead (e.g. include the keyword in the search query). Do NOT try other label variations.';
+      } else if (hasStatusFilter) {
+        emptySuggestion = 'Filter returned no results. Try removing status/state filters and search with fewer constraints.';
+      } else {
+        emptySuggestion = 'Page has very little content. Try: (1) broader search terms, (2) fewer filters, (3) searching by text instead of labels/tags. Do NOT retry the same query.';
+      }
+    }
     const result = {
       title,
       url: pageUrl,
       content,
       format: contentFormat,
       ...(originalSize > MAX_TEXT_CONTENT ? { truncated: true, originalSize } : {}),
+      ...(links.length > 0 ? { links } : {}),
+      ...(items.length > 0 ? { items: items } : {}),
+      hint: items.length > 0
+        ? 'Content extracted. Use item URLs directly with /proxy or /navigate. Do NOT re-open this page in a session.'
+        : 'Content extracted. Do NOT re-fetch this URL via /session/navigate or /read. Check `meta` for structured data.',
+      ...(emptySuggestion ? { suggestion: emptySuggestion } : {}),
+      meta: extractContentMeta(content),
     };
     setCachedNavigate(url, result);
     logUrlFetch(url, '/navigate', result);
@@ -1740,10 +2232,7 @@ async function handleScreenshot(body) {
   } = body;
   if (!url) throw new Error('Missing required field: url');
 
-  const context = await browser.newContext({
-    ...DEFAULT_CONTEXT_OPTIONS,
-    viewport: { width, height },
-  });
+  const context = await createContext({ viewport: { width, height } });
   const page = await context.newPage();
   try {
     await resilientGoto(page, url, waitUntil);
@@ -1783,13 +2272,15 @@ async function handleScreenshot(body) {
  * Budget: 200K tokens (Haiku 4.5) ≈ 800K chars. After system prompt (34K)
  * and 10 history messages (640K worst case), ~126K chars remain for current
  * turn. With 15 max tool iterations: 126K / 15 ≈ 8.4K per result. */
-const MAX_PROXY_RESPONSE = 8_000;
-/** Max length for individual string values inside JSON responses. */
-const MAX_STRING_VALUE = 300;
+const MAX_PROXY_RESPONSE = 12_000;
+/** Max length for individual string values inside JSON responses.
+ * Must be large enough to preserve article content, references, wikitext etc.
+ * Total response is still capped by MAX_PROXY_RESPONSE (hard truncation). */
+const MAX_STRING_VALUE = 2000;
 /** Max nesting depth — deeper values are replaced with "[nested]". */
-const MAX_DEPTH = 4;
+const MAX_DEPTH = 6;
 /** Max items kept in any array. */
-const MAX_ARRAY_ITEMS = 10;
+const MAX_ARRAY_ITEMS = 20;
 
 /** Strip HTML tags from a string, collapse whitespace. */
 function stripHtml(str) {
@@ -1816,11 +2307,13 @@ function stripHtml(str) {
 function compactJson(value, depth = 0) {
   if (value === null || value === undefined) return undefined;
 
-  // Beyond max depth, summarize instead of recursing
+  // Beyond max depth, keep small objects intact, summarize large ones
   if (depth >= MAX_DEPTH && typeof value === 'object') {
     const preview = JSON.stringify(value);
-    if (preview.length > 100) return '[nested data]';
-    return value;
+    if (preview.length <= 500) return value;
+    if (Array.isArray(value)) return `[array of ${value.length} items]`;
+    const keys = Object.keys(value);
+    return `{${keys.slice(0, 5).join(', ')}${keys.length > 5 ? `, ... ${keys.length} keys` : ''}}`;
   }
 
   if (typeof value === 'string') {
@@ -1841,14 +2334,20 @@ function compactJson(value, depth = 0) {
   if (Array.isArray(value)) {
     const sliced = value.slice(0, MAX_ARRAY_ITEMS);
     const compacted = sliced.map((item) => compactJson(item, depth + 1)).filter((v) => v !== undefined);
-    return compacted.length > 0 ? compacted : undefined;
+    if (compacted.length === 0) return undefined;
+    if (value.length > MAX_ARRAY_ITEMS) {
+      compacted.push(`... ${value.length - MAX_ARRAY_ITEMS} more items (${value.length} total)`);
+    }
+    return compacted;
   }
 
   // Object
   const result = {};
   for (const [key, val] of Object.entries(value)) {
     // Strip URL-type fields that are never useful (GitHub API, etc.)
-    if (key.endsWith('_url') || key === 'avatar_url' || key === 'node_id' || key === 'gravatar_id') continue;
+    // Keep redirect_url and redirect_uri — needed for OAuth/Composio connect flows
+    if ((key.endsWith('_url') || key === 'avatar_url') && key !== 'redirect_url' && key !== 'html_url') continue;
+    if (key === 'node_id' || key === 'gravatar_id') continue;
     // Skip URL string values in fields like "followers_url", "gists_url", etc.
     if (typeof val === 'string' && val.startsWith('https://api.') && key !== 'url' && key !== 'html_url') continue;
     const compacted = compactJson(val, depth + 1);
@@ -1867,11 +2366,11 @@ function compactJson(value, depth = 0) {
  * Works for any API (Composio, Notion, Slack, GitHub, etc.)
  */
 /**
- * POST /search — web search via Jina Search API (s.jina.ai).
+ * POST /search — web search via Brave Search API.
  * Returns top 5 results with title, URL, and description snippet.
  */
 async function handleSearch(body) {
-  const { query, num = 5 } = body;
+  const { query, num = 5, readFirst = true } = body;
   if (!query) throw new Error('Missing required field: query');
 
   const cacheKey = `search:${query}`;
@@ -1880,62 +2379,166 @@ async function handleSearch(body) {
     return { ...cached, hint: 'Cached search result. Use this data to answer. Do NOT search again.' };
   }
 
-  const searchUrl = `https://s.jina.ai/${encodeURIComponent(query)}`;
-  const searchHeaders = {
-    'Accept': 'application/json',
-    'User-Agent': DEFAULT_USER_AGENT,
-    'X-Retain-Images': 'none',
-    'X-Retain-Links': 'none',
-  };
-  const apiKey = process.env.JINA_API_KEY;
-  if (apiKey) {
-    searchHeaders['Authorization'] = `Bearer ${apiKey}`;
+  let searchResult = null;
+
+  // Try Brave Search first
+  try {
+    const braveResult = await searchWithBrave(query, num);
+    if (braveResult && braveResult.count > 0) {
+      searchResult = braveResult;
+    }
+  } catch (err) {
+    console.error(`[handleSearch] Brave failed for "${query}": ${err.message}`);
   }
 
-  try {
-    const https = await import('node:https');
-    const response = await new Promise((resolve, reject) => {
-      const req = https.request(searchUrl, {
-        method: 'GET',
-        headers: searchHeaders,
-        timeout: TIMEOUT_MS,
-      }, (res) => {
-        const chunks = [];
-        res.on('data', (chunk) => chunks.push(chunk));
-        res.on('end', () => {
-          resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf-8') });
-        });
-      });
-      req.on('error', reject);
-      req.on('timeout', () => { req.destroy(); reject(new Error('Jina Search timeout')); });
-      req.end();
-    });
+  if (!searchResult) {
+    return { error: 'Search failed. Ensure BRAVE_API_KEY is set.', query };
+  }
 
-    if (response.status !== 200) {
-      return { error: `Search failed (${response.status}). Try a different query.`, query };
+  // Auto-read the top result so the bot doesn't need a second call
+  if (readFirst && searchResult.results.length > 0) {
+    const topUrl = searchResult.results[0].url;
+    try {
+      const preview = await fetchAndExtract(topUrl, 6000);
+      if (preview && preview.contentSize >= 200) {
+        searchResult.topResult = {
+          url: topUrl,
+          title: preview.title,
+          content: preview.content,
+          contentSize: preview.contentSize,
+        };
+        // Log so dedup prevents re-fetching this URL
+        logUrlFetch(topUrl, '/search', { content: preview.content, title: preview.title });
+      }
+    } catch (err) {
+      console.error(`[handleSearch] Auto-read top result failed: ${err.message}`);
+    }
+  }
+
+  setCachedNavigate(cacheKey, searchResult);
+  return searchResult;
+}
+
+/** Selectors for main content elements — checked in priority order. */
+const MAIN_CONTENT_SELECTORS = [
+  'article', 'main', '[role="main"]', '#content', '#main-content',
+  '.post-content', '.entry-content', '.article-body', '.story-body',
+];
+
+/** Selectors for elements to strip before markdown conversion. */
+const STRIP_SELECTORS = [
+  'nav', 'footer', 'header', 'aside', 'script', 'style', 'noscript', 'iframe', 'svg',
+  '[role="navigation"]', '[role="banner"]', '[role="contentinfo"]', '[role="complementary"]',
+  '.sidebar', '.toc', '.cookie-banner',
+  '.ad', '.ads', '.advertisement', '.social-share', '.related-posts',
+  '.comments', 'form', '[role="search"]',
+];
+
+/**
+ * Extract clean markdown from a Playwright page using selector targeting + Turndown.
+ * Strips nav/chrome, finds main content element, converts to markdown.
+ * Optional `selector` overrides auto-detection to target a specific CSS selector.
+ */
+async function extractMarkdown(page, url, maxChars = MAX_READ_CONTENT, selector = null) {
+  const title = await page.title();
+
+  const mainHtml = await page.evaluate(({ mainSelectors, stripSelectors, targetSelector }) => {
+    let root;
+    // If a specific selector is provided, use it directly
+    if (targetSelector) {
+      const el = document.querySelector(targetSelector);
+      if (el && el.innerText.trim().length > 10) { root = el; }
+    }
+    // Otherwise auto-detect main content
+    if (!root) {
+      for (const sel of mainSelectors) {
+        const el = document.querySelector(sel);
+        if (el && el.innerText.trim().length > 100) { root = el; break; }
+      }
+    }
+    if (!root) root = document.body;
+
+    const cloned = root.cloneNode(true);
+    for (const sel of stripSelectors) {
+      cloned.querySelectorAll(sel).forEach(el => el.remove());
+    }
+    cloned.querySelectorAll('[style*="display:none"], [style*="display: none"], [hidden]')
+      .forEach(el => el.remove());
+    cloned.querySelectorAll('img, picture').forEach(el => el.remove());
+
+    // Convert layout tables to divs so Turndown doesn't pass them through as raw HTML.
+    // Turndown's GFM plugin only converts tables whose first row is a heading row
+    // (inside <thead> or all <th> cells). Layout tables use <td> everywhere → raw HTML.
+    // Process innermost tables first (reverse order) to handle nesting correctly.
+    const tables = Array.from(cloned.querySelectorAll('table')).reverse();
+    for (const table of tables) {
+      const hasHead = table.querySelector(':scope > thead, :scope > tbody > tr > th, :scope > tr > th');
+      const firstRow = table.querySelector(':scope > tr, :scope > tbody > tr');
+      const allTh = firstRow && firstRow.cells.length > 0 &&
+        Array.from(firstRow.cells).every(c => c.tagName === 'TH');
+      if (hasHead || allTh) continue; // data table — keep for GFM conversion
+
+      // Layout table → unwrap: replace table with its cells' content
+      const frag = document.createDocumentFragment();
+      const directRows = table.querySelectorAll(':scope > tr, :scope > tbody > tr');
+      for (const row of directRows) {
+        const div = document.createElement('div');
+        for (const cell of Array.from(row.cells)) {
+          while (cell.firstChild) {
+            div.appendChild(cell.firstChild);
+          }
+        }
+        if (div.childNodes.length > 0) frag.appendChild(div);
+      }
+      if (table.parentNode) table.parentNode.replaceChild(frag, table);
     }
 
-    const parsed = JSON.parse(response.body);
-    const results = (parsed.data || []).slice(0, num).map((r, i) => ({
-      rank: i + 1,
-      title: r.title || '',
-      url: r.url || '',
-      snippet: (r.description || r.content || '').slice(0, 300),
-    }));
+    return cloned.innerHTML;
+  }, { mainSelectors: MAIN_CONTENT_SELECTORS, stripSelectors: STRIP_SELECTORS, targetSelector: selector });
 
-    const result = { query, results, count: results.length };
-    setCachedNavigate(cacheKey, result);
-    return result;
-  } catch (err) {
-    console.error(`[handleSearch] ${query}: ${err.message}`);
-    return { error: `Search failed: ${err.message}`, query };
-  }
+  let content = turndown.turndown(mainHtml || '').replace(/\n{3,}/g, '\n\n').trim();
+  const originalSize = content.length;
+  let truncated = false;
+  if (content.length > maxChars) { content = content.slice(0, maxChars); truncated = true; }
+  return { title: title || '', content, originalSize, contentSize: content.length, truncated };
 }
 
 /**
- * Fetch clean markdown for a URL via Jina Reader API.
- * Returns { title, content, originalSize } or null on failure.
- * Used as a shared helper by /read, /navigate (large page fallback), and /proxy (HTML fallback).
+ * Extract clean markdown from raw HTML string using Turndown.
+ * Used by /proxy HTML fallback and /batch extract helper.
+ */
+function extractMarkdownFromHtml(html, maxChars = MAX_READ_CONTENT) {
+  let content = turndown.turndown(html || '').replace(/\n{3,}/g, '\n\n').trim();
+  const originalSize = content.length;
+  let truncated = false;
+  if (content.length > maxChars) { content = content.slice(0, maxChars); truncated = true; }
+  const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+  return { title: titleMatch ? titleMatch[1].trim() : '', content, originalSize, contentSize: content.length, truncated };
+}
+
+/**
+ * Extract structured metadata from content text.
+ * Returns years found, external links, and section headings — lets the model
+ * make decisions without re-fetching (e.g. see oldest_year without parsing text).
+ */
+function extractContentMeta(content) {
+  const meta = {};
+
+  // Extract markdown headings (page structure)
+  const headings = [...content.matchAll(/^#{1,3}\s+(.+)$/gm)].map(m => m[1].trim()).slice(0, 20);
+  if (headings.length > 0) meta.sections = headings;
+
+  // Extract external URLs
+  const urlMatches = [...content.matchAll(/https?:\/\/[^\s)\]"'<>,]+/g)].map(m => m[0]);
+  const uniqueUrls = [...new Set(urlMatches)].slice(0, 20);
+  if (uniqueUrls.length > 0) meta.links = uniqueUrls;
+
+  return Object.keys(meta).length > 0 ? meta : undefined;
+}
+
+/**
+ * Fetch clean markdown from a URL via Jina Reader API.
+ * Returns { title, content, originalSize, contentSize, truncated } or null on failure.
  */
 async function fetchJina(url, maxChars = MAX_READ_CONTENT, options = {}) {
   const jinaUrl = `https://r.jina.ai/${url}`;
@@ -1943,74 +2546,41 @@ async function fetchJina(url, maxChars = MAX_READ_CONTENT, options = {}) {
     'Accept': 'application/json',
     'User-Agent': DEFAULT_USER_AGENT,
     'X-Return-Format': 'markdown',
-    // Target main content, strip nav/chrome/noise
-    'X-Target-Selector': 'main,article,[role="main"],.mw-parser-output,#bodyContent',
-    'X-Remove-Selector': 'nav,.sidebar,.navbox,.mw-editsection,.reference,.reflist,.catlinks,.sistersitebox,.toc,footer,header,[role="navigation"],[role="banner"],[role="complementary"]',
-    // Strip images and simplify links to plain text — saves ~50% tokens
+    'X-Target-Selector': 'main,article,[role="main"],#content,#main-content',
+    'X-Remove-Selector': 'nav,.sidebar,.toc,.ad,.ads,.advertisement,.social-share,.cookie-banner,footer,header,[role="navigation"],[role="banner"],[role="complementary"]',
     'X-Retain-Images': 'none',
     'X-Retain-Links': 'text',
   };
-  // Optional: wait for a CSS selector before extracting (SPAs, dynamic content)
-  if (options.waitForSelector) {
-    jinaHeaders['X-Wait-For-Selector'] = options.waitForSelector;
-  }
-  // Optional: pass cookies for authenticated pages
-  if (options.cookies) {
-    jinaHeaders['X-Set-Cookie'] = options.cookies;
-  }
-  // Optional: override target selector
-  if (options.targetSelector) {
-    jinaHeaders['X-Target-Selector'] = options.targetSelector;
-  }
+  if (options.waitForSelector) jinaHeaders['X-Wait-For-Selector'] = options.waitForSelector;
+  if (options.cookies) jinaHeaders['X-Set-Cookie'] = options.cookies;
+  if (options.targetSelector) jinaHeaders['X-Target-Selector'] = options.targetSelector;
   const apiKey = process.env.JINA_API_KEY;
-  if (apiKey) {
-    jinaHeaders['Authorization'] = `Bearer ${apiKey}`;
-  }
+  if (apiKey) jinaHeaders['Authorization'] = `Bearer ${apiKey}`;
 
   try {
-    const https = await import('node:https');
     const response = await new Promise((resolve, reject) => {
-      const req = https.request(jinaUrl, {
-        method: 'GET',
-        headers: jinaHeaders,
-        timeout: JINA_TIMEOUT_MS,
-      }, (res) => {
+      const req = https.request(jinaUrl, { method: 'GET', headers: jinaHeaders, timeout: JINA_TIMEOUT_MS }, (res) => {
         const chunks = [];
         res.on('data', (chunk) => chunks.push(chunk));
-        res.on('end', () => {
-          resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf-8') });
-        });
+        res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf-8') }));
       });
       req.on('error', reject);
       req.on('timeout', () => { req.destroy(); reject(new Error('Jina Reader request timeout (10s)')); });
       req.end();
     });
-
     if (response.status !== 200) return null;
 
-    // Parse JSON response
-    let rawContent;
-    let title;
+    let rawContent, title;
     try {
       const parsed = JSON.parse(response.body);
       rawContent = parsed.data?.content || '';
       title = parsed.data?.title || url;
-    } catch {
-      // Fallback: raw text response
-      rawContent = response.body;
-      title = url;
-    }
+    } catch { rawContent = response.body; title = url; }
 
     const originalSize = rawContent.length;
-
-    // Light cleanup — Jina handles image/link stripping via X-Retain-* headers
-    let content = rawContent
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
-
+    let content = rawContent.replace(/\n{3,}/g, '\n\n').trim();
     const truncated = content.length > maxChars;
     if (truncated) content = content.slice(0, maxChars);
-
     return { title, content, originalSize, contentSize: content.length, truncated };
   } catch (err) {
     console.error(`[fetchJina] ${url}: ${err.message}`);
@@ -2018,10 +2588,72 @@ async function fetchJina(url, maxChars = MAX_READ_CONTENT, options = {}) {
   }
 }
 
-/** POST /read — fetch clean markdown via Jina Reader API. */
+/**
+ * Fetch a URL with Playwright, then extract clean markdown with Turndown.
+ * Optional `selector` targets a specific CSS selector instead of auto-detecting main content.
+ */
+async function fetchAndExtract(url, maxChars = MAX_READ_CONTENT, options = {}) {
+  const context = await createContext({}, options.useProxy || false);
+  try {
+    const page = await context.newPage();
+    await resilientGoto(page, url);
+    // When using proxy, wait for JS-rendered content to load (SPAs populate after DOMContentLoaded)
+    if (options.useProxy) {
+      await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+    }
+    await dismissConsent(page);
+    if (options.waitForSelector) {
+      await page.waitForSelector(options.waitForSelector, { timeout: 5000 }).catch(() => {});
+    }
+    return await extractMarkdown(page, url, maxChars, options.selector);
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * Web search via Brave Search API.
+ * Returns { query, results: [{ rank, title, url, snippet }], count }.
+ */
+async function searchWithBrave(query, num = 5) {
+  const apiKey = process.env.BRAVE_API_KEY;
+  if (!apiKey) return null;
+
+  const searchUrl = `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=${num}`;
+  const resp = await fetch(searchUrl, {
+    headers: { 'Accept': 'application/json', 'X-Subscription-Token': apiKey },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+
+  if (!resp.ok) return null;
+
+  const data = await resp.json();
+  const results = (data.web?.results || []).slice(0, num).map((r, i) => ({
+    rank: i + 1,
+    title: r.title || '',
+    url: r.url || '',
+    snippet: (r.description || '').slice(0, 300),
+  }));
+  return { query, results, count: results.length };
+}
+
+/**
+ * POST /read — fetch clean markdown via Jina Reader (fallback: Playwright + Turndown).
+ * Optional `selector` param targets a CSS selector on the page (e.g. ".references" for
+ * just the references section). Passed to Jina X-Target-Selector and Playwright extraction.
+ */
 async function handleRead(body) {
   const { url, waitForSelector, cookies, targetSelector } = body;
   if (!url) throw new Error('Missing required field: url');
+
+  // Auto-extract selector from URL fragment (e.g. #References → target that section)
+  let { selector } = body;
+  try {
+    const fragment = new URL(url).hash?.slice(1);
+    if (fragment && !selector) {
+      selector = `#${fragment}, [id="${fragment}"]`;
+    }
+  } catch { /* invalid URL — ignore */ }
 
   // Cross-endpoint dedup: if /navigate or /proxy already fetched this URL, return that data
   const priorFetch = getUrlFetchLog(url, '/read');
@@ -2046,28 +2678,62 @@ async function handleRead(body) {
     return { ...cached, hint: 'Cached result — you already fetched this URL. Use this data to answer. Do NOT fetch it again.' };
   }
 
+  // Primary: Jina Reader (high quality selector-based extraction)
   const jinaOptions = {};
   if (waitForSelector) jinaOptions.waitForSelector = waitForSelector;
   if (cookies) jinaOptions.cookies = cookies;
-  if (targetSelector) jinaOptions.targetSelector = targetSelector;
+  if (selector || targetSelector) jinaOptions.targetSelector = selector || targetSelector;
   const jina = await fetchJina(url, MAX_READ_CONTENT, jinaOptions);
-  if (!jina) {
-    return { error: 'Jina Reader failed. Use POST /navigate as fallback.', url };
+  if (jina && jina.contentSize >= 500) {
+    const result = {
+      title: jina.title,
+      url,
+      content: jina.content,
+      format: 'markdown',
+      originalSize: jina.originalSize,
+      contentSize: jina.contentSize,
+      ...(jina.truncated ? { truncated: true } : {}),
+      hint: 'Content extracted. Do NOT re-fetch this URL via /navigate or /session/navigate — you already have the content. Check `meta` for structured data (years, links, sections).',
+      meta: extractContentMeta(jina.content),
+    };
+    setCachedNavigate(cacheKey, result);
+    logUrlFetch(url, '/read', result);
+    return result;
+  }
+
+  // Fallback: Playwright + Turndown (local, handles JS-rendered pages)
+  console.log(`[/read] Jina failed for ${url}, falling back to Playwright + Turndown`);
+  const extractOptions = {};
+  if (waitForSelector) extractOptions.waitForSelector = waitForSelector;
+  if (selector) extractOptions.selector = selector;
+
+  let extracted = await fetchAndExtract(url, MAX_READ_CONTENT, extractOptions);
+
+  // Auto-retry via residential proxy if content looks blocked
+  if (RESIDENTIAL_PROXY_URL && isBlocked(extracted.content, extracted.title)) {
+    console.log(`[proxy-retry] /read blocked for ${url}, retrying via residential proxy`);
+    extracted = await fetchAndExtract(url, MAX_READ_CONTENT, { ...extractOptions, useProxy: true });
+  }
+
+  if (extracted.contentSize < 50) {
+    return { error: 'Very little content extracted. Use POST /navigate as fallback.', url };
   }
 
   const result = {
-    title: jina.title,
+    title: extracted.title,
     url,
-    content: jina.content,
+    content: extracted.content,
     format: 'markdown',
-    originalSize: jina.originalSize,
-    contentSize: jina.contentSize,
-    ...(jina.truncated ? { truncated: true } : {}),
-    // Hint when Jina returns very little content — likely a JS-rendered page
-    ...(jina.contentSize < 500 ? { hint: 'Very little content extracted — this is likely a JavaScript-rendered page. Use POST /navigate with {"url": "..."} instead to get full content.' } : {}),
+    originalSize: extracted.originalSize,
+    contentSize: extracted.contentSize,
+    ...(extracted.truncated ? { truncated: true } : {}),
+    hint: extracted.contentSize < 500
+      ? 'Very little content extracted — this is likely a JavaScript-rendered page. Use POST /navigate with {"url": "..."} instead to get full content.'
+      : 'Content extracted. Do NOT re-fetch this URL via /navigate or /session/navigate — you already have the content. Check `meta` for structured data.',
+    meta: extractContentMeta(extracted.content),
   };
   setCachedNavigate(cacheKey, result);
-  if (jina.contentSize >= 500) logUrlFetch(url, '/read', result);
+  logUrlFetch(url, '/read', result);
   return result;
 }
 
@@ -2094,41 +2760,76 @@ async function handleProxy(body) {
     }
   }
 
-  const parsedUrl = new URL(url);
-  const isHttps = parsedUrl.protocol === 'https:';
-  const httpModule = isHttps ? await import('node:https') : await import('node:http');
+  // Auto-inject Composio API key for backend.composio.dev calls
+  if (url.includes('composio.dev/api') && process.env.COMPOSIO_API_KEY) {
+    if (!headers['X-API-KEY'] && !headers['x-api-key']) {
+      headers['X-API-KEY'] = process.env.COMPOSIO_API_KEY;
+    }
+  }
 
   const requestBody = data ? JSON.stringify(data) : undefined;
 
-  const response = await new Promise((resolve, reject) => {
-    const reqOpts = {
-      hostname: parsedUrl.hostname,
-      port: parsedUrl.port || (isHttps ? 443 : 80),
-      path: parsedUrl.pathname + parsedUrl.search,
-      method: method.toUpperCase(),
-      headers: {
-        'User-Agent': DEFAULT_USER_AGENT,
-        'Accept': '*/*',
-        ...headers,
-        ...(requestBody ? { 'Content-Length': Buffer.byteLength(requestBody) } : {}),
-      },
-      timeout: TIMEOUT_MS,
-    };
+  /** Make an HTTP request, optionally through a forward proxy. */
+  async function doFetch(targetUrl, useProxy = false) {
+    const parsedUrl = new URL(targetUrl);
+    const isHttps = parsedUrl.protocol === 'https:';
 
-    const httpReq = httpModule.request(reqOpts, (httpRes) => {
-      const chunks = [];
-      httpRes.on('data', (chunk) => chunks.push(chunk));
-      httpRes.on('end', () => {
-        const rawBody = Buffer.concat(chunks).toString('utf-8');
-        resolve({ status: httpRes.statusCode, body: rawBody });
+    // If using residential proxy, route through it via CONNECT tunnel
+    if (useProxy && RESIDENTIAL_PROXY_URL) {
+      const resp = await fetch(targetUrl, {
+        method: method.toUpperCase(),
+        headers: {
+          'User-Agent': DEFAULT_USER_AGENT,
+          'Accept': '*/*',
+          ...headers,
+        },
+        ...(requestBody ? { body: requestBody } : {}),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        // Node 18+ fetch supports proxy via undici
       });
-    });
+      const body = await resp.text();
+      return { status: resp.status, body };
+    }
 
-    httpReq.on('error', reject);
-    httpReq.on('timeout', () => { httpReq.destroy(); reject(new Error('Proxy request timeout')); });
-    if (requestBody) httpReq.write(requestBody);
-    httpReq.end();
-  });
+    const httpModule = isHttps ? await import('node:https') : await import('node:http');
+    return new Promise((resolve, reject) => {
+      const reqOpts = {
+        hostname: parsedUrl.hostname,
+        port: parsedUrl.port || (isHttps ? 443 : 80),
+        path: parsedUrl.pathname + parsedUrl.search,
+        method: method.toUpperCase(),
+        headers: {
+          'User-Agent': DEFAULT_USER_AGENT,
+          'Accept': '*/*',
+          ...headers,
+          ...(requestBody ? { 'Content-Length': Buffer.byteLength(requestBody) } : {}),
+        },
+        timeout: TIMEOUT_MS,
+      };
+
+      const httpReq = httpModule.request(reqOpts, (httpRes) => {
+        const chunks = [];
+        httpRes.on('data', (chunk) => chunks.push(chunk));
+        httpRes.on('end', () => {
+          const rawBody = Buffer.concat(chunks).toString('utf-8');
+          resolve({ status: httpRes.statusCode, body: rawBody });
+        });
+      });
+
+      httpReq.on('error', reject);
+      httpReq.on('timeout', () => { httpReq.destroy(); reject(new Error('Proxy request timeout')); });
+      if (requestBody) httpReq.write(requestBody);
+      httpReq.end();
+    });
+  }
+
+  let response = await doFetch(url);
+
+  // Auto-retry via residential proxy if response looks blocked (403, captcha, tiny HTML)
+  if (RESIDENTIAL_PROXY_URL && (response.status === 403 || isBlocked(response.body))) {
+    console.log(`[proxy-retry] /proxy blocked for ${url} (status=${response.status}), retrying via residential proxy`);
+    response = await doFetch(url, true);
+  }
 
   const originalSize = response.body.length;
   let responseBody;
@@ -2138,9 +2839,9 @@ async function handleProxy(body) {
   try {
     let parsed = JSON.parse(response.body);
 
-    // Composio action discovery: strip heavy schema fields, keep only name + description
-    // Skip compactJson — the result is already minimal and we need ALL items (not capped at MAX_ARRAY_ITEMS)
-    if (url.includes('/api/v2/actions') && parsed.items && Array.isArray(parsed.items) && parsed.items[0]?.parameters) {
+    // Action/tool discovery APIs: if items have heavy schema fields (parameters, properties),
+    // strip them and keep only name + description to avoid context blowup
+    if (parsed.items && Array.isArray(parsed.items) && parsed.items.length > 5 && parsed.items[0]?.parameters) {
       responseBody = JSON.stringify({
         totalItems: parsed.items.length,
         items: parsed.items.map(a => ({ name: a.name, description: (a.description || '').slice(0, 120) })),
@@ -2151,21 +2852,21 @@ async function handleProxy(body) {
     }
     compacted = responseBody.length < originalSize;
   } catch {
-    // Not JSON — check if it's HTML; auto-convert via Jina instead of rejecting
+    // Not JSON — check if it's HTML; auto-convert via Turndown instead of rejecting
     if (response.body.trimStart().startsWith('<') || (response.body.includes('<html') || response.body.includes('<!DOCTYPE'))) {
-      const jina = await fetchJina(url, MAX_PROXY_RESPONSE);
-      if (jina) {
+      const extracted = extractMarkdownFromHtml(response.body, MAX_PROXY_RESPONSE);
+      if (extracted && extracted.contentSize >= 50) {
         return {
           status: response.status,
-          body: jina.content,
+          body: extracted.content,
           format: 'markdown',
-          originalSize: jina.originalSize,
-          contentSize: jina.contentSize,
-          ...(jina.truncated ? { truncated: true } : {}),
+          originalSize: extracted.originalSize,
+          contentSize: extracted.contentSize,
+          ...(extracted.truncated ? { truncated: true } : {}),
         };
       }
       return {
-        error: 'This URL returns HTML and Jina Reader could not parse it. Use POST /navigate instead.',
+        error: 'This URL returns HTML that could not be parsed. Use POST /navigate instead.',
         url,
       };
     }
@@ -2187,6 +2888,268 @@ async function handleProxy(body) {
     ...(compacted ? { compacted: true } : {}),
     ...(truncated ? { truncated: true, warning: `Response truncated to ${MAX_PROXY_RESPONSE} chars. Use fewer results for complete data.` } : {}),
   };
+}
+
+// ─── Composio Endpoint ──────────────────────────────────────────────────────
+// Thin wrapper around Composio API. Handles correct URLs, auto-discovery,
+// and response compaction so the model never constructs Composio URLs itself.
+
+const COMPOSIO_BASE = 'https://backend.composio.dev';
+
+async function composioFetch(path, method = 'GET', data = undefined) {
+  const apiKey = process.env.COMPOSIO_API_KEY;
+  if (!apiKey) throw new Error('COMPOSIO_API_KEY not set');
+
+  const url = `${COMPOSIO_BASE}${path}`;
+  const headers = { 'X-API-KEY': apiKey, 'Content-Type': 'application/json' };
+  const opts = { method, headers, signal: AbortSignal.timeout(15000) };
+  if (data) opts.body = JSON.stringify(data);
+
+  const resp = await fetch(url, opts);
+  const text = await resp.text();
+  try {
+    return { status: resp.status, data: JSON.parse(text) };
+  } catch {
+    return { status: resp.status, data: text.slice(0, 2000) };
+  }
+}
+
+/**
+ * POST /composio — unified Composio integration endpoint.
+ * Actions: accounts, connect, discover, execute.
+ * Bot passes entityId (its deployment ID) and app name.
+ */
+async function handleComposio(body) {
+  const { action, entityId, app, name, input = {} } = body;
+  if (!action) throw new Error('Missing required field: action');
+  if (!entityId) throw new Error('Missing required field: entityId. Check your SOUL.md for "Your entity ID is:" and include it in every /composio call.');
+
+  switch (action) {
+    case 'accounts': {
+      const resp = await composioFetch(`/api/v1/connectedAccounts?entityId=${entityId}`);
+      const items = resp.data?.items || resp.data || [];
+      const accounts = (Array.isArray(items) ? items : []).map(a => ({
+        id: a.id,
+        app: a.appName || a.clientUniqueUserId,
+        status: a.status,
+      }));
+      return { accounts, count: accounts.length };
+    }
+
+    case 'connect': {
+      if (!app) throw new Error('Missing required field: app');
+
+      // Get auth config ID from v3 API (supports both OAuth and API KEY via hosted page)
+      const cfgResp = await composioFetch(`/api/v3/auth_configs?toolkit_slug=${app}`);
+      const configs = cfgResp.data?.items || [];
+      const authConfig = Array.isArray(configs) ? configs[0] : null;
+      if (!authConfig?.id) return { error: `No integration found for app "${app}". Check if it's enabled in your Composio dashboard.` };
+
+      // Generate a hosted link — user enters credentials on Composio's secure page
+      // Works for both OAuth (redirect to provider) and API KEY (shows key input form)
+      const linkResp = await composioFetch('/api/v3/connected_accounts/link', 'POST', {
+        auth_config_id: authConfig.id,
+        user_id: entityId,
+      });
+
+      const redirectUrl = linkResp.data?.redirect_url;
+      const accountId = linkResp.data?.connected_account_id;
+
+      if (redirectUrl) {
+        return {
+          redirectUrl,
+          accountId,
+          hint: `IMPORTANT: You MUST include this EXACT URL in your reply message: ${redirectUrl} — this is the unique ${app} authorization link. Do NOT reuse links from previous connections. Each app gets a different URL. The user cannot see tool results — they ONLY see your reply text.`,
+        };
+      }
+      return { error: 'Failed to create connection link', details: linkResp.data };
+    }
+
+    case 'discover': {
+      if (!app) throw new Error('Missing required field: app');
+      const resp = await composioFetch(`/api/v2/actions?apps=${app}&limit=20`);
+      const items = resp.data?.items || resp.data || [];
+      const actions = (Array.isArray(items) ? items : []).map(a => ({
+        name: a.name,
+        description: (a.description || '').slice(0, 120),
+      }));
+      return { app, actions, count: actions.length };
+    }
+
+    case 'execute': {
+      if (!name) throw new Error('Missing required field: name (action name from discover)');
+      const resp = await composioFetch(`/api/v2/actions/${name}/execute`, 'POST', {
+        entityId,
+        appName: app,
+        input,
+      });
+      if (resp.status >= 400) {
+        return { error: `Execute failed (HTTP ${resp.status})`, details: resp.data };
+      }
+      // Compact the response — stringify and truncate safely
+      const result = resp.data;
+      const raw = typeof result === 'string' ? result : JSON.stringify(result, null, 0);
+      if (raw.length > MAX_PROXY_RESPONSE) {
+        return { result: raw.slice(0, MAX_PROXY_RESPONSE), truncated: true, originalSize: raw.length };
+      }
+      return { result };
+    }
+
+    default:
+      throw new Error(`Unknown action "${action}". Use: accounts, connect, discover, execute`);
+  }
+}
+
+// ─── Batch Endpoint ─────────────────────────────────────────────────────────
+// Executes a JavaScript script with pre-loaded browser helpers in a single call.
+// Turns 5+ LLM round-trips into 1-2 by letting the model write a multi-step
+// script that runs server-side. Inspired by Browser-Use CodeAgent pattern.
+
+const BATCH_TIMEOUT_MS = 60_000;
+const BATCH_MAX_CODE_SIZE = 10_000;
+const BATCH_MAX_STEPS = 20;
+
+async function handleBatch(body) {
+  const { code, timeout = BATCH_TIMEOUT_MS } = body;
+  if (!code) throw new Error('Missing required field: code');
+  if (code.length > BATCH_MAX_CODE_SIZE) {
+    throw new Error(`Code too large (${code.length} chars, max ${BATCH_MAX_CODE_SIZE})`);
+  }
+
+  const logs = [];
+  const steps = [];
+  const startTime = Date.now();
+  let stepCount = 0;
+
+  // Track each helper call for transparency
+  function trackStep(endpoint, args, result) {
+    stepCount++;
+    if (stepCount > BATCH_MAX_STEPS) {
+      throw new Error(`Too many steps (max ${BATCH_MAX_STEPS}). Simplify your script.`);
+    }
+    const duration = Date.now() - (steps.length > 0 ? steps[steps.length - 1]._ts : startTime);
+    steps.push({
+      step: stepCount,
+      endpoint,
+      args: typeof args === 'string' ? args : JSON.stringify(args).slice(0, 200),
+      ok: !result.error,
+      duration_ms: duration,
+      _ts: Date.now(),
+    });
+    return result;
+  }
+
+  // Pre-loaded async helper functions — each wraps an existing handler
+  // All helpers accept flexible signatures to tolerate model mistakes:
+  //   search("query") OR search({query: "...", num: 5})
+  //   navigate("url") OR navigate({url: "..."})
+  //   proxy({url, method}) OR proxy("url")
+  const helpers = {
+    navigate: async (urlOrOpts, opts = {}) => {
+      if (typeof urlOrOpts === 'object') {
+        const { url, ...rest } = urlOrOpts;
+        return trackStep('/navigate', url, await handleNavigate({ url, ...rest }));
+      }
+      return trackStep('/navigate', urlOrOpts, await handleNavigate({ url: urlOrOpts, ...opts }));
+    },
+    read: async (urlOrOpts, opts = {}) => {
+      if (typeof urlOrOpts === 'object') {
+        const { url, ...rest } = urlOrOpts;
+        return trackStep('/read', url, await handleRead({ url, ...rest }));
+      }
+      return trackStep('/read', urlOrOpts, await handleRead({ url: urlOrOpts, ...opts }));
+    },
+    search: async (queryOrOpts, num = 5) => {
+      if (typeof queryOrOpts === 'object') {
+        const q = queryOrOpts.query || queryOrOpts.q || '';
+        const n = queryOrOpts.num || queryOrOpts.count || num;
+        return trackStep('/search', q, await handleSearch({ query: q, num: n }));
+      }
+      return trackStep('/search', queryOrOpts, await handleSearch({ query: queryOrOpts, num }));
+    },
+    proxy: async (urlOrOpts) => {
+      const opts = typeof urlOrOpts === 'string' ? { url: urlOrOpts, method: 'GET' } : urlOrOpts;
+      const raw = await handleProxy(opts);
+      // Parse compacted body string back to object for script access
+      if (raw.body && typeof raw.body === 'string') {
+        try { raw.body = JSON.parse(raw.body); } catch { /* keep as string */ }
+      }
+      // Also expose as .data for models that use proxy().data instead of proxy().body
+      if (raw.body && !raw.data) raw.data = raw.body;
+      return trackStep('/proxy', opts.url || opts.method, raw);
+    },
+    screenshot: async (urlOrOpts, opts = {}) => {
+      if (typeof urlOrOpts === 'object') {
+        const { url, ...rest } = urlOrOpts;
+        return trackStep('/screenshot', url, await handleScreenshot({ url, ...rest }));
+      }
+      return trackStep('/screenshot', urlOrOpts, await handleScreenshot({ url: urlOrOpts, ...opts }));
+    },
+    extract: async (html, url) => {
+      return trackStep('extract', url, extractMarkdownFromHtml(html));
+    },
+    log: (...args) => {
+      logs.push(args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '));
+    },
+  };
+
+  // Build sandboxed context with helpers + safe JS builtins
+  const sandbox = {
+    ...helpers,
+    console: { log: helpers.log, error: helpers.log, warn: helpers.log, info: helpers.log },
+    JSON, Array, Object, String, Number, Boolean, Date, Math, RegExp,
+    Map, Set, Promise, URL, URLSearchParams,
+    encodeURIComponent, decodeURIComponent, parseInt, parseFloat, isNaN, isFinite,
+    setTimeout: (fn, ms) => setTimeout(fn, Math.min(ms, 10_000)),
+  };
+
+  const context = vm.createContext(sandbox);
+
+  // Normalize code: handle common model patterns
+  let normalizedCode = code;
+  // If model defines async function main() {...} but never calls it, auto-call it
+  if (/async\s+function\s+main\s*\(/.test(normalizedCode) && !/main\s*\(/.test(normalizedCode.replace(/async\s+function\s+main\s*\([^)]*\)/, ''))) {
+    normalizedCode = normalizedCode + '\nreturn await main();';
+  }
+  // If model wraps in (async () => {...})(), unwrap since we already wrap
+  normalizedCode = normalizedCode.replace(/^\s*\(\s*async\s*\(\s*\)\s*=>\s*\{/, '').replace(/\}\s*\)\s*\(\s*\)\s*;?\s*$/, '');
+
+  // Wrap user code in async IIFE
+  const wrappedCode = `(async () => {\n${normalizedCode}\n})()`;
+
+  try {
+    const script = new vm.Script(wrappedCode, { filename: 'batch-script.js' });
+    const resultPromise = script.runInContext(context);
+
+    // Race against timeout
+    const effectiveTimeout = Math.min(timeout, BATCH_TIMEOUT_MS);
+    const timeoutPromise = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error(`Batch timed out after ${effectiveTimeout}ms`)), effectiveTimeout)
+    );
+
+    const result = await Promise.race([resultPromise, timeoutPromise]);
+
+    // Clean step metadata
+    for (const s of steps) delete s._ts;
+
+    return {
+      result: result !== undefined ? result : null,
+      steps,
+      ...(logs.length > 0 ? { logs } : {}),
+      duration_ms: Date.now() - startTime,
+      hint: 'Batch completed. Use the result to answer the user. Do NOT make additional calls.',
+    };
+  } catch (err) {
+    for (const s of steps) delete s._ts;
+
+    return {
+      error: err.message,
+      steps,
+      ...(logs.length > 0 ? { logs } : {}),
+      duration_ms: Date.now() - startTime,
+      hint: 'Batch script failed. Check the error and steps to understand what happened.',
+    };
+  }
 }
 
 /** Route handler. */
@@ -2240,7 +3203,21 @@ async function handleRequest(req, res) {
     const body = await readBody(req);
     let result;
 
-    switch (req.url) {
+    // Handle /composio/<entityId> and /composio/<entityId>/<action>/<app> patterns
+    let routeUrl = req.url;
+    if (req.url.startsWith('/composio/')) {
+      const parts = req.url.replace('/composio/', '').split('/');
+      const pathEntityId = parts[0]?.split('?')[0];
+      if (pathEntityId) {
+        body.entityId = body.entityId || pathEntityId;
+        // /composio/<entityId>/<action>/<app> pattern
+        if (parts[1]) body.action = body.action || parts[1];
+        if (parts[2]) body.app = body.app || parts[2];
+        routeUrl = '/composio';
+      }
+    }
+
+    switch (routeUrl) {
       case '/navigate':
         result = await handleNavigate(body);
         break;
@@ -2255,6 +3232,12 @@ async function handleRequest(req, res) {
         break;
       case '/search':
         result = await handleSearch(body);
+        break;
+      case '/composio':
+        result = await handleComposio(body);
+        break;
+      case '/batch':
+        result = await handleBatch(body);
         break;
       // Interactive session endpoints
       case '/session/navigate':
@@ -2290,7 +3273,7 @@ async function handleRequest(req, res) {
       default:
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({
-          error: `Unknown endpoint "${req.url}". Available: /navigate, /read, /search, /screenshot, /proxy, /session/navigate, /session/click, /session/type, /session/select, /session/snapshot, /session/screenshot, /session/tabs, /session/wait, /session/close. Do NOT invent endpoints.`,
+          error: `Unknown endpoint "${req.url}". Available: /navigate, /read, /search, /screenshot, /proxy, /composio, /batch, /session/navigate, /session/click, /session/type, /session/select, /session/snapshot, /session/screenshot, /session/tabs, /session/wait, /session/close. Do NOT invent endpoints.`,
         }));
         return;
     }
@@ -2316,7 +3299,7 @@ async function main() {
   await mkdir(STORAGE_DIR, { recursive: true });
 
   browser = await chromium.launch({
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+    args: STEALTH_ARGS,
   });
   console.log(`Chromium launched: ${browser.version()}`);
 

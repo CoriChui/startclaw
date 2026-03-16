@@ -39,6 +39,9 @@ export class SessionTurnResponseDto implements SessionTurnResponse {
   @ApiProperty()
   success!: boolean;
 
+  @ApiProperty({ required: false })
+  inProgress?: boolean;
+
   static fromEntity(turn: SessionTurn): SessionTurnResponseDto {
     const dto = new SessionTurnResponseDto();
     dto.turnId = turn.turnId;
@@ -69,6 +72,7 @@ export class SessionTurnResponseDto implements SessionTurnResponse {
     toolCalls: SessionToolCall[];
     iterations: number;
     success: boolean;
+    inProgress?: boolean;
   }): SessionTurnResponseDto {
     const dto = new SessionTurnResponseDto();
     dto.turnId = turn.turnId;
@@ -83,6 +87,7 @@ export class SessionTurnResponseDto implements SessionTurnResponse {
     dto.toolCalls = turn.toolCalls;
     dto.iterations = turn.iterations;
     dto.success = turn.success;
+    if (turn.inProgress) dto.inProgress = true;
     return dto;
   }
 }

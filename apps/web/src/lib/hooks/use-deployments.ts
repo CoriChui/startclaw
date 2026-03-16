@@ -229,12 +229,16 @@ export function useSkillsCatalog() {
 }
 
 export function useSessionHistory(deploymentId: string | undefined, limit = 50, offset = 0) {
-  return useQuery<SessionTurnResponse[]>({
+  const query = useQuery<SessionTurnResponse[]>({
     queryKey: ['session-history', deploymentId, limit, offset],
     queryFn: () => deploymentsApi.getSessionHistory(deploymentId!, { limit, offset }),
     enabled: !!deploymentId,
-    refetchInterval: POLL_INTERVAL,
+    refetchInterval: (query) => {
+      const hasInProgress = query.state.data?.some((t) => t.inProgress);
+      return hasInProgress ? FAST_POLL_INTERVAL : POLL_INTERVAL;
+    },
   });
+  return query;
 }
 
 export function useToolStats(deploymentId: string | undefined) {

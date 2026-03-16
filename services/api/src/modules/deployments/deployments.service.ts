@@ -93,6 +93,8 @@ export class DeploymentsService {
       platformToken: this.decryptToken(deployment.platformToken),
       slackAppToken: deployment.slackAppToken ? this.decryptToken(deployment.slackAppToken) : null,
       systemPrompt: deployment.systemPrompt,
+      soulMd: deployment.soulMd,
+      userMd: deployment.userMd,
       ownerChatId: deployment.ownerChatId,
     });
 
@@ -157,6 +159,8 @@ export class DeploymentsService {
         slackAppToken: dto.slackAppToken ? this.encryptToken(dto.slackAppToken) : null,
         model,
         systemPrompt: dto.systemPrompt ?? null,
+        soulMd: dto.soulMd ?? null,
+        userMd: dto.userMd ?? null,
         ownerChatId: dto.ownerChatId ?? null,
         status: 'DEPLOYING',
       },
@@ -262,8 +266,13 @@ export class DeploymentsService {
       needsRestart = true;
     }
 
-    // soulMd and userMd trigger a restart since they go into config.toml
-    if (dto.soulMd !== undefined || dto.userMd !== undefined) {
+    // soulMd and userMd: persist to DB and trigger restart
+    if (dto.soulMd !== undefined) {
+      updateData.soulMd = dto.soulMd || null;
+      needsRestart = true;
+    }
+    if (dto.userMd !== undefined) {
+      updateData.userMd = dto.userMd || null;
       needsRestart = true;
     }
 
@@ -452,6 +461,7 @@ export class DeploymentsService {
     }[];
     iterations: number;
     success: boolean;
+    inProgress?: boolean;
   }[] {
     if (!volumePath) return [];
 
@@ -537,7 +547,16 @@ export class DeploymentsService {
       const inbound = turnEvts.find((e) => e.event_type === 'channel_message_inbound');
       const finalResp = turnEvts.find((e) => e.event_type === 'turn_final_response');
       const outbound = turnEvts.find((e) => e.event_type === 'channel_message_outbound');
-      if (!finalResp && !outbound) continue;
+      const isComplete = !!(finalResp || outbound);
+      // Include in-progress turns if they have at least an LLM request (turn has started)
+      const hasStarted = turnEvts.some(
+        (e) => e.event_type === 'llm_request' || e.event_type === 'tool_call_start',
+      );
+      // Also include turns that errored out (tool_loop_exhausted / channel_message_error)
+      const hasError = turnEvts.some(
+        (e) => e.event_type === 'tool_loop_exhausted' || e.event_type === 'channel_message_error',
+      );
+      if (!isComplete && !hasStarted && !hasError) continue;
 
       const llmResponses = turnEvts.filter((e) => e.event_type === 'llm_response');
       const toolStarts = turnEvts.filter((e) => e.event_type === 'tool_call_start');
@@ -564,13 +583,17 @@ export class DeploymentsService {
         };
       });
 
-      const responseEvent = finalResp ?? outbound!;
+      const responseEvent = finalResp ?? outbound;
       const botResponse =
         (finalResp?.payload.text as string) ?? (outbound?.payload.response as string) ?? '';
 
       result.push({
         turnId,
-        timestamp: inbound?.timestamp ?? responseEvent.timestamp ?? new Date().toISOString(),
+        timestamp:
+          inbound?.timestamp ??
+          responseEvent?.timestamp ??
+          turnEvts[0]?.timestamp ??
+          new Date().toISOString(),
         sender: (inbound?.payload.sender as string) ?? 'unknown',
         userMessage: (inbound?.payload.content_preview as string) ?? '',
         botResponse,
@@ -583,7 +606,8 @@ export class DeploymentsService {
           0,
         toolCalls,
         iterations: llmResponses.length || 1,
-        success: responseEvent.success !== false,
+        success: hasError ? false : responseEvent?.success !== false,
+        ...(isComplete ? {} : { inProgress: true }),
       });
     }
 
@@ -644,10 +668,10 @@ export class DeploymentsService {
   async getWorkspaceFiles(userId: string, deploymentId: string): Promise<Record<string, string>> {
     const deployment = await this.findOneByUser(userId, deploymentId);
     return {
-      soulMd: '',
+      soulMd: deployment.soulMd ?? '',
       agentsMd: '',
       toolsMd: '',
-      userMd: '',
+      userMd: deployment.userMd ?? '',
       systemPrompt: deployment.systemPrompt ?? '',
     };
   }

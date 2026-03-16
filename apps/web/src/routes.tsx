@@ -8,6 +8,7 @@ import SupportPage from '@/pages/dashboard-support';
 import BotDetailPage from '@/pages/dashboard-bot-detail';
 import AdminPage from '@/pages/dashboard-admin';
 import MiniAppHistoryPage from '@/pages/miniapp-history';
+import MiniAppAssistPage from '@/pages/miniapp-assist';
 
 export function AppRoutes() {
   return (
@@ -17,6 +18,7 @@ export function AppRoutes() {
       <Route path="/signup" element={<SignupPage />} />
       <Route path="/auth-test" element={<AuthTestPage />} />
       <Route path="/miniapp/:deploymentId" element={<MiniAppHistoryPage />} />
+      <Route path="/miniapp/:deploymentId/assist" element={<MiniAppAssistPage />} />
       <Route path="/dashboard" element={<DashboardLayout />}>
         <Route index element={<DashboardPage />} />
         <Route path="support" element={<SupportPage />} />

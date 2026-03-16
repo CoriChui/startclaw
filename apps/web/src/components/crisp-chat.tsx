@@ -10,6 +10,8 @@ export function CrispChat() {
 
   useEffect(() => {
     if (!CRISP_WEBSITE_ID) return;
+    // Don't load Crisp in Mini App routes
+    if (window.location.pathname.startsWith('/miniapp')) return;
     Crisp.configure(CRISP_WEBSITE_ID);
   }, []);
 

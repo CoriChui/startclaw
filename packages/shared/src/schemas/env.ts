@@ -41,6 +41,7 @@ export const ApiEnvSchema = z.object({
 
   // Playwright Sidecar (optional — shared browser automation)
   PLAYWRIGHT_SIDECAR_TOKEN: z.string().optional(),
+  PLAYWRIGHT_SIDECAR_URL: z.string().optional(),
 
   // Admin Bot (optional)
   ADMIN_BOT_TOKEN: z.string().optional(),

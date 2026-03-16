@@ -74,17 +74,68 @@ type CronJobFormValues = z.infer<typeof cronJobFormSchema>;
 
 function describeSchedule(schedule: CronJobSchedule): string {
   if (schedule.kind === 'cron') {
-    return `cron: ${schedule.expr ?? ''}`;
+    return describeCronExpr(schedule.expr ?? '');
   }
   if (schedule.everyMs) {
     const minutes = schedule.everyMs / 60_000;
     if (minutes >= 60 && minutes % 60 === 0) {
       const hours = minutes / 60;
-      return `every ${hours}h`;
+      return `Every ${hours} hour${hours > 1 ? 's' : ''}`;
     }
-    return `every ${minutes}m`;
+    return `Every ${minutes} minute${minutes > 1 ? 's' : ''}`;
   }
-  return 'unknown';
+  return 'Unknown schedule';
+}
+
+/** Convert a 5-field cron expression to a human-readable string. */
+function describeCronExpr(expr: string): string {
+  if (!expr) return 'No schedule';
+  const parts = expr.trim().split(/\s+/);
+  if (parts.length !== 5) return `Cron: ${expr}`;
+
+  const [minute, hour, dayOfMonth, month, dayOfWeek] = parts;
+
+  // Every minute
+  if (minute === '*' && hour === '*') return 'Every minute';
+
+  // Every N minutes
+  if (minute?.startsWith('*/') && hour === '*') {
+    return `Every ${minute.slice(2)} minutes`;
+  }
+
+  // Every hour at :MM
+  if (minute !== '*' && hour === '*' && dayOfMonth === '*') {
+    return `Every hour at :${minute!.padStart(2, '0')}`;
+  }
+
+  // Daily at HH:MM
+  if (minute !== '*' && hour !== '*' && dayOfMonth === '*' && month === '*' && dayOfWeek === '*') {
+    return `Daily at ${hour!.padStart(2, '0')}:${minute!.padStart(2, '0')}`;
+  }
+
+  // Specific weekdays
+  if (dayOfWeek !== '*' && dayOfMonth === '*') {
+    const dayNames: Record<string, string> = {
+      '0': 'Sun',
+      '1': 'Mon',
+      '2': 'Tue',
+      '3': 'Wed',
+      '4': 'Thu',
+      '5': 'Fri',
+      '6': 'Sat',
+      '7': 'Sun',
+    };
+    const days = dayOfWeek
+      .split(',')
+      .map((d) => dayNames[d] ?? d)
+      .join(', ');
+    if (minute !== '*' && hour !== '*') {
+      return `${days} at ${hour!.padStart(2, '0')}:${minute!.padStart(2, '0')}`;
+    }
+    return `${days}`;
+  }
+
+  return `Cron: ${expr}`;
 }
 
 function formValuesToSchedule(values: CronJobFormValues): CronJobSchedule {
@@ -298,18 +349,25 @@ export function CronJobsSection({ deploymentId, collapsible = true }: CronJobsSe
             cronJobs.map((job) => (
               <div
                 key={job.jobId}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 rounded-md border px-3 py-2"
+                className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-3 rounded-md border px-3 py-2.5"
               >
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium truncate">{job.name}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {describeSchedule(job.schedule)}
-                    </span>
+                <div className="flex-1 min-w-0 space-y-1">
+                  <span className="text-sm font-medium">{job.name}</span>
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <Clock className="h-3 w-3 shrink-0" />
+                    <span>{describeSchedule(job.schedule)}</span>
+                    {job.schedule.tz && (
+                      <span className="text-muted-foreground/60">{job.schedule.tz}</span>
+                    )}
+                    {job.schedule.kind === 'cron' && job.schedule.expr && (
+                      <code className="bg-muted px-1 py-0.5 rounded text-[10px] font-mono">
+                        {job.schedule.expr}
+                      </code>
+                    )}
                   </div>
-                  <p className="text-xs text-muted-foreground truncate mt-0.5">{job.message}</p>
+                  <p className="text-xs text-muted-foreground/80 line-clamp-2">{job.message}</p>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-2 shrink-0 sm:mt-0.5">
                   <Switch
                     checked={job.enabled}
                     onCheckedChange={() => void toggleJob(job.jobId)}

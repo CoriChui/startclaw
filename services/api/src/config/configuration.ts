@@ -49,6 +49,7 @@ export interface AppConfig {
     composioApiKey: string;
     openrouterApiKey: string;
     playwrightSidecarToken: string;
+    playwrightSidecarUrl: string;
   };
   adminBot: {
     token: string;
@@ -114,6 +115,7 @@ export const configuration = (): AppConfig => {
       composioApiKey: env.COMPOSIO_API_KEY ?? '',
       openrouterApiKey: env.OPENROUTER_API_KEY ?? '',
       playwrightSidecarToken: env.PLAYWRIGHT_SIDECAR_TOKEN ?? '',
+      playwrightSidecarUrl: env.PLAYWRIGHT_SIDECAR_URL ?? 'http://playwright:3100',
     },
     whatsapp: {
       appId: env.WHATSAPP_APP_ID ?? '',

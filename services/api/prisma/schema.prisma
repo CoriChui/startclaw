@@ -55,6 +55,8 @@ model Deployment {
   platformToken String           @map("platform_token")
   model              String           @map("model")
   systemPrompt       String?          @map("system_prompt")
+  soulMd             String?          @map("soul_md") @db.Text
+  userMd             String?          @map("user_md") @db.Text
   status             DeploymentStatus @map("status")
   slackAppToken String?          @map("slack_app_token")
   gatewayToken  String?          @map("gateway_token")

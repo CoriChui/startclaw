@@ -86,15 +86,16 @@ async function main() {
   console.log(`Seeded ${templates.length} prompt templates`);
 
   // Seed model prices
+  // Prices from OpenRouter (March 2026)
   const modelPrices = [
     {
       id: 'claude',
       name: 'Claude',
       provider: 'Anthropic',
-      inputPer1M: 0.25,
-      outputPer1M: 1.25,
-      cacheReadPer1M: 0.025,
-      cacheWritePer1M: 0.3125,
+      inputPer1M: 1.0,
+      outputPer1M: 5.0,
+      cacheReadPer1M: 0.1,
+      cacheWritePer1M: 1.25,
     },
     {
       id: 'gpt',
@@ -109,18 +110,18 @@ async function main() {
       id: 'gemini',
       name: 'Gemini',
       provider: 'Google',
-      inputPer1M: 0.15,
-      outputPer1M: 0.6,
-      cacheReadPer1M: 0.01875,
+      inputPer1M: 0.3,
+      outputPer1M: 2.5,
+      cacheReadPer1M: 0.0375,
       cacheWritePer1M: 0,
     },
     {
       id: 'deepseek',
       name: 'DeepSeek',
       provider: 'DeepSeek',
-      inputPer1M: 0.24,
+      inputPer1M: 0.26,
       outputPer1M: 0.38,
-      cacheReadPer1M: 0.024,
+      cacheReadPer1M: 0.026,
       cacheWritePer1M: 0,
     },
   ];

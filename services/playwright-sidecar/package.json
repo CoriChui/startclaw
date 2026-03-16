@@ -7,6 +7,10 @@
     "start": "node server.js"
   },
   "dependencies": {
-    "playwright": "1.51.0"
+    "turndown": "^7.2.0",
+    "turndown-plugin-gfm": "^1.0.2",
+    "fingerprint-generator": "^2.1.81",
+    "fingerprint-injector": "^2.1.81",
+    "patchright": "1.58.2"
   }
 }

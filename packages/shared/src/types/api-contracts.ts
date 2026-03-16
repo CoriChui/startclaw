@@ -37,6 +37,8 @@ export interface DeploymentResponse {
   createdAt: string;
   updatedAt: string;
   systemPrompt: string | null;
+  soulMd: string | null;
+  userMd: string | null;
   platformTokenHint: string | null;
   slackAppTokenHint: string | null;
   ownerChatId: string | null;
@@ -174,6 +176,7 @@ export interface SessionTurnResponse {
   toolCalls: SessionToolCall[];
   iterations: number;
   success: boolean;
+  inProgress?: boolean;
 }
 
 export interface AdminDeploymentResponse extends DeploymentResponse {
