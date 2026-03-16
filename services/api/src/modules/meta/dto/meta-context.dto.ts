@@ -11,6 +11,7 @@ export interface MetaContextDto {
   utm_content?: string;
   eventSourceUrl?: string;
   gaClientId?: string;
+  gaSessionId?: string;
   gclid?: string;
   metaEventId?: string;
 }

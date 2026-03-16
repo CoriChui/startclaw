@@ -91,6 +91,7 @@ export class BillingService {
     if (meta?.clientIp) metadata.clientIp = meta.clientIp;
     if (meta?.userAgent) metadata.userAgent = meta.userAgent;
     if (meta?.gaClientId) metadata.gaClientId = meta.gaClientId;
+    if (meta?.gaSessionId) metadata.gaSessionId = meta.gaSessionId;
     if (meta?.gclid) metadata.gclid = meta.gclid;
     if (meta?.eventSourceUrl) metadata.eventSourceUrl = meta.eventSourceUrl;
     if (utmParams?.utm_source) metadata.utm_source = utmParams.utm_source;
@@ -248,6 +249,7 @@ export class BillingService {
                 valueCents: session.amount_total ?? 0,
                 currency: session.currency ?? 'usd',
                 contentName: session.metadata?.planName,
+                sessionId: session.metadata?.gaSessionId,
               });
 
               // Google Ads — server-side click conversion upload
@@ -605,6 +607,7 @@ export class BillingService {
     if (meta?.clientIp) topupMetadata.clientIp = meta.clientIp;
     if (meta?.userAgent) topupMetadata.userAgent = meta.userAgent;
     if (meta?.gaClientId) topupMetadata.gaClientId = meta.gaClientId;
+    if (meta?.gaSessionId) topupMetadata.gaSessionId = meta.gaSessionId;
     if (meta?.gclid) topupMetadata.gclid = meta.gclid;
 
     const session = await this.getStripe().checkout.sessions.create({
@@ -688,6 +691,7 @@ export class BillingService {
         valueCents: numericAmount * 100,
         currency: 'usd',
         contentName: `topup_$${numericAmount}`,
+        sessionId: session.metadata?.gaSessionId,
       });
 
       // Google Ads — server-side click conversion for top-up

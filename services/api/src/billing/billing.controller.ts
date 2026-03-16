@@ -41,6 +41,7 @@ export class BillingController {
         userAgent: req.get('user-agent'),
         eventSourceUrl: dto.eventSourceUrl,
         gaClientId: dto.gaClientId,
+        gaSessionId: dto.gaSessionId,
         gclid: dto.gclid,
       },
       {
@@ -76,6 +77,7 @@ export class BillingController {
         clientIp: extractClientIp(req),
         userAgent: req.get('user-agent'),
         gaClientId: dto.gaClientId,
+        gaSessionId: dto.gaSessionId,
         gclid: dto.gclid,
       },
     );

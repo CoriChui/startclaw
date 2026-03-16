@@ -27,12 +27,14 @@ export function getMetaCookies(): {
   fbp?: string;
   fbc?: string;
   gaClientId?: string;
+  gaSessionId?: string;
   gclid?: string;
 } {
   const cookies = document.cookie.split('; ');
   let fbp: string | undefined;
   let fbc: string | undefined;
   let gaClientId: string | undefined;
+  let gaSessionId: string | undefined;
 
   for (const cookie of cookies) {
     if (cookie.startsWith('_fbp=')) {
@@ -47,6 +49,13 @@ export function getMetaCookies(): {
       const parts = val.split('.');
       if (parts.length >= 4) {
         gaClientId = parts.slice(2).join('.');
+      }
+    } else if (cookie.startsWith('_ga_')) {
+      // _ga_<CONTAINER> format: GS2.1.<session_id>.<timestamp> — session_id is the 3rd segment
+      const val = cookie.split('=')[1] ?? '';
+      const parts = val.split('.');
+      if (parts.length >= 3) {
+        gaSessionId = parts[2];
       }
     }
   }
@@ -67,5 +76,5 @@ export function getMetaCookies(): {
     sessionStorage.getItem(GCLID_SESSION_KEY) ||
     undefined;
 
-  return { fbp, fbc, gaClientId, gclid };
+  return { fbp, fbc, gaClientId, gaSessionId, gclid };
 }

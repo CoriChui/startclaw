@@ -9,6 +9,7 @@ interface GA4PurchaseParams {
   valueCents: number;
   currency: string;
   contentName?: string;
+  sessionId?: string;
 }
 
 @Injectable()
@@ -40,6 +41,10 @@ export class GA4Service {
             transaction_id: params.transactionId,
             value: params.valueCents / 100,
             currency: params.currency.toUpperCase(),
+            // session_id + engagement_time_msec are required for GA4 to attribute
+            // the event to a web session and make it visible in reports/conversions
+            ...(params.sessionId ? { session_id: params.sessionId } : {}),
+            engagement_time_msec: 1,
             items: [
               {
                 item_name: params.contentName ?? 'Subscription',

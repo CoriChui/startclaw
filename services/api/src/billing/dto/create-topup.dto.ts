@@ -28,5 +28,10 @@ export class CreateTopupDto {
   @ApiPropertyOptional()
   @IsString()
   @IsOptional()
+  gaSessionId?: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @IsOptional()
   gclid?: string;
 }

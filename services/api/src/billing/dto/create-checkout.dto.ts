@@ -60,5 +60,10 @@ export class CreateCheckoutDto {
   @ApiPropertyOptional()
   @IsString()
   @IsOptional()
+  gaSessionId?: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @IsOptional()
   gclid?: string;
 }
