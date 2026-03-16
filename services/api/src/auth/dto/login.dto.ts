@@ -60,6 +60,11 @@ export class LoginDto {
   @ApiPropertyOptional()
   @IsString()
   @IsOptional()
+  gaSessionId?: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @IsOptional()
   gclid?: string;
 
   @ApiPropertyOptional()

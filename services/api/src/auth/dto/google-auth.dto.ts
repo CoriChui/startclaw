@@ -55,6 +55,11 @@ export class GoogleAuthDto {
   @ApiPropertyOptional()
   @IsString()
   @IsOptional()
+  gaSessionId?: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @IsOptional()
   gclid?: string;
 
   @ApiPropertyOptional()
