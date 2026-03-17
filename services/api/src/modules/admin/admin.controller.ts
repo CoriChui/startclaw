@@ -104,6 +104,37 @@ export class AdminController {
     return ApiResponseDto.ok(AdminDeploymentResponseDto.fromEntity(deployment));
   }
 
+  @Post('deployments/refresh-all')
+  @ApiOperation({ summary: 'Regenerate config and restart all running deployments (admin)' })
+  @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 401 })
+  @ApiResponse({ status: 403 })
+  async refreshAllDeployments(
+    @CurrentUser() user: User,
+  ): Promise<ApiResponseDto<{ refreshed: number; failed: string[] }>> {
+    this.assertAdmin(user);
+
+    const running = await this.prisma.deployment.findMany({
+      where: { status: 'RUNNING' },
+    });
+
+    const failed: string[] = [];
+    let refreshed = 0;
+
+    for (const deployment of running) {
+      try {
+        await this.deploymentsService.adminRestart(deployment.id);
+        refreshed++;
+      } catch (error) {
+        failed.push(
+          `${deployment.botName} (${deployment.id}): ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+
+    return ApiResponseDto.ok({ refreshed, failed });
+  }
+
   @Delete('deployments/:id')
   @HttpCode(200)
   @ApiOperation({ summary: 'Delete any deployment (admin)' })

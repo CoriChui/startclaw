@@ -41,3 +41,13 @@ export function useAdminDeleteDeployment() {
     },
   });
 }
+
+export function useAdminRefreshAllConfigs() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => adminApi.refreshAllConfigs(),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ADMIN_DEPLOYMENTS_KEY });
+    },
+  });
+}

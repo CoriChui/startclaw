@@ -1,5 +1,5 @@
 import { Navigate } from 'react-router-dom';
-import { RotateCw, Square, Trash2, Loader2, Copy, Check } from 'lucide-react';
+import { RotateCw, Square, Trash2, Loader2, Copy, Check, RefreshCcw } from 'lucide-react';
 import { useState } from 'react';
 import { DashboardHeader } from '@/components/dashboard/dashboard-header';
 import { useAuth } from '@/lib/auth-context';
@@ -8,6 +8,7 @@ import {
   useAdminRestartDeployment,
   useAdminStopDeployment,
   useAdminDeleteDeployment,
+  useAdminRefreshAllConfigs,
 } from '@/lib/hooks/use-admin';
 import {
   Table,
@@ -44,6 +45,7 @@ export default function AdminPage() {
   const restartMutation = useAdminRestartDeployment();
   const stopMutation = useAdminStopDeployment();
   const deleteMutation = useAdminDeleteDeployment();
+  const refreshAllMutation = useAdminRefreshAllConfigs();
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -60,6 +62,25 @@ export default function AdminPage() {
               {deployments.length}
             </span>
           )}
+          <div className="ml-auto">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={refreshAllMutation.isPending}
+              onClick={() => refreshAllMutation.mutate()}
+            >
+              {refreshAllMutation.isPending ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCcw className="mr-2 h-4 w-4" />
+              )}
+              {refreshAllMutation.isPending
+                ? `Refreshing...`
+                : refreshAllMutation.isSuccess
+                  ? `Refreshed ${refreshAllMutation.data?.refreshed ?? 0} bots`
+                  : 'Refresh All Configs'}
+            </Button>
+          </div>
         </div>
 
         {isLoading ? (

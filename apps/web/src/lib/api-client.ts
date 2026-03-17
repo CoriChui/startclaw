@@ -310,4 +310,9 @@ export const adminApi = {
   deleteDeployment(id: string): Promise<void> {
     return apiClient<void>(`/admin/deployments/${id}`, { method: 'DELETE' });
   },
+  refreshAllConfigs(): Promise<{ refreshed: number; failed: string[] }> {
+    return apiClient<{ refreshed: number; failed: string[] }>('/admin/deployments/refresh-all', {
+      method: 'POST',
+    });
+  },
 };
