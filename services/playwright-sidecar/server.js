@@ -3234,6 +3234,14 @@ async function handleProxy(body) {
     }
   }
 
+  // Site API header injection — apply registered headers (e.g. User-Agent: bot for Reddit)
+  const siteApiMatch = matchSiteApi(url);
+  if (siteApiMatch && siteApiMatch.headers) {
+    for (const [k, v] of Object.entries(siteApiMatch.headers)) {
+      if (!headers[k]) headers[k] = v;
+    }
+  }
+
   // Auto-inject Composio API key for backend.composio.dev calls
   if (url.includes('composio.dev/api') && process.env.COMPOSIO_API_KEY) {
     if (!headers['X-API-KEY'] && !headers['x-api-key']) {
