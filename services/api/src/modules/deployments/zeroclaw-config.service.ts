@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { mkdirSync, writeFileSync, chmodSync } from 'node:fs';
+import { execSync } from 'node:child_process';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import TOML, { type JsonMap } from '@iarna/toml';
@@ -70,9 +71,11 @@ export class ZeroClawConfigService {
     this.writeWorkspaceFiles(workspaceDir, params);
 
     try {
+      // ZeroClaw dev image runs as uid 65534 (nobody) — ensure the data dir is writable
+      execSync(`chown -R 65534:65534 ${JSON.stringify(deployDir)}`);
       chmodSync(deployDir, 0o700);
     } catch {
-      // chmod may fail in dev without root — safe to skip
+      // chown/chmod may fail in dev without root — safe to skip
     }
 
     this.logger.log(`Generated ZeroClaw config for deployment ${params.deploymentId}`);
