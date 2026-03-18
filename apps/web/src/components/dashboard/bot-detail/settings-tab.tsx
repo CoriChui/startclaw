@@ -9,9 +9,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
-import { useModels, useTemplates, useUpdateDeployment } from '@/lib/hooks/use-deployments';
+import { /* useModels, */ useTemplates, useUpdateDeployment } from '@/lib/hooks/use-deployments';
 import { ApiClientError } from '@/lib/api-client';
-import { cn } from '@/lib/utils';
+// import { cn } from '@/lib/utils';
 
 const editFormSchema = z
   .object({
@@ -96,7 +96,7 @@ interface SettingsTabProps {
 }
 
 export function SettingsTab({ deployment }: SettingsTabProps) {
-  const { data: models } = useModels();
+  // const { data: models } = useModels();
   const { data: templates } = useTemplates();
   const updateMutation = useUpdateDeployment();
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -187,8 +187,9 @@ export function SettingsTab({ deployment }: SettingsTabProps) {
         {errors.botName && <p className="text-sm text-destructive">{errors.botName.message}</p>}
       </div>
 
-      {/* AI Model */}
-      {models && models.length > 0 && (
+      {/* AI Model — hardcoded to Claude, not user-selectable */}
+      <input type="hidden" value="claude" {...register('model')} />
+      {/* {models && models.length > 0 && (
         <div className="space-y-2">
           <Label>AI Model</Label>
           <div className="grid grid-cols-4 gap-2">
@@ -215,7 +216,7 @@ export function SettingsTab({ deployment }: SettingsTabProps) {
           </div>
           {errors.model && <p className="text-sm text-destructive">{errors.model.message}</p>}
         </div>
-      )}
+      )} */}
 
       {/* Bot Instructions */}
       <div className="space-y-2">

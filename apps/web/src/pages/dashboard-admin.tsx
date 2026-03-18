@@ -57,7 +57,7 @@ const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'destructive' | '
   PENDING_PAYMENT: 'outline',
 };
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 100;
 
 function usePagination<T>(items: T[] | undefined) {
   const [page, setPage] = useState(0);
@@ -350,14 +350,11 @@ function BotsTab() {
 }
 
 function UsersTab() {
-  const { data: users, isLoading } = useAdminUsers();
-  const {
-    paged: pagedUsers,
-    page: userPage,
-    setPage: setUserPage,
-    total: userTotal,
-    totalPages: userTotalPages,
-  } = usePagination(users);
+  const [userPage, setUserPage] = useState(0);
+  const { data: result, isLoading } = useAdminUsers(userPage * PAGE_SIZE, PAGE_SIZE);
+  const pagedUsers = result?.data ?? [];
+  const userTotal = result?.pagination.total ?? 0;
+  const userTotalPages = Math.max(1, Math.ceil(userTotal / PAGE_SIZE));
   const bonusMutation = useAdminSetBonusCredits();
   const [copiedEmail, setCopiedEmail] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<{
@@ -375,8 +372,8 @@ function UsersTab() {
   }
 
   function handleCopyAllEmails() {
-    if (!users) return;
-    const emails = users.map((u) => u.email).join('\n');
+    if (!pagedUsers.length) return;
+    const emails = pagedUsers.map((u) => u.email).join('\n');
     void navigator.clipboard.writeText(emails).then(() => {
       setCopiedEmail('__all__');
       setTimeout(() => setCopiedEmail(null), 2000);
@@ -402,9 +399,9 @@ function UsersTab() {
     <>
       <div className="mb-4 flex items-center gap-3">
         <h2 className="text-xl font-bold tracking-tight">All Users</h2>
-        {users && users.length > 0 && (
+        {userTotal > 0 && (
           <span className="rounded-full bg-muted px-2.5 py-0.5 text-sm font-medium text-muted-foreground">
-            {users.length}
+            {userTotal}
           </span>
         )}
         <div className="ml-auto">
@@ -423,7 +420,7 @@ function UsersTab() {
         <div className="flex items-center justify-center py-12">
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
-      ) : !users || users.length === 0 ? (
+      ) : pagedUsers.length === 0 ? (
         <p className="py-12 text-center text-muted-foreground">No users found.</p>
       ) : (
         <div className="rounded-md border overflow-x-auto">

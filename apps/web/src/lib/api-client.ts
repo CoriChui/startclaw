@@ -97,8 +97,61 @@ export async function apiClient<T>(path: string, options: ApiClientOptions = {})
     throw new ApiClientError(response.status, errorBody);
   }
 
-  const json = (await response.json()) as { data: T };
+  const json = (await response.json()) as { data: T; meta?: ResponseMeta };
   return json.data;
+}
+
+export interface PaginationMeta {
+  total: number;
+  offset: number;
+  limit: number;
+}
+
+interface ResponseMeta {
+  pagination?: PaginationMeta;
+}
+
+export interface PaginatedResponse<T> {
+  data: T;
+  pagination: PaginationMeta;
+}
+
+/** Like apiClient but also returns pagination meta. */
+export async function apiClientPaginated<T>(
+  path: string,
+  options: ApiClientOptions = {},
+): Promise<PaginatedResponse<T>> {
+  const { body, headers: customHeaders, ...rest } = options;
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(customHeaders as Record<string, string>),
+  };
+
+  const response = await fetch(`${BASE_URL}${path}`, {
+    ...rest,
+    credentials: 'include',
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+  if (!response.ok) {
+    let errorBody: ApiError;
+    try {
+      errorBody = (await response.json()) as ApiError;
+    } catch {
+      errorBody = {
+        errors: [{ code: 'UNKNOWN', message: response.statusText || 'Request failed' }],
+      };
+    }
+    throw new ApiClientError(response.status, errorBody);
+  }
+
+  const json = (await response.json()) as { data: T; meta?: ResponseMeta };
+  return {
+    data: json.data,
+    pagination: json.meta?.pagination ?? { total: 0, offset: 0, limit: 0 },
+  };
 }
 
 export const authApi = {
@@ -330,8 +383,8 @@ export const adminApi = {
       method: 'POST',
     });
   },
-  listUsers(offset = 0, limit = 50): Promise<AdminUserResponse[]> {
-    return apiClient<AdminUserResponse[]>(`/admin/users?offset=${offset}&limit=${limit}`);
+  listUsers(offset = 0, limit = 20): Promise<PaginatedResponse<AdminUserResponse[]>> {
+    return apiClientPaginated<AdminUserResponse[]>(`/admin/users?offset=${offset}&limit=${limit}`);
   },
   setBonusCredits(deploymentId: string, bonusLimitUsd: number): Promise<{ bonusLimitUsd: number }> {
     return apiClient<{ bonusLimitUsd: number }>(

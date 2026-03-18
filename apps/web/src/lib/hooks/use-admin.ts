@@ -43,11 +43,12 @@ export function useAdminDeleteDeployment() {
   });
 }
 
-export function useAdminUsers() {
+export function useAdminUsers(offset: number, limit: number) {
   return useQuery({
-    queryKey: ADMIN_USERS_KEY,
-    queryFn: () => adminApi.listUsers(),
+    queryKey: [...ADMIN_USERS_KEY, offset, limit],
+    queryFn: () => adminApi.listUsers(offset, limit),
     refetchInterval: POLL_INTERVAL,
+    placeholderData: (prev) => prev,
   });
 }
 
