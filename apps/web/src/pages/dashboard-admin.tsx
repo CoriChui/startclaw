@@ -9,8 +9,10 @@ import {
   RefreshCcw,
   Mail,
   Pencil,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import type { AdminUserResponse } from '@startclaw/shared';
 import { DashboardHeader } from '@/components/dashboard/dashboard-header';
 import { useAuth } from '@/lib/auth-context';
@@ -54,6 +56,64 @@ const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'destructive' | '
   FAILED: 'destructive',
   PENDING_PAYMENT: 'outline',
 };
+
+const PAGE_SIZE = 20;
+
+function usePagination<T>(items: T[] | undefined) {
+  const [page, setPage] = useState(0);
+  const total = items?.length ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const safeePage = Math.min(page, totalPages - 1);
+  const paged = useMemo(
+    () => items?.slice(safeePage * PAGE_SIZE, (safeePage + 1) * PAGE_SIZE) ?? [],
+    [items, safeePage],
+  );
+  return { paged, page: safeePage, setPage, total, totalPages };
+}
+
+function PaginationBar({
+  page,
+  totalPages,
+  total,
+  setPage,
+}: {
+  page: number;
+  totalPages: number;
+  total: number;
+  setPage: (p: number) => void;
+}) {
+  if (totalPages <= 1) return null;
+  return (
+    <div className="mt-4 flex items-center justify-between text-sm text-muted-foreground">
+      <span>
+        {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} of {total}
+      </span>
+      <div className="flex items-center gap-1">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7"
+          disabled={page === 0}
+          onClick={() => setPage(page - 1)}
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </Button>
+        <span className="px-2">
+          {page + 1} / {totalPages}
+        </span>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7"
+          disabled={page >= totalPages - 1}
+          onClick={() => setPage(page + 1)}
+        >
+          <ChevronRight className="h-4 w-4" />
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 type Tab = 'bots' | 'users' | 'site-apis';
 
@@ -108,6 +168,7 @@ export default function AdminPage() {
 
 function BotsTab() {
   const { data: deployments, isLoading } = useAdminDeployments();
+  const { paged, page, setPage, total, totalPages } = usePagination(deployments);
   const restartMutation = useAdminRestartDeployment();
   const stopMutation = useAdminStopDeployment();
   const deleteMutation = useAdminDeleteDeployment();
@@ -167,7 +228,7 @@ function BotsTab() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {deployments.map((d) => (
+              {paged.map((d) => (
                 <TableRow key={d.id}>
                   <TableCell className="font-medium">{d.botName}</TableCell>
                   <TableCell>
@@ -255,6 +316,7 @@ function BotsTab() {
               ))}
             </TableBody>
           </Table>
+          <PaginationBar page={page} totalPages={totalPages} total={total} setPage={setPage} />
         </div>
       )}
 
@@ -289,6 +351,13 @@ function BotsTab() {
 
 function UsersTab() {
   const { data: users, isLoading } = useAdminUsers();
+  const {
+    paged: pagedUsers,
+    page: userPage,
+    setPage: setUserPage,
+    total: userTotal,
+    totalPages: userTotalPages,
+  } = usePagination(users);
   const bonusMutation = useAdminSetBonusCredits();
   const [copiedEmail, setCopiedEmail] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<{
@@ -369,7 +438,7 @@ function UsersTab() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {users.map((u) => (
+              {pagedUsers.map((u) => (
                 <UserRow
                   key={u.id}
                   user={u}
@@ -380,6 +449,12 @@ function UsersTab() {
               ))}
             </TableBody>
           </Table>
+          <PaginationBar
+            page={userPage}
+            totalPages={userTotalPages}
+            total={userTotal}
+            setPage={setUserPage}
+          />
         </div>
       )}
 
@@ -505,6 +580,13 @@ function SiteApisTab() {
   const { data, isLoading } = useAdminSiteApis();
   const deleteMutation = useAdminDeleteSiteApi();
   const apis = (data as { apis: Record<string, unknown>[] } | undefined)?.apis ?? [];
+  const {
+    paged: pagedApis,
+    page: apiPage,
+    setPage: setApiPage,
+    total: apiTotal,
+    totalPages: apiTotalPages,
+  } = usePagination(apis);
 
   return (
     <>
@@ -523,44 +605,52 @@ function SiteApisTab() {
           Loading...
         </div>
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Domain</TableHead>
-              <TableHead>Match</TableHead>
-              <TableHead>Type</TableHead>
-              <TableHead>Notes</TableHead>
-              <TableHead className="w-[60px]" />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {apis.map((api, i) => (
-              <TableRow key={i}>
-                <TableCell className="font-mono text-xs">{String(api.domain ?? '')}</TableCell>
-                <TableCell className="text-xs text-muted-foreground">
-                  {String(api.match ?? '')}
-                </TableCell>
-                <TableCell className="text-xs">
-                  {api.rewrite ? 'rewrite' : api.rewrite_rules ? 'rules' : 'base'}
-                </TableCell>
-                <TableCell className="text-xs text-muted-foreground max-w-[300px] truncate">
-                  {String(api.notes ?? '')}
-                </TableCell>
-                <TableCell>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-6 w-6 text-destructive"
-                    onClick={() => deleteMutation.mutate(String(api.domain))}
-                    disabled={deleteMutation.isPending}
-                  >
-                    <Trash2 className="h-3 w-3" />
-                  </Button>
-                </TableCell>
+        <>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Domain</TableHead>
+                <TableHead>Match</TableHead>
+                <TableHead>Type</TableHead>
+                <TableHead>Notes</TableHead>
+                <TableHead className="w-[60px]" />
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {pagedApis.map((api, i) => (
+                <TableRow key={i}>
+                  <TableCell className="font-mono text-xs">{String(api.domain ?? '')}</TableCell>
+                  <TableCell className="text-xs text-muted-foreground">
+                    {String(api.match ?? '')}
+                  </TableCell>
+                  <TableCell className="text-xs">
+                    {api.rewrite ? 'rewrite' : api.rewrite_rules ? 'rules' : 'base'}
+                  </TableCell>
+                  <TableCell className="text-xs text-muted-foreground max-w-[300px] truncate">
+                    {String(api.notes ?? '')}
+                  </TableCell>
+                  <TableCell>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-6 w-6 text-destructive"
+                      onClick={() => deleteMutation.mutate(String(api.domain))}
+                      disabled={deleteMutation.isPending}
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          <PaginationBar
+            page={apiPage}
+            totalPages={apiTotalPages}
+            total={apiTotal}
+            setPage={setApiPage}
+          />
+        </>
       )}
     </>
   );
