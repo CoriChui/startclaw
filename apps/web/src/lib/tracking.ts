@@ -25,8 +25,19 @@ export function trackPageView(url: string): void {
  * Set user identity for Meta Pixel (Advanced Matching) and Google (Enhanced Conversions + GA4 user_id).
  * Call after successful login or signup.
  */
+const USER_EMAIL_KEY = 'startclaw_user_email';
+
 export function identifyUser(email: string, userId: string, name?: string | null): void {
   if (!analyticsEnabled) return;
+
+  // Persist email so trackCheckoutReturn can set user_data before the conversion event
+  // (Enhanced Conversions needs user_data set before the conversion fires)
+  try {
+    localStorage.setItem(USER_EMAIL_KEY, email);
+  } catch {
+    // localStorage unavailable
+  }
+
   // Meta Pixel — Advanced Matching: re-init with user data for better Pixel-side matching
   if (typeof fbq === 'function') {
     const nameParts = name?.trim().split(/\s+/) ?? [];
@@ -56,6 +67,11 @@ export function clearUserData(): void {
   if (typeof gtag === 'function') {
     gtag('config', GA4_ID, { user_id: undefined });
   }
+  try {
+    localStorage.removeItem(USER_EMAIL_KEY);
+  } catch {
+    // localStorage unavailable
+  }
 }
 
 /**
@@ -70,6 +86,18 @@ export function trackCheckoutReturn(): void {
   const params = new URLSearchParams(window.location.search);
   const checkout = params.get('checkout');
   if (!checkout) return;
+
+  // Restore user_data for Enhanced Conversions before firing the conversion event.
+  // identifyUser() persists the email in localStorage; we read it here so Google Ads
+  // can match the conversion via hashed email even when gclid is lost after Stripe redirect.
+  try {
+    const email = localStorage.getItem(USER_EMAIL_KEY);
+    if (email && typeof gtag === 'function') {
+      gtag('set', 'user_data', { email });
+    }
+  } catch {
+    // localStorage unavailable
+  }
 
   const sessionId = params.get('session_id') ?? '';
   const amount = parseFloat(params.get('amount') ?? '0');

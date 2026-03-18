@@ -51,11 +51,20 @@ export function getMetaCookies(): {
         gaClientId = parts.slice(2).join('.');
       }
     } else if (cookie.startsWith('_ga_')) {
-      // _ga_<CONTAINER> format: GS2.1.<session_id>.<timestamp> — session_id is the 3rd segment
+      // _ga_<CONTAINER> cookie has two formats:
+      // GS1 (old): GS1.1.<session_id>.<timestamp> — session_id is the 3rd dot-segment
+      // GS2 (new): GS2.2.s<session_id>$o<n>$g<n>$t<ts>$j<n>$l<n>$h<n> — session_id after 's' prefix
       const val = cookie.split('=')[1] ?? '';
       const parts = val.split('.');
       if (parts.length >= 3) {
-        gaSessionId = parts[2];
+        const segment = parts[2];
+        if (segment.startsWith('s') && segment.includes('$')) {
+          // GS2 format: extract numeric session_id after 's' prefix, before first '$'
+          gaSessionId = segment.slice(1).split('$')[0];
+        } else {
+          // GS1 format: segment is the numeric session_id directly
+          gaSessionId = segment;
+        }
       }
     }
   }

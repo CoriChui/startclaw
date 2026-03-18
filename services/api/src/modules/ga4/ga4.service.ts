@@ -42,8 +42,11 @@ export class GA4Service {
             value: params.valueCents / 100,
             currency: params.currency.toUpperCase(),
             // session_id + engagement_time_msec are required for GA4 to attribute
-            // the event to a web session and make it visible in reports/conversions
-            ...(params.sessionId ? { session_id: params.sessionId } : {}),
+            // the event to a web session and make it visible in reports/conversions.
+            // session_id must be a number (epoch seconds) — parse from string to int.
+            ...(params.sessionId
+              ? { session_id: parseInt(params.sessionId, 10) || undefined }
+              : {}),
             engagement_time_msec: 1,
             items: [
               {
@@ -71,7 +74,7 @@ export class GA4Service {
         this.logger.error(`GA4 Measurement Protocol error ${response.status}: ${body}`);
       } else {
         this.logger.log(
-          `GA4 purchase event sent: transaction_id=${params.transactionId}, value=$${params.valueCents / 100}`,
+          `GA4 purchase event sent: transaction_id=${params.transactionId}, value=$${params.valueCents / 100}, client_id=${params.clientId}, session_id=${params.sessionId ?? 'none'}`,
         );
       }
     } catch (error) {
