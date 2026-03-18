@@ -3256,21 +3256,70 @@ async function handleProxy(body) {
     const parsedUrl = new URL(targetUrl);
     const isHttps = parsedUrl.protocol === 'https:';
 
-    // If using residential proxy, route through it via CONNECT tunnel
+    // If using residential proxy, route through HTTP CONNECT tunnel
     if (useProxy && RESIDENTIAL_PROXY_URL) {
-      const resp = await fetch(targetUrl, {
-        method: method.toUpperCase(),
-        headers: {
-          'User-Agent': DEFAULT_USER_AGENT,
-          'Accept': '*/*',
-          ...headers,
-        },
-        ...(requestBody ? { body: requestBody } : {}),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-        // Node 18+ fetch supports proxy via undici
+      const proxyConfig = parseProxyUrl(RESIDENTIAL_PROXY_URL);
+      const proxyParsed = new URL(proxyConfig.server);
+      const http = await import('node:http');
+      const tls = await import('node:tls');
+
+      return new Promise((resolve, reject) => {
+        const connectTimeout = setTimeout(() => reject(new Error('Proxy CONNECT timeout')), TIMEOUT_MS);
+
+        // Build Proxy-Authorization header if credentials exist
+        const connectHeaders = { Host: `${parsedUrl.hostname}:${parsedUrl.port || 443}` };
+        if (proxyConfig.username) {
+          connectHeaders['Proxy-Authorization'] = 'Basic ' + Buffer.from(`${proxyConfig.username}:${proxyConfig.password || ''}`).toString('base64');
+        }
+
+        const connectReq = http.request({
+          hostname: proxyParsed.hostname,
+          port: proxyParsed.port || 7000,
+          method: 'CONNECT',
+          path: `${parsedUrl.hostname}:${parsedUrl.port || 443}`,
+          headers: connectHeaders,
+        });
+
+        connectReq.on('connect', (res, socket) => {
+          clearTimeout(connectTimeout);
+          if (res.statusCode !== 200) {
+            socket.destroy();
+            return resolve({ status: res.statusCode, body: `Proxy CONNECT failed: ${res.statusCode}` });
+          }
+
+          const tlsSocket = tls.connect({ host: parsedUrl.hostname, socket, servername: parsedUrl.hostname }, () => {
+            const reqData = [
+              `${method.toUpperCase()} ${parsedUrl.pathname}${parsedUrl.search} HTTP/1.1`,
+              `Host: ${parsedUrl.hostname}`,
+              `User-Agent: ${headers['User-Agent'] || DEFAULT_USER_AGENT}`,
+              `Accept: ${headers['Accept'] || '*/*'}`,
+              ...Object.entries(headers).filter(([k]) => !['User-Agent', 'Accept'].includes(k)).map(([k, v]) => `${k}: ${v}`),
+              ...(requestBody ? [`Content-Length: ${Buffer.byteLength(requestBody)}`] : []),
+              'Connection: close',
+              '',
+              '',
+            ].join('\r\n');
+            tlsSocket.write(reqData);
+            if (requestBody) tlsSocket.write(requestBody);
+          });
+
+          const chunks = [];
+          tlsSocket.on('data', (chunk) => chunks.push(chunk));
+          tlsSocket.on('end', () => {
+            const raw = Buffer.concat(chunks).toString('utf-8');
+            const headerEnd = raw.indexOf('\r\n\r\n');
+            if (headerEnd === -1) return resolve({ status: 502, body: 'Malformed proxy response' });
+            const statusLine = raw.slice(0, raw.indexOf('\r\n'));
+            const statusCode = parseInt(statusLine.split(' ')[1], 10) || 502;
+            const body = raw.slice(headerEnd + 4);
+            resolve({ status: statusCode, body });
+          });
+          tlsSocket.on('error', (err) => resolve({ status: 502, body: `TLS error: ${err.message}` }));
+        });
+
+        connectReq.on('error', (err) => { clearTimeout(connectTimeout); reject(err); });
+        connectReq.end();
       });
-      const body = await resp.text();
-      return { status: resp.status, body };
     }
 
     const httpModule = isHttps ? await import('node:https') : await import('node:http');
