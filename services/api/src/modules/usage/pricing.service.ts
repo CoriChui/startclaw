@@ -8,6 +8,12 @@ export const MONTHLY_LIMIT_USD = 3;
 /** Warning threshold as a fraction of the monthly limit. */
 export const WARNING_THRESHOLD = 0.8;
 
+/** Markup applied on top of raw token costs (e.g. 0.10 = 10%). Covers OpenRouter margin + profit. */
+export const COST_MARKUP = 0.1;
+
+/** Flat per-request cost for Jina API calls (web reading, search), estimated average. */
+export const JINA_COST_PER_REQUEST_USD = 0.001;
+
 /**
  * Conservative per-1M-token fallback rates used when a model has no pricing record.
  * Based on the most expensive model in our catalog (Claude Haiku 4.5: $0.80/$4.00)
@@ -63,13 +69,14 @@ export class PricingService {
     return Array.from(cache.values());
   }
 
-  /** Calculate the cost in USD for a given number of tokens. */
+  /** Calculate the cost in USD for a given number of tokens, including markup and Jina costs. */
   async calculateCost(
     modelId: string,
     inputTokens: number,
     outputTokens: number,
     cacheReadTokens = 0,
     cacheWriteTokens = 0,
+    jinaRequests = 0,
   ): Promise<number> {
     const pricing = await this.getModelPricing(modelId);
 
@@ -98,7 +105,9 @@ export class PricingService {
     const outputCost = (outputTokens / 1_000_000) * outputRate;
     const cacheReadCost = (cacheReadTokens / 1_000_000) * cacheReadRate;
     const cacheWriteCost = (cacheWriteTokens / 1_000_000) * cacheWriteRate;
-    return inputCost + outputCost + cacheReadCost + cacheWriteCost;
+    const tokenCost = inputCost + outputCost + cacheReadCost + cacheWriteCost;
+    const jinaCost = jinaRequests * JINA_COST_PER_REQUEST_USD;
+    return (tokenCost + jinaCost) * (1 + COST_MARKUP);
   }
 
   /**

@@ -2,11 +2,14 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { join } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
+import { execSync } from 'node:child_process';
 import type { AppConfig } from '../../config/configuration.js';
 
 export interface SessionTokenUsage {
   inputTokens: number;
   outputTokens: number;
+  cachedInputTokens: number;
+  webRequests: number;
 }
 
 interface TraceEntry {
@@ -15,6 +18,9 @@ interface TraceEntry {
   payload?: {
     input_tokens?: number;
     output_tokens?: number;
+    cached_input_tokens?: number;
+    tool?: string;
+    arguments?: string;
   };
 }
 
@@ -50,6 +56,8 @@ export class ZeroClawUsageService {
       const isFirstRead = watermark === undefined;
       let inputTokens = 0;
       let outputTokens = 0;
+      let cachedInputTokens = 0;
+      let webRequests = 0;
       let latestTimestamp: string | null = null;
 
       for (const line of lines) {
@@ -60,13 +68,22 @@ export class ZeroClawUsageService {
           continue;
         }
 
-        if (entry.event_type !== 'llm_response' || !entry.payload) continue;
-
         // Skip entries at or before the watermark
         if (watermark && entry.timestamp && entry.timestamp <= watermark) continue;
 
-        inputTokens += entry.payload.input_tokens ?? 0;
-        outputTokens += entry.payload.output_tokens ?? 0;
+        if (entry.event_type === 'llm_response' && entry.payload) {
+          inputTokens += entry.payload.input_tokens ?? 0;
+          outputTokens += entry.payload.output_tokens ?? 0;
+          cachedInputTokens += entry.payload.cached_input_tokens ?? 0;
+        }
+
+        // Count web requests (http_request calls to Jina/playwright for web reading)
+        if (entry.event_type === 'tool_call_start' && entry.payload?.tool === 'http_request') {
+          const args = entry.payload.arguments ?? '';
+          if (args.includes('playwright') || args.includes('jina') || args.includes('/read')) {
+            webRequests++;
+          }
+        }
 
         if (entry.timestamp && (!latestTimestamp || entry.timestamp > latestTimestamp)) {
           latestTimestamp = entry.timestamp;
@@ -82,14 +99,44 @@ export class ZeroClawUsageService {
       // Advance the watermark without returning a delta to prevent double-billing.
       if (isFirstRead) return null;
 
-      if (inputTokens === 0 && outputTokens === 0) return null;
+      if (inputTokens === 0 && outputTokens === 0 && webRequests === 0) return null;
 
-      return { inputTokens, outputTokens };
+      return { inputTokens, outputTokens, cachedInputTokens, webRequests };
     } catch (error) {
       this.logger.warn(
         `Failed to read usage from ${tracePath}: ${error instanceof Error ? error.message : String(error)}`,
       );
       return null;
+    }
+  }
+
+  /**
+   * Purge stale 'daily' and 'conversation' memories older than maxAgeHours.
+   *
+   * Bots accumulate "site X is blocked" and old conversation memories that
+   * poison future attempts. This runs alongside usage collection to keep
+   * the memory database clean without requiring ZeroClaw code changes.
+   */
+  purgeStaleMemories(deploymentId: string, maxAgeHours = 24): number {
+    const dataDir = this.configService.get('zeroclaw.dataDir', { infer: true });
+    const dbPath = join(dataDir, deploymentId, 'workspace', 'memory', 'brain.db');
+
+    if (!existsSync(dbPath)) return 0;
+
+    try {
+      const cutoff = new Date(Date.now() - maxAgeHours * 60 * 60 * 1000).toISOString();
+      const sql = `PRAGMA trusted_schema=ON; DELETE FROM memories WHERE category IN ('daily', 'conversation') AND created_at < '${cutoff}'; SELECT changes();`;
+      const result = execSync(`sqlite3 "${dbPath}" "${sql}"`, { encoding: 'utf-8' }).trim();
+      const purged = parseInt(result, 10) || 0;
+      if (purged > 0) {
+        this.logger.log(`Purged ${purged} stale memories for deployment ${deploymentId}`);
+      }
+      return purged;
+    } catch (error) {
+      this.logger.warn(
+        `Failed to purge memories for ${deploymentId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return 0;
     }
   }
 }

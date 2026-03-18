@@ -20,8 +20,10 @@ export const ApiEnvSchema = z.object({
   STRIPE_TOPUP_10_PRICE_ID: z.string().optional(),
   STRIPE_TOPUP_20_PRICE_ID: z.string().optional(),
 
-  // AI Provider API Keys (platform-managed via OpenRouter)
+  // AI Provider API Keys
   OPENROUTER_API_KEY: z.string().optional(),
+  ANTHROPIC_API_KEY: z.string().optional(),
+  MOONSHOT_API_KEY: z.string().optional(),
 
   // Encryption
   ENCRYPTION_KEY: z.string().min(1, 'ENCRYPTION_KEY is required'),

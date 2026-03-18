@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   DefaultValuePipe,
   Delete,
@@ -8,6 +9,7 @@ import {
   Param,
   ParseIntPipe,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   UseGuards,
@@ -20,6 +22,7 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { DeploymentsService } from '../deployments/deployments.service.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { AdminDeploymentResponseDto } from './dto/admin-deployment-response.dto.js';
+import { SetBonusCreditsDto } from './dto/set-bonus-credits.dto.js';
 
 @ApiTags('admin')
 @ApiBearerAuth()
@@ -135,6 +138,86 @@ export class AdminController {
     return ApiResponseDto.ok({ refreshed, failed });
   }
 
+  @Get('users')
+  @ApiOperation({ summary: 'List all users (admin)' })
+  @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 401 })
+  @ApiResponse({ status: 403 })
+  async listUsers(
+    @Query('offset', new DefaultValuePipe(0), ParseIntPipe) offset: number,
+    @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit: number,
+    @CurrentUser() user: User,
+  ) {
+    this.assertAdmin(user);
+    const clampedLimit = Math.min(limit, 100);
+
+    const [users, total] = await Promise.all([
+      this.prisma.user.findMany({
+        skip: offset,
+        take: clampedLimit,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          deployments: {
+            select: {
+              id: true,
+              botName: true,
+              status: true,
+              subscription: { select: { bonusLimitUsd: true } },
+            },
+          },
+        },
+      }),
+      this.prisma.user.count(),
+    ]);
+
+    const mapped = users.map((u) => ({
+      id: u.id,
+      email: u.email,
+      name: u.name,
+      createdAt: u.createdAt.toISOString(),
+      botCount: u.deployments.length,
+      deployments: u.deployments.map((d) => ({
+        id: d.id,
+        botName: d.botName,
+        status: d.status,
+        bonusLimitUsd: d.subscription?.bonusLimitUsd ?? 0,
+      })),
+    }));
+
+    return ApiResponseDto.paginated(mapped, total, offset, clampedLimit);
+  }
+
+  @Patch('deployments/:id/bonus-credits')
+  @ApiOperation({ summary: 'Set bonus credits for a deployment (admin)' })
+  @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 401 })
+  @ApiResponse({ status: 403 })
+  @ApiResponse({ status: 404 })
+  async setBonusCredits(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: SetBonusCreditsDto,
+    @CurrentUser() user: User,
+  ): Promise<ApiResponseDto<{ bonusLimitUsd: number }>> {
+    this.assertAdmin(user);
+
+    const subscription = await this.prisma.subscription.findUnique({
+      where: { deploymentId: id },
+    });
+
+    if (!subscription) {
+      throw new ForbiddenException({
+        errors: [{ code: 'BILLING.SUBSCRIPTION_NOT_FOUND', message: 'No subscription found' }],
+      });
+    }
+
+    const updated = await this.prisma.subscription.update({
+      where: { deploymentId: id },
+      data: { bonusLimitUsd: body.bonusLimitUsd },
+    });
+
+    return ApiResponseDto.ok({ bonusLimitUsd: updated.bonusLimitUsd });
+  }
+
   @Delete('deployments/:id')
   @HttpCode(200)
   @ApiOperation({ summary: 'Delete any deployment (admin)' })
@@ -149,5 +232,61 @@ export class AdminController {
     this.assertAdmin(user);
     await this.deploymentsService.adminRemove(id);
     return ApiResponseDto.ok(null);
+  }
+
+  // ── Site APIs management (proxy to sidecar) ────────────────────────
+
+  @Get('site-apis')
+  @ApiOperation({ summary: 'List site API registry entries' })
+  @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 401 })
+  @ApiResponse({ status: 403 })
+  async listSiteApis(@CurrentUser() user: User): Promise<ApiResponseDto<unknown>> {
+    this.assertAdmin(user);
+    const resp = await fetch(`${this.sidecarUrl}/site-apis`);
+    const data: unknown = await resp.json();
+    return ApiResponseDto.ok(data);
+  }
+
+  @Post('site-apis')
+  @ApiOperation({ summary: 'Add a site API entry' })
+  @ApiResponse({ status: 201 })
+  @ApiResponse({ status: 400 })
+  @ApiResponse({ status: 401 })
+  @ApiResponse({ status: 403 })
+  async addSiteApi(
+    @Body() body: Record<string, unknown>,
+    @CurrentUser() user: User,
+  ): Promise<ApiResponseDto<unknown>> {
+    this.assertAdmin(user);
+    const resp = await fetch(`${this.sidecarUrl}/site-apis`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data: unknown = await resp.json();
+    return ApiResponseDto.ok(data);
+  }
+
+  @Delete('site-apis/:domain')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Delete a site API entry by domain' })
+  @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 401 })
+  @ApiResponse({ status: 403 })
+  async deleteSiteApi(
+    @Param('domain') domain: string,
+    @CurrentUser() user: User,
+  ): Promise<ApiResponseDto<unknown>> {
+    this.assertAdmin(user);
+    const resp = await fetch(`${this.sidecarUrl}/site-apis/${encodeURIComponent(domain)}`, {
+      method: 'DELETE',
+    });
+    const data: unknown = await resp.json();
+    return ApiResponseDto.ok(data);
+  }
+
+  private get sidecarUrl(): string {
+    return process.env.PLAYWRIGHT_SIDECAR_URL || 'http://playwright:3100';
   }
 }

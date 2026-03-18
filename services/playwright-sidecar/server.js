@@ -44,6 +44,135 @@ import { gfm } from 'turndown-plugin-gfm';
 const turndown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced' });
 turndown.use(gfm);
 
+// ─── Site API Registry (lazy API-first routing) ─────────────────────────────
+// Checks if a domain has a known public API before launching Playwright.
+// Loaded from site-apis.json at startup. Zero tokens cost — sidecar handles transparently.
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname } from 'node:path';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+let siteApis = [];
+try {
+  const raw = readFileSync(join(__dirname, 'site-apis.json'), 'utf-8');
+  siteApis = JSON.parse(raw).apis || [];
+  console.log(`Loaded ${siteApis.length} site API entries`);
+} catch (err) {
+  console.warn(`Failed to load site-apis.json: ${err.message}`);
+}
+
+/**
+ * Check if a URL matches a site API and return the rewritten API URL.
+ * Returns { apiUrl, headers, method, transform } or null if no match.
+ */
+function matchSiteApi(url) {
+  if (!siteApis.length) return null;
+  let hostname;
+  try { hostname = new URL(url).hostname; } catch { return null; }
+
+  for (const api of siteApis) {
+    if (!hostname.includes(api.match)) continue;
+
+    // Simple rewrite: append .json or similar
+    if (api.rewrite) {
+      const apiUrl = api.rewrite.replace('{url}', url.replace(/\/$/, ''));
+      return { apiUrl, headers: api.headers || {}, method: api.method || 'GET', transform: api.transform || 'json', domain: api.domain };
+    }
+
+    // Rewrite rules: pattern matching
+    if (api.rewrite_rules) {
+      for (const rule of api.rewrite_rules) {
+        // Convert pattern to regex: "github.com/{owner}/{repo}" → match groups
+        const pattern = rule.from.replace(/\{(\w+)\}/g, '(?<$1>[^/]+)');
+        const regex = new RegExp(pattern);
+        const parsed = new URL(url);
+        const pathWithHost = parsed.hostname + parsed.pathname.replace(/\/$/, '');
+        const match = pathWithHost.match(regex);
+        if (match) {
+          let apiUrl = rule.to;
+          // Replace {placeholders} with matched groups
+          for (const [key, value] of Object.entries(match.groups || {})) {
+            apiUrl = apiUrl.replace(`{${key}}`, value);
+          }
+          return { apiUrl, headers: api.headers || {}, method: api.method || 'GET', transform: api.transform || 'json', domain: api.domain };
+        }
+      }
+    }
+
+    // API base with endpoints — return the base info for the bot to use
+    if (api.api_base) {
+      return {
+        apiUrl: null,
+        apiInfo: api,
+        domain: api.domain,
+        hint: `This site has a public API at ${api.api_base}. Use /proxy to call it directly instead of browsing.`,
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * Fetch from a matched site API and return formatted result.
+ */
+async function fetchSiteApi(match, originalUrl) {
+  const { apiUrl, headers, method, transform, domain } = match;
+  if (!apiUrl) return null; // api_base only — no direct rewrite
+
+  console.log(`[site-api] ${domain}: ${originalUrl} → ${apiUrl}`);
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const resp = await fetch(apiUrl, {
+      method: method || 'GET',
+      headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json', ...headers },
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+
+    if (resp.status >= 400) return null; // API failed, fall through to Playwright
+
+    const body = await resp.text();
+    let content;
+    let format = 'json';
+
+    if (transform === 'json') {
+      try {
+        const parsed = JSON.parse(body);
+        const compact = compactJson(parsed);
+        content = JSON.stringify(compact, null, 2);
+        if (content.length > MAX_TEXT_CONTENT) {
+          content = content.slice(0, MAX_TEXT_CONTENT) + '\n... (truncated)';
+        }
+      } catch {
+        content = body.slice(0, MAX_TEXT_CONTENT);
+      }
+    } else if (transform === 'xml' || transform === 'rss') {
+      // Convert XML/RSS to plain text — strip tags
+      content = body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT_CONTENT);
+      format = 'text';
+    } else {
+      content = body.slice(0, MAX_TEXT_CONTENT);
+    }
+
+    return {
+      title: `API: ${domain}`,
+      url: originalUrl,
+      content,
+      format,
+      apiSource: domain,
+      hint: `Data fetched via ${domain} public API (not browser). Structured JSON — use this data directly.`,
+    };
+  } catch (err) {
+    clearTimeout(timeout);
+    console.log(`[site-api] ${domain} failed: ${err.message}`);
+    return null; // Fall through to Playwright
+  }
+}
+
 const PORT = parseInt(process.env.PORT || '3100', 10);
 const TOKEN = process.env.PLAYWRIGHT_SIDECAR_TOKEN || '';
 const MAX_CONCURRENT = parseInt(process.env.CONCURRENT || '5', 10);
@@ -77,6 +206,18 @@ let activeSessions = 0;
 /** Fingerprint generator — creates realistic browser fingerprints per context. */
 const fingerprintGenerator = new FingerprintGenerator();
 const fingerprintInjector = new FingerprintInjector();
+
+/**
+ * Pick a random OS weighted by real-world desktop traffic distribution.
+ * Windows ~73%, macOS ~16%, Linux ~3% — but we bump Linux slightly since
+ * the container runs on Linux and some signals may leak.
+ */
+function randomOS() {
+  const r = Math.random();
+  if (r < 0.70) return 'windows';
+  if (r < 0.90) return 'macos';
+  return 'linux';
+}
 
 /** Stealth launch args — reduce headless detection surface. */
 const STEALTH_ARGS = [
@@ -344,9 +485,10 @@ async function getProxyBrowser() {
 async function createContext(options = {}, useProxy = false) {
   const b = useProxy ? await getProxyBrowser() : browser;
   const target = b || browser;
+  const os = randomOS();
   const { fingerprint, headers } = fingerprintGenerator.getFingerprint({
     browsers: ['chrome'],
-    operatingSystems: ['linux'],
+    operatingSystems: [os],
     devices: ['desktop'],
     locales: ['en-US'],
   });
@@ -424,6 +566,122 @@ function getUrlFetchLog(url, currentEndpoint) {
   return entry;
 }
 
+// ─── API Response Capture ────────────────────────────────────────────────────
+
+/**
+ * URL patterns that indicate config/tracking/consent responses — not user-facing data.
+ * These are always filtered out from apiData to avoid polluting the LLM context.
+ */
+const API_JUNK_PATTERNS = [
+  /cookie/i, /consent/i, /config\.json/i, /locali[sz]/i, /i18n/i, /translations?/i,
+  /analytics/i, /tracking/i, /telemetry/i, /beacon/i, /pixel/i, /log[gs]?\.json/i,
+  /sentry/i, /datadog/i, /newrelic/i, /hotjar/i, /optimizely/i,
+  /manifest\.json/i, /sw\.js/i, /service.worker/i,
+  /fonts?\//i, /recaptcha/i, /captcha/i, /challenge/i,
+  /geolocation/i, /geo\.json/i, /ipinfo/i,
+  /auth.*token/i, /session.*init/i, /csrf/i,
+  /feature.flag/i, /experiment/i, /ab.test/i, /variant/i,
+];
+
+/**
+ * Top-level keys that signal config/infra payloads, not user data.
+ */
+const API_JUNK_KEYS = new Set([
+  'cookiespaenabled', 'cookiesamesiteenabled', 'cookiev2cspenabled', 'domaindata',
+  'commondata', 'ntfyconfig', 'optanondatajson', 'geolocationurl', 'ruleset',
+  'multivarianttestingenabled', 'scripttype', 'mobilesdk', 'skipgeolocation',
+  'iabdata', 'iabv2data',
+]);
+
+const API_CAPTURE_MIN_SIZE = 500;
+const API_CAPTURE_MAX_ITEMS = 8;
+const API_CAPTURE_MAX_BODY = 50_000; // skip responses larger than 50K raw
+
+/**
+ * Attach a response listener to a page that captures useful JSON API responses.
+ * Filters out config/tracking/consent junk and caps individual response size.
+ */
+function attachApiCapture(page, store) {
+  page.on('response', async (response) => {
+    try {
+      const resUrl = response.url();
+      const contentType = response.headers()['content-type'] || '';
+      const status = response.status();
+
+      if (status < 200 || status >= 300) return;
+      if (!contentType.includes('application/json')) return;
+
+      // Filter out junk URLs
+      if (API_JUNK_PATTERNS.some(p => p.test(resUrl))) return;
+
+      const body = await response.text().catch(() => '');
+      if (body.length < API_CAPTURE_MIN_SIZE || body.length > API_CAPTURE_MAX_BODY) return;
+
+      // Quick structural check — skip config objects with known junk keys
+      try {
+        const parsed = JSON.parse(body);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          const keys = Object.keys(parsed).map(k => k.toLowerCase());
+          const junkKeyCount = keys.filter(k => API_JUNK_KEYS.has(k)).length;
+          if (junkKeyCount >= 2) return; // likely a config payload
+        }
+      } catch {
+        return; // not valid JSON
+      }
+
+      store.push({
+        url: resUrl.split('?')[0].slice(-80),
+        size: body.length,
+        body,
+      });
+      if (store.length > API_CAPTURE_MAX_ITEMS) {
+        store.shift();
+      }
+    } catch {
+      // Response may be detached — ignore
+    }
+  });
+}
+
+/** Max total size for apiData in a response (compacted JSON). */
+const API_DATA_MAX_TOTAL = 8000;
+
+/**
+ * Compact captured API responses into apiData for the LLM.
+ * Filters, compacts, and enforces a total size budget.
+ */
+function buildApiData(capturedResponses) {
+  if (capturedResponses.length === 0) return undefined;
+
+  const compacted = [];
+  let totalSize = 0;
+
+  for (const r of capturedResponses) {
+    if (totalSize >= API_DATA_MAX_TOTAL) break;
+    try {
+      const parsed = JSON.parse(r.body);
+      const compact = compactJson(parsed);
+      const str = JSON.stringify(compact);
+      if (str.length <= 50) continue; // too small to be useful
+
+      // Trim to fit within budget
+      const remaining = API_DATA_MAX_TOTAL - totalSize;
+      if (str.length > remaining) {
+        // Truncate the stringified JSON
+        compacted.push({ url: r.url, data: str.slice(0, remaining) + '...(truncated)' });
+        totalSize += remaining;
+      } else {
+        compacted.push({ url: r.url, data: compact });
+        totalSize += str.length;
+      }
+    } catch {
+      // skip unparseable
+    }
+  }
+
+  return compacted.length > 0 ? compacted : undefined;
+}
+
 // ─── Interactive Session Management ──────────────────────────────────────────
 
 const MAX_SESSIONS = 20;
@@ -476,9 +734,10 @@ async function getOrCreateSession(sessionId) {
     // No saved state — start fresh
   }
 
+  const os = randomOS();
   const { fingerprint, headers } = fingerprintGenerator.getFingerprint({
     browsers: ['chrome'],
-    operatingSystems: ['linux'],
+    operatingSystems: [os],
     devices: ['desktop'],
     locales: ['en-US'],
   });
@@ -502,7 +761,14 @@ async function getOrCreateSession(sessionId) {
     lastActivity: Date.now(),
     createdAt: Date.now(),
     visitedUrls: new Map(), // url → visit count
+    useProxy: false, // set to true if rebuilt via residential proxy
+    storageState: storageState || null,
+    apiResponses: [], // captured XHR/fetch JSON responses
   };
+
+  // Capture XHR/fetch JSON responses — these contain the structured data that
+  // JS-heavy pages (Google Flights, Amazon, Airbnb) load dynamically.
+  attachApiCapture(page, session.apiResponses);
 
   // Handle popups/new tabs (OAuth flows, target="_blank" links)
   context.on('page', (newPage) => {
@@ -610,9 +876,13 @@ const DEFAULT_CONTEXT_OPTIONS = {
   timezoneId: 'America/New_York',
 };
 
-/** Fallback User-Agent for non-browser HTTP requests (e.g. /proxy raw fetch). */
-const DEFAULT_USER_AGENT =
-  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+/** Fallback User-Agents for non-browser HTTP requests (e.g. /proxy raw fetch). */
+const USER_AGENTS = [
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+];
+const DEFAULT_USER_AGENT = USER_AGENTS[Math.floor(Math.random() * USER_AGENTS.length)];
 
 /** Try to dismiss cookie consent dialogs (best-effort, non-blocking). */
 async function dismissConsent(page) {
@@ -1116,11 +1386,9 @@ async function handleSessionNavigate(body) {
   const { sessionId = 's1', url, waitUntil = 'domcontentloaded', selector } = body;
   if (!url) throw new Error('Missing required field: url');
 
-  // Cross-endpoint dedup: if /read or /navigate already fetched this URL, return that data
-  const priorSessionFetch = getUrlFetchLog(url, '/session/navigate');
-  if (priorSessionFetch) {
-    return { ...priorSessionFetch.result, hint: `Already fetched via ${priorSessionFetch.endpoint}. STOP fetching this URL. Use this data to answer NOW.` };
-  }
+  // No cross-endpoint dedup for sessions — the bot needs interactive access to the page,
+  // not just cached content. Dedup would skip session creation and break subsequent
+  // /session/click, /session/type calls.
 
   const { session, isNew } = await getOrCreateSession(sessionId);
   const page = getActivePage(session);
@@ -1150,7 +1418,44 @@ async function handleSessionNavigate(body) {
   const response = await resilientGoto(page, url, waitUntil);
   const status = response?.status() ?? 0;
 
-  // Early return for error pages — stop the bot from retrying
+  // Server errors (5xx) are often anti-bot blocks (e.g. Amazon 503) — retry via proxy
+  if (status >= 500 && RESIDENTIAL_PROXY_URL && !session.useProxy) {
+    console.log(`[proxy-retry] /session/navigate HTTP ${status} for ${url}, rebuilding session via residential proxy`);
+    try {
+      await session.context.close();
+      const proxyContext = await createContext(
+        session.storageState ? { storageState: session.storageState } : {},
+        true,
+      );
+      const proxyPage = await proxyContext.newPage();
+      session.context = proxyContext;
+      session.pages = [proxyPage];
+      session.activePage = 0;
+      session.useProxy = true;
+      proxyContext.on('page', (newPage) => { session.pages.push(newPage); });
+      session.visitedUrls.delete(normalizedUrl);
+      const proxyResponse = await resilientGoto(proxyPage, url, waitUntil);
+      const proxyStatus = proxyResponse?.status() ?? 0;
+      if (proxyStatus >= 400) {
+        return {
+          title: await proxyPage.title(),
+          url: proxyPage.url(),
+          status: proxyStatus,
+          error: `Page returned HTTP ${proxyStatus} even via residential proxy. Tell the user what happened.`,
+        };
+      }
+      await dismissConsent(proxyPage);
+      if (selector) await proxyPage.waitForSelector(selector, { timeout: TIMEOUT_MS });
+      await proxyPage.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
+      const proxySnapshot = await takeInteractiveSnapshot(session, proxyPage);
+      console.log(`[proxy-retry] /session/navigate succeeded via proxy for ${url}`);
+      return proxySnapshot;
+    } catch (err) {
+      console.log(`[proxy-retry] /session/navigate proxy retry failed: ${err.message}`);
+    }
+  }
+
+  // Client errors (4xx) — return immediately, proxy won't help
   if (status >= 400) {
     return {
       title: await page.title(),
@@ -1163,7 +1468,12 @@ async function handleSessionNavigate(body) {
   await dismissConsent(page);
   if (selector) await page.waitForSelector(selector, { timeout: TIMEOUT_MS });
 
-  // Check for login/CAPTCHA blocks before returning snapshot
+  // Wait for XHR/fetch responses to fire — JS-heavy pages (Google Flights, Airbnb, Amazon)
+  // load data asynchronously after DOMContentLoaded. Without this wait, the snapshot
+  // captures an empty shell and apiData misses the JSON responses.
+  await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
+
+  // Check for login/CAPTCHA blocks via DOM inspection
   const block = await classifyBlock(page);
   if (block && (block.type === 'login' || block.type === 'captcha')) {
     console.log(`[blocked] /session/navigate ${block.type} on ${url}: ${block.details}`);
@@ -1179,7 +1489,69 @@ async function handleSessionNavigate(body) {
     return snapshot;
   }
 
-  return await takeInteractiveSnapshot(session, page);
+  // Take snapshot and check content quality (catches JS shells that pass DOM checks)
+  const snapshot = await takeInteractiveSnapshot(session, page);
+  const contentBlocked = (block && block.type === 'anti_bot') ||
+    isBlocked(snapshot.content, snapshot.title);
+
+  // Anti-bot or thin content → retry via residential proxy
+  if (RESIDENTIAL_PROXY_URL && contentBlocked && !session.useProxy) {
+    console.log(`[proxy-retry] /session/navigate blocked for ${url} (content: ${(snapshot.content || '').length} chars), rebuilding session via residential proxy`);
+    try {
+      // Close the current (blocked) context and rebuild on the proxy browser
+      try { await session.context.close(); } catch {}
+      const proxyContext = await createContext(
+        session.storageState ? { storageState: session.storageState } : {},
+        true,
+      );
+      const proxyPage = await proxyContext.newPage();
+      session.context = proxyContext;
+      session.pages = [proxyPage];
+      session.elementRefs = new Map();
+      session.useProxy = true;
+
+      // Handle popups/new tabs on the new context
+      proxyContext.on('page', (newPage) => {
+        session.pages.push(newPage);
+        newPage.once('close', () => {
+          session.pages = session.pages.filter(p => p !== newPage);
+        });
+      });
+
+      // Re-navigate via proxy
+      session.visitedUrls.delete(normalizedUrl); // allow re-visit on proxy
+      const proxyResponse = await resilientGoto(proxyPage, url, waitUntil);
+      const proxyStatus = proxyResponse?.status() ?? 0;
+      if (proxyStatus >= 400) {
+        return {
+          title: await proxyPage.title(),
+          url: proxyPage.url(),
+          status: proxyStatus,
+          error: `Page returned HTTP ${proxyStatus} even via residential proxy. Tell the user what happened.`,
+        };
+      }
+      session.visitedUrls.set(normalizedUrl, 1);
+      await dismissConsent(proxyPage);
+      if (selector) await proxyPage.waitForSelector(selector, { timeout: TIMEOUT_MS });
+
+      const proxySnapshot = await takeInteractiveSnapshot(session, proxyPage);
+
+      // Check if proxy solved the block
+      if (isBlocked(proxySnapshot.content, proxySnapshot.title)) {
+        console.log(`[proxy-retry] Still blocked after proxy for ${url}`);
+        proxySnapshot.blocked = { type: 'anti_bot', domain: new URL(url).hostname, details: 'Blocked even via residential proxy' };
+        proxySnapshot.hint = 'Page is blocked even via residential proxy. Construct a pre-filled URL for the user.';
+      } else {
+        console.log(`[proxy-retry] /session/navigate succeeded via residential proxy for ${url}`);
+      }
+      return proxySnapshot;
+    } catch (err) {
+      console.log(`[proxy-retry] /session/navigate proxy retry failed: ${err.message}`);
+      // Fall through to return original snapshot
+    }
+  }
+
+  return snapshot;
 }
 
 /** POST /session/click — click an element by ref. */
@@ -1398,7 +1770,7 @@ async function handleSessionWait(body) {
   session.lastActivity = Date.now();
 
   const page = getActivePage(session);
-  const waitTimeout = Math.min(timeout, TIMEOUT_MS);
+  const waitTimeout = Math.min(timeout, 15000); // hard cap at 15s
 
   if (event === 'navigation') {
     await page.waitForURL(/.*/, { timeout: waitTimeout }).catch(() => {});
@@ -1406,7 +1778,16 @@ async function handleSessionWait(body) {
     await page.waitForLoadState(event, { timeout: waitTimeout }).catch(() => {});
   }
 
-  return await takeInteractiveSnapshot(session, page);
+  // Safety timeout for snapshot — page may be in a broken state after proxy failures
+  const snapshotPromise = takeInteractiveSnapshot(session, page);
+  const timeoutPromise = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error('Snapshot timed out')), 10000)
+  );
+  try {
+    return await Promise.race([snapshotPromise, timeoutPromise]);
+  } catch {
+    return { title: await page.title().catch(() => ''), url: page.url(), content: '', format: 'text', hint: 'Page took too long to respond. Try a different approach or URL.' };
+  }
 }
 
 /** DELETE /session — close a session and free resources. */
@@ -1798,9 +2179,6 @@ async function takeInteractiveSnapshot(session, page) {
           url: pageUrl,
           diff: diffSummary,
           format: 'diff',
-          elementCount: elementRefs.size,
-          unchanged: diff.unchanged,
-          fullContentSize: fullContent.length,
           hint: totalChanges === 0
             ? 'Content updated but same interactive elements. Same [eN] refs still valid.'
             : 'Some elements changed. Previous [eN] refs for unchanged elements still valid.',
@@ -1864,9 +2242,15 @@ async function takeInteractiveSnapshot(session, page) {
   const sessionItems = await extractPageItems(page, pageUrl);
   const sessionLinks = await extractPageLinks(page, pageUrl);
 
+  // Include captured API responses — structured data from XHR/fetch calls.
+  const apiData = buildApiData(session.apiResponses);
+  if (apiData) session.apiResponses = []; // clear after including
+
   // Build hint based on what we found
   let sessionHint = '';
-  if (sessionItems.length > 0) {
+  if (apiData) {
+    sessionHint = 'Page is JS-heavy but API responses were captured with structured data. Use the `apiData` field — it contains the actual data (prices, listings, results) loaded by the page.';
+  } else if (sessionItems.length > 0) {
     sessionHint = `Found ${sessionItems.length} items with direct URLs. Use these URLs with /navigate or /proxy instead of clicking through the page.`;
   } else if (session.elementRefs.size > 0) {
     sessionHint = 'Use [eN] refs to interact.';
@@ -1886,9 +2270,9 @@ async function takeInteractiveSnapshot(session, page) {
       url: pageUrl,
       content: fullContent,
       format: 'full',
-      elementCount: session.elementRefs.size,
       ...(sessionItems.length > 0 ? { items: sessionItems } : {}),
       ...(sessionLinks.length > 0 ? { links: sessionLinks } : {}),
+      ...(apiData ? { apiData } : {}),
       hint: sessionHint,
     };
   }
@@ -1900,10 +2284,9 @@ async function takeInteractiveSnapshot(session, page) {
     url: pageUrl,
     summary,
     format: 'summary',
-    elementCount: session.elementRefs.size,
-    fullContentSize: fullContent.length,
     ...(sessionItems.length > 0 ? { items: sessionItems } : {}),
     ...(sessionLinks.length > 0 ? { links: sessionLinks } : {}),
+    ...(apiData ? { apiData } : {}),
     hint: sessionHint,
   };
 }
@@ -1945,10 +2328,26 @@ async function handleNavigate(body) {
   const { url, waitUntil = 'domcontentloaded', selector, format = 'auto', mode = 'content' } = body;
   if (!url) throw new Error('Missing required field: url');
 
+  // Site API shortcut — if domain has a known public API, use it instead of Playwright
+  const apiMatch = matchSiteApi(url);
+  if (apiMatch) {
+    if (apiMatch.apiUrl) {
+      const apiResult = await fetchSiteApi(apiMatch, url);
+      if (apiResult) {
+        logUrlFetch(url, '/navigate', apiResult);
+        return apiResult;
+      }
+      // API failed — fall through to Playwright
+    } else if (apiMatch.hint) {
+      // No direct rewrite but has API info — tell the bot
+      return { title: '', url, content: '', hint: apiMatch.hint };
+    }
+  }
+
   // Cross-endpoint dedup: if /read or /proxy already fetched this URL, return that data
   const priorNavFetch = getUrlFetchLog(url, '/navigate');
   if (priorNavFetch) {
-    return { ...priorNavFetch.result, hint: `Already fetched via ${priorNavFetch.endpoint}. STOP fetching this URL. Use this data to answer NOW.` };
+    return { error: `Already fetched via ${priorNavFetch.endpoint}. You have this data from a previous call. Do NOT re-fetch. Use your existing data to answer the user's question NOW.` };
   }
 
   // Block if a session already has this URL loaded — use session data instead
@@ -1969,12 +2368,72 @@ async function handleNavigate(body) {
 
   const context = await createContext({}, false);
   const page = await context.newPage();
+
+  // Capture XHR/fetch JSON responses — JS-heavy pages load data asynchronously.
+  const capturedApiResponses = [];
+  attachApiCapture(page, capturedApiResponses);
+
   try {
-    await resilientGoto(page, url, waitUntil);
+    const navResponse = await resilientGoto(page, url, waitUntil);
+    const navStatus = navResponse?.status() ?? 0;
+
+    // Server errors (5xx) are often anti-bot blocks — retry via proxy before giving up
+    if (navStatus >= 500 && RESIDENTIAL_PROXY_URL) {
+      console.log(`[proxy-retry] /navigate HTTP ${navStatus} for ${url}, retrying via residential proxy`);
+      await context.close();
+      const proxyContext = await createContext({}, true);
+      const proxyPage = await proxyContext.newPage();
+      try {
+        await resilientGoto(proxyPage, url, waitUntil);
+        await proxyPage.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+        await dismissConsent(proxyPage);
+        const extracted = await extractMarkdown(proxyPage, url, MAX_READ_CONTENT);
+        if (extracted && extracted.contentSize >= 200) {
+          const result = {
+            title: extracted.title || await proxyPage.title(),
+            url: proxyPage.url(),
+            content: extracted.content,
+            format: 'markdown',
+            originalSize: extracted.originalSize,
+            ...(extracted.truncated ? { truncated: true } : {}),
+            hint: 'Content extracted via residential proxy. Do NOT re-fetch this URL.',
+            proxied: true,
+          };
+          setCachedNavigate(url, result);
+          logUrlFetch(url, '/navigate', result);
+          return result;
+        }
+        // Proxy also returned minimal content
+        const proxyTitle = await proxyPage.title();
+        return {
+          title: proxyTitle,
+          url: proxyPage.url(),
+          status: navStatus,
+          error: `Page returned HTTP ${navStatus} even via residential proxy. Tell the user what happened.`,
+        };
+      } finally {
+        await proxyContext.close();
+      }
+    }
+
+    // Client errors (4xx) — return immediately
+    if (navStatus >= 400) {
+      return {
+        title: await page.title(),
+        url: page.url(),
+        status: navStatus,
+        error: `Page returned HTTP ${navStatus}. STOP — do NOT retry. Tell the user what happened.`,
+      };
+    }
+
     await dismissConsent(page);
     if (selector) {
       await page.waitForSelector(selector, { timeout: TIMEOUT_MS });
     }
+
+    // Wait for XHR/fetch responses to fire — JS-heavy pages load data asynchronously
+    await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
+
     const title = await page.title();
     const pageUrl = page.url();
 
@@ -2198,6 +2657,8 @@ async function handleNavigate(body) {
         emptySuggestion = 'Page has very little content. Try: (1) broader search terms, (2) fewer filters, (3) searching by text instead of labels/tags. Do NOT retry the same query.';
       }
     }
+    const apiData = buildApiData(capturedApiResponses);
+
     const result = {
       title,
       url: pageUrl,
@@ -2206,9 +2667,12 @@ async function handleNavigate(body) {
       ...(originalSize > MAX_TEXT_CONTENT ? { truncated: true, originalSize } : {}),
       ...(links.length > 0 ? { links } : {}),
       ...(items.length > 0 ? { items: items } : {}),
-      hint: items.length > 0
-        ? 'Content extracted. Use item URLs directly with /proxy or /navigate. Do NOT re-open this page in a session.'
-        : 'Content extracted. Do NOT re-fetch this URL via /session/navigate or /read. Check `meta` for structured data.',
+      ...(apiData ? { apiData } : {}),
+      hint: apiData
+        ? 'Page is JS-heavy but API responses were captured with structured data. Use the `apiData` field for prices, ratings, and other dynamic content.'
+        : items.length > 0
+          ? 'Content extracted. Use item URLs directly with /proxy or /navigate. Do NOT re-open this page in a session.'
+          : 'Content extracted. Do NOT re-fetch this URL via /session/navigate or /read. Check `meta` for structured data.',
       ...(emptySuggestion ? { suggestion: emptySuggestion } : {}),
       meta: extractContentMeta(content),
     };
@@ -2646,6 +3110,16 @@ async function handleRead(body) {
   const { url, waitForSelector, cookies, targetSelector } = body;
   if (!url) throw new Error('Missing required field: url');
 
+  // Site API shortcut — use public API instead of browser+Jina
+  const apiMatch = matchSiteApi(url);
+  if (apiMatch && apiMatch.apiUrl) {
+    const apiResult = await fetchSiteApi(apiMatch, url);
+    if (apiResult) {
+      logUrlFetch(url, '/read', apiResult);
+      return apiResult;
+    }
+  }
+
   // Auto-extract selector from URL fragment (e.g. #References → target that section)
   let { selector } = body;
   try {
@@ -2658,7 +3132,7 @@ async function handleRead(body) {
   // Cross-endpoint dedup: if /navigate or /proxy already fetched this URL, return that data
   const priorFetch = getUrlFetchLog(url, '/read');
   if (priorFetch) {
-    return { ...priorFetch.result, hint: `Already fetched via ${priorFetch.endpoint}. STOP fetching this URL. Use this data to answer NOW.` };
+    return { error: `Already fetched via ${priorFetch.endpoint}. You have this data from a previous call. Do NOT re-fetch. Use your existing data to answer the user's question NOW.` };
   }
 
   // Block if a session already has this URL loaded
@@ -2745,7 +3219,7 @@ async function handleProxy(body) {
   if (method === 'GET') {
     const priorProxyFetch = getUrlFetchLog(url, '/proxy');
     if (priorProxyFetch) {
-      return { ...priorProxyFetch.result, hint: `Already fetched via ${priorProxyFetch.endpoint}. STOP fetching this URL. Use this data to answer NOW.` };
+      return { error: `Already fetched via ${priorProxyFetch.endpoint}. You have this data from a previous call. Do NOT re-fetch. Use your existing data to answer the user's question NOW.` };
     }
   }
 
@@ -2825,8 +3299,8 @@ async function handleProxy(body) {
 
   let response = await doFetch(url);
 
-  // Auto-retry via residential proxy if response looks blocked (403, captcha, tiny HTML)
-  if (RESIDENTIAL_PROXY_URL && (response.status === 403 || isBlocked(response.body))) {
+  // Auto-retry via residential proxy if response looks blocked (403, 5xx, captcha, tiny HTML)
+  if (RESIDENTIAL_PROXY_URL && (response.status === 403 || response.status >= 500 || isBlocked(response.body))) {
     console.log(`[proxy-retry] /proxy blocked for ${url} (status=${response.status}), retrying via residential proxy`);
     response = await doFetch(url, true);
   }
@@ -3178,6 +3652,45 @@ async function handleRequest(req, res) {
         browserConnected: browser?.isConnected() ?? false,
       }),
     );
+    return;
+  }
+
+  // ── Site APIs management (admin) ──────────────────────────────────
+  if (req.url === '/site-apis' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ apis: siteApis }));
+    return;
+  }
+  if (req.url === '/site-apis' && req.method === 'POST') {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      try {
+        const body = JSON.parse(Buffer.concat(chunks).toString());
+        if (!body.domain || !body.match) throw new Error('Missing domain or match');
+        siteApis.push(body);
+        // Persist to disk
+        const { writeFileSync: wfs } = require('node:fs');
+        wfs(join(__dirname, 'site-apis.json'), JSON.stringify({ apis: siteApis }, null, 2));
+        res.writeHead(201, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, total: siteApis.length }));
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err.message }));
+      }
+    });
+    return;
+  }
+  if (req.url?.startsWith('/site-apis/') && req.method === 'DELETE') {
+    const domain = decodeURIComponent(req.url.replace('/site-apis/', ''));
+    const before = siteApis.length;
+    siteApis = siteApis.filter(a => a.domain !== domain);
+    if (siteApis.length < before) {
+      const { writeFileSync: wfs } = require('node:fs');
+      wfs(join(__dirname, 'site-apis.json'), JSON.stringify({ apis: siteApis }, null, 2));
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, deleted: before - siteApis.length, total: siteApis.length }));
     return;
   }
 

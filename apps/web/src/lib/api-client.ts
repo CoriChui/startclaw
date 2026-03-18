@@ -18,10 +18,12 @@ import type {
   ModelInfo,
   PromptTemplateResponse,
   AdminDeploymentResponse,
+  AdminUserResponse,
   SkillInfo,
   CatalogSkillResponse,
   ToolUsageStat,
   SessionTurnResponse,
+  PaymentMethodInfo,
 } from '@startclaw/shared';
 
 export type {
@@ -44,6 +46,7 @@ export type {
   SkillInfo,
   CatalogSkillResponse,
   SessionTurnResponse,
+  PaymentMethodInfo,
 };
 
 import { getMetaCookies } from './meta-cookies.js';
@@ -264,6 +267,18 @@ export const billingApi = {
       body: { amount, deploymentId, ...getMetaCookies() },
     });
   },
+  getPaymentMethods(): Promise<PaymentMethodInfo[]> {
+    return apiClient<PaymentMethodInfo[]>('/billing/payment-methods');
+  },
+  instantTopup(
+    amount: 5 | 10 | 20,
+    deploymentId: string,
+  ): Promise<{ charged: boolean; amount: number }> {
+    return apiClient<{ charged: boolean; amount: number }>('/billing/topup/instant', {
+      method: 'POST',
+      body: { amount, deploymentId },
+    });
+  },
 };
 
 export const usageApi = {
@@ -314,5 +329,29 @@ export const adminApi = {
     return apiClient<{ refreshed: number; failed: string[] }>('/admin/deployments/refresh-all', {
       method: 'POST',
     });
+  },
+  listUsers(offset = 0, limit = 50): Promise<AdminUserResponse[]> {
+    return apiClient<AdminUserResponse[]>(`/admin/users?offset=${offset}&limit=${limit}`);
+  },
+  setBonusCredits(deploymentId: string, bonusLimitUsd: number): Promise<{ bonusLimitUsd: number }> {
+    return apiClient<{ bonusLimitUsd: number }>(
+      `/admin/deployments/${deploymentId}/bonus-credits`,
+      { method: 'PATCH', body: { bonusLimitUsd } },
+    );
+  },
+  listSiteApis(): Promise<{ apis: Record<string, unknown>[] }> {
+    return apiClient<{ apis: Record<string, unknown>[] }>('/admin/site-apis');
+  },
+  addSiteApi(api: Record<string, unknown>): Promise<{ ok: boolean; total: number }> {
+    return apiClient<{ ok: boolean; total: number }>('/admin/site-apis', {
+      method: 'POST',
+      body: api,
+    });
+  },
+  deleteSiteApi(domain: string): Promise<{ ok: boolean; deleted: number }> {
+    return apiClient<{ ok: boolean; deleted: number }>(
+      `/admin/site-apis/${encodeURIComponent(domain)}`,
+      { method: 'DELETE' },
+    );
   },
 };

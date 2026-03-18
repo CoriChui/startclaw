@@ -1,6 +1,7 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { DeploymentsController } from './deployments.controller.js';
 import { ScreenshotsController } from './screenshots.controller.js';
+import { WebhooksController } from './webhooks.controller.js';
 import { DeploymentsService } from './deployments.service.js';
 import { DockerService } from './docker.service.js';
 import { GatewayService } from './gateway.service.js';
@@ -10,10 +11,11 @@ import { DeploymentHealthCronService } from './deployment-health-cron.service.js
 import { ZeroClawConfigService } from './zeroclaw-config.service.js';
 import { AdminBotModule } from '../admin-bot/admin-bot.module.js';
 import { SkillsModule } from '../skills/skills.module.js';
+import { BillingModule } from '../../billing/billing.module.js';
 
 @Module({
-  imports: [AdminBotModule, SkillsModule],
-  controllers: [DeploymentsController, ScreenshotsController],
+  imports: [AdminBotModule, SkillsModule, forwardRef(() => BillingModule)],
+  controllers: [DeploymentsController, ScreenshotsController, WebhooksController],
   providers: [
     DeploymentsService,
     DockerService,
@@ -23,6 +25,6 @@ import { SkillsModule } from '../skills/skills.module.js';
     DeploymentHealthCronService,
     ZeroClawConfigService,
   ],
-  exports: [DeploymentsService, DockerService, ActivityService],
+  exports: [DeploymentsService, DockerService, ActivityService, TelegramService],
 })
 export class DeploymentsModule {}

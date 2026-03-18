@@ -451,6 +451,7 @@ export class DeploymentsService {
     model: string;
     inputTokens: number;
     outputTokens: number;
+    cachedInputTokens: number;
     durationMs: number;
     toolCalls: {
       tool: string;
@@ -565,10 +566,12 @@ export class DeploymentsService {
       // Aggregate tokens across all LLM iterations
       let inputTokens = 0;
       let outputTokens = 0;
+      let cachedInputTokens = 0;
       let model = 'unknown';
       for (const llm of llmResponses) {
         inputTokens += (llm.payload.input_tokens as number) ?? 0;
         outputTokens += (llm.payload.output_tokens as number) ?? 0;
+        cachedInputTokens += (llm.payload.cached_input_tokens as number) ?? 0;
         model = (llm.model as string) ?? model;
       }
 
@@ -600,6 +603,7 @@ export class DeploymentsService {
         model,
         inputTokens,
         outputTokens,
+        cachedInputTokens,
         durationMs:
           (outbound?.payload.elapsed_ms as number) ??
           (llmResponses[0]?.payload.duration_ms as number) ??
@@ -709,12 +713,18 @@ export class DeploymentsService {
     try {
       const botImage = this.configService.get('zeroclaw.botImage', { infer: true });
       const dataDir = this.configService.get('zeroclaw.dataDir', { infer: true });
+      const { apiKey, provider, model } = this.zeroClawConfigService.resolveProviderConfig(
+        deployment.model,
+      );
       const result = await this.dockerService.createContainer({
         imageName: botImage,
         name: containerName,
         dataDir,
         deploymentId: deployment.id,
         networkName: netName,
+        apiKey,
+        provider,
+        model,
       });
       containerId = result.containerId;
     } catch (error) {
@@ -743,10 +753,12 @@ export class DeploymentsService {
     );
 
     // Set Telegram Mini App menu button on restart (best-effort)
+    // Also delete any webhook set while the bot was stopped (so polling can resume)
     if (deployment.platform === 'TELEGRAM') {
       const plainToken = this.decryptToken(deployment.platformToken);
       const miniAppUrl = `${this.configService.get('frontendUrl', { infer: true })}/miniapp/${deployment.id}`;
       void this.telegramService.setMenuButton(plainToken, 'Sessions', miniAppUrl);
+      void this.telegramService.deleteWebhook(plainToken);
     }
 
     // Container created — stay in DEPLOYING; health cron will flip to RUNNING once bot initializes

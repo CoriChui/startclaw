@@ -1,5 +1,13 @@
 import { useState, type ReactNode } from 'react';
-import { Calendar, ChevronLeft, ChevronRight, ExternalLink, Loader2 } from 'lucide-react';
+import {
+  Calendar,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CreditCard,
+  ExternalLink,
+  Loader2,
+} from 'lucide-react';
 import { AreaChart, Area, Tooltip, ResponsiveContainer, XAxis, YAxis } from 'recharts';
 import type { AuthUserSubscription } from '@startclaw/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -10,6 +18,8 @@ import {
   useUsageHistory,
   useCreateTopupSession,
   useCreatePortalSession,
+  usePaymentMethods,
+  useInstantTopup,
 } from '@/lib/hooks/use-deployments';
 import { SubscriptionBadge } from './subscription-badge';
 
@@ -110,28 +120,62 @@ export function UsageSection({
   const { data: usage } = useDeploymentUsage(deploymentId, monthParam);
   const { data: history, isLoading: historyLoading } = useUsageHistory(deploymentId, monthParam);
   const topupMutation = useCreateTopupSession();
+  const instantTopupMutation = useInstantTopup();
   const portalMutation = useCreatePortalSession();
+  const { data: paymentMethods } = usePaymentMethods();
   const [topupError, setTopupError] = useState<string | null>(null);
+  const [topupSuccess, setTopupSuccess] = useState<number | null>(null);
 
   const showTopUp = !!subscription;
+  const hasCard = paymentMethods && paymentMethods.length > 0;
+  const card = paymentMethods?.[0];
 
   async function handleTopup(amount: 5 | 10 | 20) {
     setTopupError(null);
-    try {
-      const result = await topupMutation.mutateAsync({ amount, deploymentId });
-      window.location.href = result.url;
-    } catch (error) {
-      if (error instanceof ApiClientError) {
-        setTopupError(error.message);
-      } else {
-        setTopupError('Failed to create top-up session. Please try again.');
+    setTopupSuccess(null);
+
+    if (hasCard) {
+      try {
+        await instantTopupMutation.mutateAsync({ amount, deploymentId });
+        setTopupSuccess(amount);
+        setTimeout(() => setTopupSuccess(null), 3000);
+      } catch (error) {
+        if (
+          error instanceof ApiClientError &&
+          error.apiError.errors?.[0]?.code === 'BILLING.PAYMENT_REQUIRES_ACTION'
+        ) {
+          // 3DS required — fall back to checkout redirect
+          try {
+            const result = await topupMutation.mutateAsync({ amount, deploymentId });
+            window.location.href = result.url;
+          } catch {
+            setTopupError('Failed to create top-up session. Please try again.');
+          }
+        } else if (error instanceof ApiClientError) {
+          setTopupError(error.message);
+        } else {
+          setTopupError('Payment failed. Please try again.');
+        }
+      }
+    } else {
+      try {
+        const result = await topupMutation.mutateAsync({ amount, deploymentId });
+        window.location.href = result.url;
+      } catch (error) {
+        if (error instanceof ApiClientError) {
+          setTopupError(error.message);
+        } else {
+          setTopupError('Failed to create top-up session. Please try again.');
+        }
       }
     }
   }
 
   const hasNonZeroCost = history?.some((item) => item.cost > 0);
   const isUnlimited = usage && usage.limitUsd === 0;
-  const baseLimit = usage ? usage.limitUsd - (usage.bonusLimitUsd ?? 0) : 0;
+  const baseLimit = usage
+    ? Math.round((usage.limitUsd - (usage.bonusLimitUsd ?? 0)) * 100) / 100
+    : 0;
 
   return (
     <Card>
@@ -296,18 +340,31 @@ export function UsageSection({
         {/* Top-up buttons */}
         {showTopUp && (
           <div className="pt-2 border-t border-border">
-            <p className="text-xs text-muted-foreground mb-2">Add extra credits</p>
+            <div className="flex items-center justify-between mb-2">
+              <p className="text-xs text-muted-foreground">Add extra credits</p>
+              {card && (
+                <span className="text-[10px] text-muted-foreground flex items-center gap-1">
+                  <CreditCard className="h-3 w-3" />
+                  {card.brand} ****{card.last4}
+                </span>
+              )}
+            </div>
             {topupError && <p className="text-xs text-destructive mb-2">{topupError}</p>}
+            {topupSuccess && (
+              <p className="text-xs text-green-500 mb-2 flex items-center gap-1">
+                <Check className="h-3 w-3" />${topupSuccess} credits added
+              </p>
+            )}
             <div className="flex flex-wrap gap-2">
               {([5, 10, 20] as const).map((amount) => (
                 <Button
                   key={amount}
                   variant="outline"
                   size="sm"
-                  disabled={topupMutation.isPending}
+                  disabled={topupMutation.isPending || instantTopupMutation.isPending}
                   onClick={() => handleTopup(amount)}
                 >
-                  {topupMutation.isPending ? (
+                  {topupMutation.isPending || instantTopupMutation.isPending ? (
                     <Loader2 className="h-3 w-3 animate-spin" />
                   ) : (
                     `+$${amount}`

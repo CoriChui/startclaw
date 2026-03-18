@@ -48,6 +48,8 @@ export interface AppConfig {
     braveApiKey: string;
     composioApiKey: string;
     openrouterApiKey: string;
+    anthropicApiKey: string;
+    moonshotApiKey: string;
     playwrightSidecarToken: string;
     playwrightSidecarUrl: string;
   };
@@ -114,6 +116,8 @@ export const configuration = (): AppConfig => {
       braveApiKey: env.BRAVE_API_KEY ?? '',
       composioApiKey: env.COMPOSIO_API_KEY ?? '',
       openrouterApiKey: env.OPENROUTER_API_KEY ?? '',
+      anthropicApiKey: env.ANTHROPIC_API_KEY ?? '',
+      moonshotApiKey: env.MOONSHOT_API_KEY ?? '',
       playwrightSidecarToken: env.PLAYWRIGHT_SIDECAR_TOKEN ?? '',
       playwrightSidecarUrl: env.PLAYWRIGHT_SIDECAR_URL ?? 'http://playwright:3100',
     },

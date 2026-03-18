@@ -720,6 +720,178 @@ export class BillingService {
     }
   }
 
+  /** List saved payment methods for a user. */
+  async getPaymentMethods(
+    userId: string,
+  ): Promise<{ id: string; brand: string; last4: string; expMonth: number; expYear: number }[]> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user?.stripeCustomerId) return [];
+
+    try {
+      const methods = await this.getStripe().customers.listPaymentMethods(user.stripeCustomerId, {
+        type: 'card',
+        limit: 10,
+      });
+
+      return methods.data.map((pm) => ({
+        id: pm.id,
+        brand: pm.card?.brand ?? 'unknown',
+        last4: pm.card?.last4 ?? '****',
+        expMonth: pm.card?.exp_month ?? 0,
+        expYear: pm.card?.exp_year ?? 0,
+      }));
+    } catch (error) {
+      this.logger.warn(
+        `Failed to list payment methods: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return [];
+    }
+  }
+
+  /** Charge a saved payment method for an instant top-up (no redirect). */
+  async createInstantTopup(
+    userId: string,
+    amount: 5 | 10 | 20,
+    deploymentId: string,
+    meta?: MetaContextDto,
+  ): Promise<void> {
+    // Validate deployment has active subscription
+    const subscription = await this.prisma.subscription.findUnique({
+      where: { deploymentId },
+    });
+    if (!subscription || subscription.userId !== userId) {
+      throw new BadRequestException({
+        errors: [
+          {
+            code: ErrorCodes.BILLING.NO_ACTIVE_SUBSCRIPTION,
+            message: 'No active subscription for this deployment',
+          },
+        ],
+      });
+    }
+    if (subscription.status !== 'active') {
+      throw new BadRequestException({
+        errors: [
+          {
+            code: ErrorCodes.BILLING.SUBSCRIPTION_NOT_ACTIVE,
+            message: 'Subscription is not active',
+          },
+        ],
+      });
+    }
+
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user?.stripeCustomerId) {
+      throw new BadRequestException({
+        errors: [
+          {
+            code: ErrorCodes.BILLING.NO_PAYMENT_METHOD,
+            message: 'No payment method on file',
+          },
+        ],
+      });
+    }
+
+    // Get saved payment methods
+    const methods = await this.getStripe().customers.listPaymentMethods(user.stripeCustomerId, {
+      type: 'card',
+      limit: 1,
+    });
+    const paymentMethod = methods.data[0];
+    if (!paymentMethod) {
+      throw new BadRequestException({
+        errors: [
+          {
+            code: ErrorCodes.BILLING.NO_PAYMENT_METHOD,
+            message: 'No payment method on file. Please add a card first.',
+          },
+        ],
+      });
+    }
+
+    // Create and confirm PaymentIntent server-side
+    const paymentIntent = await this.getStripe().paymentIntents.create({
+      amount: amount * 100,
+      currency: 'usd',
+      customer: user.stripeCustomerId,
+      payment_method: paymentMethod.id,
+      confirm: true,
+      off_session: true,
+      description: `Top-up $${amount} credits`,
+      metadata: { type: 'topup', userId, deploymentId, amount: String(amount) },
+    });
+
+    if (
+      paymentIntent.status === 'requires_action' ||
+      paymentIntent.status === 'requires_confirmation'
+    ) {
+      throw new BadRequestException({
+        errors: [
+          {
+            code: ErrorCodes.BILLING.PAYMENT_REQUIRES_ACTION,
+            message:
+              'Payment requires additional authentication. Please use the standard checkout.',
+          },
+        ],
+      });
+    }
+
+    if (paymentIntent.status !== 'succeeded') {
+      throw new BadRequestException({
+        errors: [{ code: ErrorCodes.BILLING.STRIPE_ERROR, message: 'Payment failed' }],
+      });
+    }
+
+    // Apply top-up credits
+    await this.prisma.subscription.update({
+      where: { deploymentId },
+      data: { bonusLimitUsd: { increment: amount } },
+    });
+
+    this.logger.log(`Instant top-up $${amount} applied to deployment ${deploymentId}`);
+    await this.activityService.logEvent(
+      deploymentId,
+      'TOPUP',
+      `$${amount} top-up credits added (instant)`,
+    );
+
+    // Fire analytics events
+    if (user) {
+      void this.ga4Service.sendPurchaseEvent({
+        clientId: meta?.gaClientId || user.id,
+        userId: user.id,
+        transactionId: paymentIntent.id,
+        valueCents: amount * 100,
+        currency: 'usd',
+        contentName: `topup_$${amount}`,
+        sessionId: meta?.gaSessionId,
+      });
+
+      void this.googleAdsService.uploadClickConversion({
+        gclid: meta?.gclid,
+        email: user.email,
+        transactionId: paymentIntent.id,
+        valueCents: amount * 100,
+        currency: 'usd',
+      });
+    }
+
+    // Auto-restart bot if stopped due to usage limit
+    const deployment = await this.prisma.deployment.findUnique({
+      where: { id: deploymentId },
+    });
+    if (deployment?.status === 'STOPPED') {
+      try {
+        await this.deploymentsService.restart(userId, deploymentId);
+        this.logger.log(`Auto-restarted deployment ${deploymentId} after instant top-up`);
+      } catch (error) {
+        this.logger.warn(
+          `Failed to auto-restart deployment ${deploymentId}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+  }
+
   /** Get the Stripe price ID for a given top-up amount. */
   private getTopupPriceId(amount: 5 | 10 | 20): string {
     const priceMap: Record<number, string> = {

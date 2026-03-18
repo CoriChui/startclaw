@@ -8,6 +8,9 @@ interface CreateContainerOptions {
   dataDir: string;
   deploymentId: string;
   networkName?: string;
+  apiKey?: string;
+  provider?: string;
+  model?: string;
 }
 
 /** Shared Docker network name for API ↔ bot container communication. */
@@ -41,7 +44,13 @@ export class DockerService {
       Image: options.imageName,
       Cmd: ['daemon', '--config-dir', '/zeroclaw-data/.zeroclaw'],
       name: options.name,
-      Env: ['ZEROCLAW_WORKSPACE=/zeroclaw-data/workspace'],
+      Env: [
+        'ZEROCLAW_WORKSPACE=/zeroclaw-data/workspace',
+        'ZEROCLAW_ALLOW_PUBLIC_BIND=true',
+        ...(options.apiKey ? [`API_KEY=${options.apiKey}`] : []),
+        ...(options.provider ? [`ZEROCLAW_PROVIDER=${options.provider}`] : []),
+        ...(options.model ? [`ZEROCLAW_MODEL=${options.model}`] : []),
+      ],
       ExposedPorts: { '42617/tcp': {} },
       HostConfig: {
         Memory: 128 * 1024 * 1024, // 128MB — ZeroClaw Rust binary idles at <5MB
@@ -89,7 +98,12 @@ export class DockerService {
       await container.stop();
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
-      if (!message.includes('is not running') && !message.includes('No such container')) {
+      if (
+        !message.includes('is not running') &&
+        !message.includes('No such container') &&
+        !message.includes('container already stopped') &&
+        !message.includes('(HTTP code 304)')
+      ) {
         throw error;
       }
       this.logger.warn(`Container ${containerId} already stopped or not found`);

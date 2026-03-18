@@ -172,11 +172,34 @@ export interface SessionTurnResponse {
   model: string;
   inputTokens: number;
   outputTokens: number;
+  cachedInputTokens: number;
   durationMs: number;
   toolCalls: SessionToolCall[];
   iterations: number;
   success: boolean;
   inProgress?: boolean;
+}
+
+export interface PaymentMethodInfo {
+  id: string;
+  brand: string;
+  last4: string;
+  expMonth: number;
+  expYear: number;
+}
+
+export interface AdminUserResponse {
+  id: string;
+  email: string;
+  name: string | null;
+  createdAt: string;
+  botCount: number;
+  deployments: {
+    id: string;
+    botName: string;
+    status: string;
+    bonusLimitUsd: number;
+  }[];
 }
 
 export interface AdminDeploymentResponse extends DeploymentResponse {

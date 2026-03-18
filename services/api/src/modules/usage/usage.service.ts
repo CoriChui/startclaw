@@ -8,6 +8,7 @@ import { PricingService, MONTHLY_LIMIT_USD, WARNING_THRESHOLD } from './pricing.
 import { NotificationService } from './notification.service.js';
 import { DockerService } from '../deployments/docker.service.js';
 import { ActivityService } from '../deployments/activity.service.js';
+import { TelegramService } from '../deployments/telegram.service.js';
 
 /**
  * Compute the delta for a single token counter, handling resets independently.
@@ -47,6 +48,7 @@ export class UsageService {
     private readonly notificationService: NotificationService,
     private readonly dockerService: DockerService,
     private readonly activityService: ActivityService,
+    private readonly telegramService: TelegramService,
   ) {}
 
   /** Collect usage for a single deployment by reading its runtime trace. */
@@ -58,15 +60,29 @@ export class UsageService {
 
     if (!deployment || deployment.status !== 'RUNNING') return;
 
+    // Purge stale daily/conversation memories (older than 24h) to prevent
+    // "site X is blocked" memories from poisoning future tool call decisions.
+    this.zeroClawUsageService.purgeStaleMemories(deployment.id);
+
     // Read only NEW token usage since last collection (delta-based, not cumulative)
     const delta = this.zeroClawUsageService.readUsageDelta(deployment.id);
     if (!delta) return;
 
-    // ZeroClaw doesn't report cache breakdowns — estimate using provider mean ratios.
-    // This splits raw input tokens into effective (non-cached) input + estimated cache reads,
-    // giving a more accurate cost than billing all input at the full rate.
-    const { effectiveInputTokens, estimatedCacheReadTokens } =
-      await this.pricingService.estimateCacheTokens(deployment.model, delta.inputTokens);
+    // Use real cache data from ZeroClaw's runtime trace when available,
+    // fall back to provider mean ratio estimates otherwise.
+    let effectiveInputTokens: number;
+    let cacheReadTokens: number;
+    if (delta.cachedInputTokens > 0) {
+      cacheReadTokens = delta.cachedInputTokens;
+      effectiveInputTokens = Math.max(0, delta.inputTokens - delta.cachedInputTokens);
+    } else {
+      const estimated = await this.pricingService.estimateCacheTokens(
+        deployment.model,
+        delta.inputTokens,
+      );
+      effectiveInputTokens = estimated.effectiveInputTokens;
+      cacheReadTokens = estimated.estimatedCacheReadTokens;
+    }
 
     // Get last recorded cumulative totals so we can store updated cumulative values
     const lastRecord = await this.prisma.usageRecord.findFirst({
@@ -76,13 +92,15 @@ export class UsageService {
 
     const cumulativeInput = (lastRecord?.inputTokens ?? 0) + effectiveInputTokens;
     const cumulativeOutput = (lastRecord?.outputTokens ?? 0) + delta.outputTokens;
-    const cumulativeCacheRead = (lastRecord?.cacheReadTokens ?? 0) + estimatedCacheReadTokens;
+    const cumulativeCacheRead = (lastRecord?.cacheReadTokens ?? 0) + cacheReadTokens;
 
     const cost = await this.pricingService.calculateCost(
       deployment.model,
       effectiveInputTokens,
       delta.outputTokens,
-      estimatedCacheReadTokens,
+      cacheReadTokens,
+      0,
+      delta.webRequests,
     );
 
     await this.prisma.usageRecord.create({
@@ -136,11 +154,20 @@ export class UsageService {
         'Bot stopped — usage limit exceeded',
       );
 
-      // Send notification
-      const encKey = this.configService.get('encryptionKey', { infer: true });
-      const plainToken = decrypt(deployment.platformToken, encKey);
-      const message = `Your bot has been stopped because it exceeded the monthly AI usage limit of $${effectiveLimit}. Current usage: $${monthlyUsage.estimatedCostUsd.toFixed(2)}. The limit resets at the start of your next billing period. You can purchase top-up credits to resume.`;
-      await this.sendNotification(deployment.platform, plainToken, deployment.volumePath, message);
+      // Set webhook so the API intercepts incoming messages and replies with a system message
+      if (deployment.platform === 'TELEGRAM') {
+        const encKey = this.configService.get('encryptionKey', { infer: true });
+        const plainToken = decrypt(deployment.platformToken, encKey);
+        const webhookUrl = this.telegramService.buildWebhookUrl(deploymentId);
+        try {
+          await this.telegramService.setWebhook(plainToken, webhookUrl);
+          this.logger.log(`Set webhook for stopped bot ${deploymentId} to intercept messages`);
+        } catch (error) {
+          this.logger.warn(
+            `Failed to set webhook for stopped bot ${deploymentId}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
     } else if (monthlyUsage.estimatedCostUsd >= warningAmount) {
       // Debounce: skip if a warning was sent recently for this deployment (check DB, survives restarts)
       const cooldownCutoff = new Date(Date.now() - WARNING_COOLDOWN_MS);

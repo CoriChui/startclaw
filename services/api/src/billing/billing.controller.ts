@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Post, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { RawBodyRequest } from '@nestjs/common';
 import type { Request } from 'express';
@@ -12,6 +12,8 @@ import { CreateCheckoutDto } from './dto/create-checkout.dto.js';
 import { CreateTopupDto } from './dto/create-topup.dto.js';
 import { CheckoutResponseDto } from './dto/checkout-response.dto.js';
 import { PortalResponseDto } from './dto/portal-response.dto.js';
+import { PaymentMethodResponseDto } from './dto/payment-method-response.dto.js';
+import { InstantTopupResponseDto } from './dto/instant-topup-response.dto.js';
 
 @ApiTags('billing')
 @Controller('billing')
@@ -94,6 +96,41 @@ export class BillingController {
   async createPortal(@CurrentUser() user: User): Promise<ApiResponseDto<PortalResponseDto>> {
     const url = await this.billingService.createPortalSession(user.id);
     return ApiResponseDto.ok(PortalResponseDto.fromUrl(url));
+  }
+
+  @Get('payment-methods')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'List saved payment methods' })
+  @ApiResponse({ status: 200, type: [PaymentMethodResponseDto] })
+  @ApiResponse({ status: 401 })
+  async getPaymentMethods(
+    @CurrentUser() user: User,
+  ): Promise<ApiResponseDto<PaymentMethodResponseDto[]>> {
+    const methods = await this.billingService.getPaymentMethods(user.id);
+    return ApiResponseDto.ok(methods);
+  }
+
+  @Post('topup/instant')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Instant top-up using saved payment method' })
+  @ApiResponse({ status: 201, type: InstantTopupResponseDto })
+  @ApiResponse({ status: 400 })
+  @ApiResponse({ status: 401 })
+  async createInstantTopup(
+    @Body() dto: CreateTopupDto,
+    @CurrentUser() user: User,
+  ): Promise<ApiResponseDto<InstantTopupResponseDto>> {
+    await this.billingService.createInstantTopup(user.id, dto.amount, dto.deploymentId, {
+      gaClientId: dto.gaClientId,
+      gaSessionId: dto.gaSessionId,
+      gclid: dto.gclid,
+    });
+    const response = new InstantTopupResponseDto();
+    response.charged = true;
+    response.amount = dto.amount;
+    return ApiResponseDto.ok(response);
   }
 
   @Post('webhook')

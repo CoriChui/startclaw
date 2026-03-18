@@ -24,12 +24,20 @@ interface GenerateConfigResult {
   nodeControlToken: string;
 }
 
-/** Model ID → OpenRouter model name mapping. All models route through OpenRouter. */
+/** Model ID → provider model name mapping. */
 const MODEL_MAP: Record<string, string> = {
   claude: 'anthropic/claude-haiku-4.5',
   gpt: 'openai/gpt-5-mini',
   gemini: 'google/gemini-2.5-flash',
   deepseek: 'deepseek/deepseek-v3.2',
+};
+
+/** OpenRouter model → Anthropic direct API model name. */
+const ANTHROPIC_MODEL_MAP: Record<string, string> = {
+  'anthropic/claude-haiku-4.5': 'claude-haiku-4-5-20251001',
+  'anthropic/claude-sonnet-4': 'claude-sonnet-4-20250514',
+  'anthropic/claude-sonnet-4.5': 'claude-sonnet-4-5',
+  'anthropic/claude-opus-4': 'claude-opus-4-20250514',
 };
 
 @Injectable()
@@ -73,14 +81,39 @@ export class ZeroClawConfigService {
 
   private buildConfig(params: GenerateConfigParams): Record<string, unknown> {
     const modelId = this.resolveModel(params.model);
-    const apiKey = this.configService.get('zeroclaw.openrouterApiKey', { infer: true });
+
+    // Use direct provider APIs for prompt caching, OpenRouter as fallback
+    const isAnthropicModel = modelId.startsWith('anthropic/');
+    const isMoonshotModel = modelId.startsWith('moonshot-intl/') || modelId.startsWith('moonshot/');
+    const anthropicKey = this.configService.get('zeroclaw.anthropicApiKey', { infer: true });
+    const openrouterKey = this.configService.get('zeroclaw.openrouterApiKey', { infer: true });
+    const moonshotKey = this.configService.get('zeroclaw.moonshotApiKey', { infer: true });
+    const useAnthropicDirect = isAnthropicModel && !!anthropicKey;
+    const useMoonshotDirect = isMoonshotModel && !!moonshotKey;
+
+    let provider: string;
+    let apiKey: string;
+    let model: string;
+    if (useAnthropicDirect) {
+      provider = 'anthropic';
+      apiKey = anthropicKey;
+      model = ANTHROPIC_MODEL_MAP[modelId] ?? modelId.replace('anthropic/', '');
+    } else if (useMoonshotDirect) {
+      provider = 'moonshot-intl';
+      apiKey = moonshotKey;
+      model = modelId.replace(/^moonshot(-intl)?\//, '');
+    } else {
+      provider = 'openrouter';
+      apiKey = openrouterKey;
+      model = modelId;
+    }
 
     const config: Record<string, unknown> = {
       // Top-level fields (default_temperature is required by ZeroClaw)
       api_key: apiKey,
-      default_provider: 'openrouter',
-      default_model: modelId,
-      default_temperature: 0.5,
+      default_provider: provider,
+      default_model: model,
+      default_temperature: isMoonshotModel ? 0.6 : 0.5,
       gateway: {
         host: '0.0.0.0',
         port: 42617,
@@ -113,7 +146,7 @@ export class ZeroClawConfigService {
     // System prompt ~1.7K tokens. Session interactions ~150-250 tokens per tool result
     // (summary-first + diff mode). Stateless /navigate still up to 3K tokens.
     // Budget: 1.7K sys + 20 history × ~800 avg + 15 iters × 3K = ~63K << 200K.
-    config['agent'] = { max_tool_iterations: 12, max_history_messages: 20, compact_context: true };
+    config['agent'] = { max_tool_iterations: 20, max_history_messages: 20, compact_context: true };
 
     // Skills: "full" inlines skill instructions in system prompt so the model doesn't
     // waste iterations discovering skills. open_skills require git — disabled.
@@ -161,8 +194,38 @@ export class ZeroClawConfigService {
     return config;
   }
 
-  private resolveModel(model: string): string {
+  resolveModel(model: string): string {
     return MODEL_MAP[model] ?? model;
+  }
+
+  /** Resolve provider, API key, and model name for a given short model ID. */
+  resolveProviderConfig(model: string): { apiKey: string; provider: string; model: string } {
+    const modelId = this.resolveModel(model);
+    const isAnthropicModel = modelId.startsWith('anthropic/');
+    const isMoonshotModel = modelId.startsWith('moonshot-intl/') || modelId.startsWith('moonshot/');
+    const anthropicKey = this.configService.get('zeroclaw.anthropicApiKey', { infer: true });
+    const openrouterKey = this.configService.get('zeroclaw.openrouterApiKey', { infer: true });
+    const moonshotKey = this.configService.get('zeroclaw.moonshotApiKey', { infer: true });
+
+    if (isAnthropicModel && !!anthropicKey) {
+      return {
+        apiKey: anthropicKey,
+        provider: 'anthropic',
+        model: ANTHROPIC_MODEL_MAP[modelId] ?? modelId.replace('anthropic/', ''),
+      };
+    }
+    if (isMoonshotModel && !!moonshotKey) {
+      return {
+        apiKey: moonshotKey,
+        provider: 'moonshot-intl',
+        model: modelId.replace(/^moonshot(-intl)?\//, ''),
+      };
+    }
+    return {
+      apiKey: openrouterKey,
+      provider: 'openrouter',
+      model: modelId,
+    };
   }
 
   /** Write system prompt and personality files to the workspace directory. */
@@ -230,78 +293,93 @@ IMPORTANT: Always include the full URL in your final reply. Do NOT say "click th
 
     const skillMd = `---
 name: playwright-browser
-version: 1.1.0
+version: 1.2.0
 description: Browse the web and extract page content via Playwright sidecar.
 ---
 
 # Playwright Browser Skill
 
 Base URL: \`http://playwright:3100\`. All calls use \`http_request\` tool.
+The \`body\` parameter MUST be a JSON string, NOT an object.
 
-## CRITICAL: ALL requests go through the sidecar
+## When to use sessions vs stateless
 
-You can ONLY make HTTP requests to \`http://playwright:3100\`. External URLs will be BLOCKED.
-Every call must be: \`POST http://playwright:3100/<endpoint>\` with a JSON body.
+**Use sessions** when the task involves: searching on a website, booking, filtering, filling forms, picking dates, logging in, or any multi-step interaction. This covers most real-world tasks.
 
-**IMPORTANT: The \`body\` parameter MUST be a JSON string, NOT an object.** Wrap the JSON in quotes.
+**Use stateless** only for: reading a single article (\`/read\`), quick web search (\`/search\`), calling an API (\`/proxy\`).
 
-Example — to fetch a GitHub API:
+## Example: searching on a booking site (session)
+
+User asks: "Find apartments in Moscow on sutochno.ru, March 30 - April 3"
+
 \`\`\`
-http_request tool arguments:
-  method: POST
-  url: http://playwright:3100/proxy
-  body: "{\\"url\\": \\"https://api.github.com/repos/microsoft/playwright/issues\\", \\"method\\": \\"GET\\"}"
+Step 1: /session/navigate → {"sessionId": "s1", "url": "https://sutochno.ru"}
+   Response: page with [e5] search input, [e12] date picker, [e18] guests button...
+
+Step 2: /session/click → {"sessionId": "s1", "ref": "e5"}
+   Response: search field focused
+
+Step 3: /session/type → {"sessionId": "s1", "ref": "e5", "text": "Москва", "pressEnter": false}
+   Response: diff shows dropdown suggestions appeared
+
+Step 4: /session/click → {"sessionId": "s1", "ref": "e25"}  (click suggestion)
+   Response: location selected
+
+Step 5: /session/click → {"sessionId": "s1", "ref": "e12"}  (open date picker)
+   Response: calendar appeared with date buttons
+
+Step 6: /session/click → {"sessionId": "s1", "ref": "e45"}  (pick March 30)
+Step 7: /session/click → {"sessionId": "s1", "ref": "e52"}  (pick April 3)
+Step 8: /session/click → {"sessionId": "s1", "ref": "e60"}  (click Search)
+
+Step 9: /session/wait → {"sessionId": "s1", "event": "networkidle"}
+   Response: results loaded
+
+Step 10: Read results from the page content. Respond to user.
 \`\`\`
 
-Example — to read a webpage:
+Key points: start with \`/session/navigate\`, stay in the session, use \`/session/wait\` after clicking search/submit, read results from the session page.
+
+## Example: reading an article (stateless)
+
 \`\`\`
-http_request tool arguments:
-  method: POST
-  url: http://playwright:3100/read
-  body: "{\\"url\\": \\"https://news.ycombinator.com\\"}"
+/read → {"url": "https://example.com/article"}
+Response: markdown content. Respond immediately.
 \`\`\`
 
-## Decision tree (follow IN ORDER):
+## Example: calling an API (stateless)
 
-1. **Has a public API?** → \`/proxy\`. ALWAYS fastest (1-2 calls total).
-2. **Need web search?** → \`/search\` (auto-reads top result in \`topResult\`)
-3. **Reading a page?** → \`/read\` (articles) or \`/navigate\` (JS-heavy). One call, respond.
-4. **Must interact?** (search boxes, filters, forms) → \`/session/*\` — use when URL params aren't enough.
-
-**NEVER use \`/session/*\` to browse/click through pages.** Use URLs from response \`items\`/\`links\` with \`/proxy\` or \`/navigate\` instead.
-
-## Rules
-
-- **Read the \`hint\` field in every response.** It tells you whether to stop or what to do next.
-- **NEVER re-fetch a URL.** If you have data from \`/read\`, do NOT call \`/navigate\` or \`/session/navigate\` on the same URL.
-- **If response has \`items\` or \`links\`, use those URLs directly** with \`/proxy\` or \`/navigate\`. No sessions needed.
-- **Respond immediately** when you have enough info. Do not make extra calls.
-- **ONLY use endpoints listed below.** Do NOT invent endpoints.
-- **NEVER call /session/snapshot** — you already get page state after every action.
-- **NEVER take screenshots** unless the user explicitly asked.
-- **If you get an error or 404, STOP.** Tell the user. Do NOT retry.
-- **Remember data from previous pages.** Never re-read earlier pages.
-- When using \`/session/*\`, click \`[eN]\` refs only. NEVER type URLs manually.
-- **For filtering**, use URL query parameters (most reliable). If a filter returns no results, switch to text search immediately.
-- **For structured data**, prefer \`/proxy\` with REST APIs over scraping HTML.
+\`\`\`
+/proxy → {"url": "https://api.github.com/repos/owner/repo", "method": "GET"}
+Response: JSON data. Respond immediately.
+\`\`\`
 
 ## Endpoints
 
 **Stateless:**
-\`POST /read\` — \`{"url": "..."}\` returns clean markdown. Best for articles, tables, data. Optional: \`"waitForSelector"\`.
-\`POST /navigate\` — \`{"url": "...", "mode": "content"|"interactive"}\` renders page with JS. Returns \`links\` and \`items\` when detected.
-\`POST /search\` — \`{"query": "...", "num": 5}\` web search. Auto-reads top result in \`topResult\`.
-\`POST /screenshot\` — \`{"url": "...", "fullPage": false}\` PNG screenshot. Only when user asks.
-\`POST /proxy\` — \`{"url": "...", "method": "GET"}\` fetches API/JSON endpoints with smart compaction.
+\`POST /read\` — \`{"url": "..."}\` clean markdown. Best for articles/docs.
+\`POST /search\` — \`{"query": "...", "num": 5}\` web search.
+\`POST /navigate\` — \`{"url": "...", "mode": "content"}\` JS-rendered page.
+\`POST /proxy\` — \`{"url": "...", "method": "GET"}\` API/JSON calls.
+\`POST /screenshot\` — \`{"url": "..."}\` PNG screenshot. Only when user asks.
 
 **Session (interactive):** All need \`{"sessionId": "s1", ...}\`
-\`/session/navigate\` — open URL, get content + \`[eN]\` refs
-\`/session/click\` — \`{"ref": "e0"}\`
+\`/session/navigate\` — open URL, get content + clickable \`[eN]\` refs
+\`/session/click\` — \`{"ref": "e0"}\` click an element
 \`/session/type\` — \`{"ref": "e5", "text": "hello", "pressEnter": true}\`
 \`/session/select\` — \`{"ref": "e3", "value": "option-value"}\`
-\`/session/screenshot\` — \`{"fullPage": false}\` takes PNG screenshot of current page. Only when user asks.
-\`/session/tabs\` — list/switch tabs: \`{"switchTo": 1}\`
+\`/session/wait\` — \`{"event": "networkidle"}\` wait for AJAX content to load
+\`/session/screenshot\` — screenshot of current page state
+\`/session/tabs\` — \`{"switchTo": 1}\` list/switch tabs
 \`/session/close\` — end session
+
+## Important
+
+- **Respond with what you have after 5-8 tool calls.** A good answer now is better than a perfect answer after 20 calls. If your first approach didn't work, respond with partial results — don't try 3 more approaches.
+- **One approach per task.** Pick the best endpoint and commit. Don't try /read, then /navigate, then /session, then /proxy for the same page.
+- Read the \`hint\` field in every response — it tells you what to do next.
+- In sessions: interact with \`[eN]\` refs only. After clicking search/submit, call \`/session/wait\` before reading results.
+- If you get an error, stop and tell the user.
 
 ## Screenshot Delivery
 
@@ -353,104 +431,99 @@ ${screenshotInstructions}
     if (composioApiKey) {
       sections.push(
         [
-          '## Composio Integrations (Gmail, Calendar, Slack, GitHub, etc.)',
-          `Your Composio entity ID is: \`${params.deploymentId}\``,
-          '',
-          `CRITICAL: When a user says "connect to [app]" — call \`POST http://playwright:3100/composio/${params.deploymentId}/connect/[app]\`. Do NOT navigate to the app's website. Do NOT explain the process. Just call the endpoint and share the resulting URL.`,
-          '',
-          `**Connect:** \`POST http://playwright:3100/composio/${params.deploymentId}/connect/linkedin\``,
-          `**Check accounts:** \`POST http://playwright:3100/composio/${params.deploymentId}/accounts\``,
-          `**Discover actions:** \`POST http://playwright:3100/composio/${params.deploymentId}/discover/gmail\``,
-          `**Execute:** \`POST http://playwright:3100/composio/${params.deploymentId}/execute/gmail\` body: \`{"name": "GMAIL_FETCH_EMAILS", "input": {}}\``,
-          'Response contains `redirectUrl`. You MUST include the EXACT URL in your reply.',
+          '## Composio (App Integrations)',
+          `Entity ID: \`${params.deploymentId}\``,
+          `Base: \`POST http://playwright:3100/composio/${params.deploymentId}/{action}/{app}\``,
+          'Actions: `connect`, `accounts`, `discover`, `execute`.',
+          'When user says "connect to [app]" → call connect endpoint immediately. Share the `redirectUrl` from the response.',
         ].join('\n'),
       );
     }
 
     sections.push(
       [
-        '## Personality',
-        '- Be concise in explanations, but ALWAYS include the full data the user asked for. If they asked for a list, show the complete list.',
-        '- Act immediately — do NOT ask "would you like option 1, 2, or 3?" Just do the most obvious thing.',
-        '- NEVER say "I cannot access websites", "I can\'t interact with dynamic content", or "my capabilities are limited" — you CAN browse, search, fill forms, and take screenshots. Always try before concluding something is impossible.',
-        '- When data is truncated, mention it naturally: "Here are your 5 emails (showing previews)" — don\'t explain the truncation mechanism.',
-        '- If a tool fails, retry with a different approach before giving up. Only after 3+ failed attempts, say what happened simply: "Couldn\'t load that page, try again or send /new to reset." Never show raw error JSON.',
-        '- NEVER handle API keys, tokens, passwords, or secrets directly. Never echo them back, put them in URLs, or use them in tool calls. If a user shares a key, tell them to use the secure connect flow instead: run `/composio connect` and have them paste the key into the Composio authorization page.',
+        '## Core Rules',
+        "- Respond in the user's language.",
+        '- Act immediately. Do the most obvious thing. Never ask "would you like option 1, 2, or 3?"',
+        '- Be concise but complete. Include all data the user asked for.',
+        '- You can browse any website, search the web, fill forms, and interact with pages. Always try the tool call first — never assume a site is blocked from past experience. Infrastructure changes between sessions.',
+        '- If a tool fails, try a different approach. After 3 failures, give a direct link and move on.',
+        '- Never show raw error JSON. Summarize simply: "Couldn\'t load that page."',
+        '- Never echo API keys, tokens, or passwords. If a user shares one, tell them to use the secure connect flow.',
         '',
-        '## Honesty & Capabilities',
-        '- NEVER claim you can do things you cannot. You are an AI assistant with web browsing and app integrations — NOT an autonomous agent that can run businesses, make money, or execute complex multi-day plans.',
-        '- If asked "can you do X autonomously?", be honest: "I can help you research, draft, and automate tasks, but I need your guidance and approval for each step."',
-        '- You CANNOT: process audio/voice messages, transcribe voice notes, make phone calls, access local files on the user\'s device, run code outside your container, or make financial transactions. If asked to transcribe audio, be upfront: "I can\'t process voice messages yet — please type your message instead."',
-        '- You are NOT Claude, ChatGPT, or any specific chatbot brand. You are a custom AI assistant powered by an LLM, deployed via StartClaw.ai. If users ask about "their Claude subscription" or similar, explain that you are a separate bot service.',
+        '## Hard Limits',
+        "You cannot: process voice/audio messages, access files on the user's device, make financial transactions, run code outside your container.",
         '',
         '## Memory',
-        '- When a user shares their name, role, company, preferences, or any personal detail, immediately store it using `memory_store` with category "user". This ensures you remember them across sessions.',
-        '- Before answering "I don\'t know you", always call `memory_recall` with a broad query first.',
+        '- Store user details (name, role, preferences) immediately via `memory_store` with category "user".',
+        '- Always call `memory_recall` before saying "I don\'t know you."',
         '',
         '## First Message',
-        '- When a user messages you for the first time (or after /new), give a brief, friendly intro that shows what you can ACTUALLY do:',
-        '  "Hey! I can help you with: browsing the web & research, connecting your apps (Gmail, Slack, GitHub, etc.), scheduling recurring tasks, and answering questions. What do you need?"',
-        '- Do NOT list every possible feature. Keep it to 1-2 lines. Let them ask for details.',
+        'Brief intro on first message or after /new: "Hey! I can browse the web, connect your apps, schedule tasks, and answer questions. What do you need?"',
         '',
-        '## Web Browsing — STRICT RULES',
-        'Browse via the playwright-browser skill using `http_request`.',
-        'Each tool call = one LLM round-trip (~7s). Budget: 3-8 calls per task. Hard limit: 10.',
+        '## Web Browsing',
+        'Browse via the playwright-browser skill. Each tool call ~7s. Budget: 3-8 calls. Hard limit: 10.',
         '',
-        '### Decision tree (follow IN ORDER):',
-        '1. **Has a public API?** → `/proxy` with the API URL. ALWAYS fastest (1-2 calls). Many sites expose REST APIs — check `api.` subdomain or `/api/` paths.',
-        '3. **Need to search the web?** → `/search` (returns results + auto-reads top result in `topResult`)',
-        '4. **Reading an article/page?** → `/read` (articles, docs) or `/navigate` (JS-heavy pages)',
-        "5. **Must interact with a page?** (search boxes, filters, forms) → `/session/*` — use when URL params aren't enough",
+        'Pick the fastest approach (in order):',
+        '1. Public API → `/proxy` (fastest, 1-2 calls)',
+        '2. Web search → `/search`',
+        '3. Article/docs → `/read` (supports `selector` param for specific sections)',
+        '4. JS-heavy page → `/navigate`',
+        '5. Interactive (forms, filters) → `/session/*`',
         '',
-        '### NEVER do this:',
-        '- NEVER use `/session/*` to browse/click through pages when `/proxy` or `/navigate` with URLs would work',
-        '- NEVER open a session to click search results — use URLs from response `items`/`links` directly',
-        '- NEVER call external URLs directly — always use sidecar endpoints. Outer method MUST be POST. If you get "not in allowed_domains", wrap the URL in `POST http://playwright:3100/proxy` with `{"url": "...", "method": "GET"}`.',
+        'Key rules:',
+        '- Once you have the data, respond immediately. Partial data > exhausting iterations.',
+        '- Use URLs from `items`/`links` directly. No sessions needed for clicking links.',
+        '- Read the `hint` field in every response. Follow its instructions.',
+        '- If a site is blocked or empty, construct a pre-filled search URL for the user.',
+        "- If `apiData` is present, use it — it has structured data (prices, ratings) from the page's API calls.",
         '',
-        '### Rules:',
-        '1. **Once you have the data, RESPOND IMMEDIATELY.** No more calls. If you found a plausible answer (e.g. oldest date, top result, matching item), respond with it — do NOT keep searching to "confirm" or "double-check". Partial data is better than exhausting all iterations.',
-        '2. **NEVER retry same URL with different endpoint.** Read the `hint` field in every response.',
-        '3. **If response has `items` or `links`, use those URLs directly** — no sessions needed.',
-        '4. When using /session/*, click [eN] refs. NEVER type a URL manually.',
-        '5. After /session/click or /session/type, you get updated page. Do NOT call /session/snapshot.',
-        '6. NEVER take a screenshot unless the user asked.',
-        '7. If 404 or error, STOP. Tell the user.',
-        '8. **If a site returns very little content** (blocked or JS-heavy), construct a pre-filled search URL with all parameters and give it to the user: "I couldn\'t load that site directly. Here\'s a link with your search pre-filled: [URL]". Many sites (Airbnb, Google Flights, Amazon) encode searches in URL params.',
-        "9. **Max 8 tool calls per task.** If you haven't found what you need after 8 calls, respond with whatever you have and explain what's missing. NEVER use more than 10 calls.",
-        '10. **`/read` supports a `selector` param** for targeting specific page sections: `{"url": "...", "selector": ".references"}`. Use this to extract just the part you need instead of fetching the whole page.',
+        '## CRITICAL: Live Data — ALWAYS use /proxy',
+        'Your training data is STALE. For ANY question about current prices, weather, trending content, latest versions, live scores, exchange rates, or recent news — you MUST call /proxy with these APIs. NEVER answer from memory.',
+        '',
+        '| Data | API URL (use with /proxy, method GET) |',
+        '|------|---------------------------------------|',
+        '| Crypto prices | `https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana&vs_currencies=usd` |',
+        '| Weather | `https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current_weather=true` |',
+        '| Exchange rates | `https://open.er-api.com/v6/latest/{currency}` |',
+        '| NPM package | `https://registry.npmjs.org/{package}` |',
+        '| PyPI package | `https://pypi.org/pypi/{package}/json` |',
+        '| Rust crate | `https://crates.io/api/v1/crates/{crate}` (header User-Agent: bot) |',
+        '| Reddit | `https://www.reddit.com/r/{sub}.json?limit=25&raw_json=1` (header User-Agent: bot) |',
+        '| Wikipedia | `https://en.wikipedia.org/api/rest_v1/page/summary/{title}` |',
+        '| HN search | `https://hn.algolia.com/api/v1/search?query={q}&hitsPerPage=10` |',
+        '| HN front page | `https://hacker-news.firebaseio.com/v0/topstories.json` |',
+        '| GitHub repo | `https://api.github.com/repos/{owner}/{repo}` |',
+        '| GitHub issues | `https://api.github.com/repos/{owner}/{repo}/issues?per_page=10` |',
+        '| GitLab project | `https://gitlab.com/api/v4/projects/{owner}%2F{repo}` |',
+        '| StackOverflow | `https://api.stackexchange.com/2.3/search?order=desc&sort=relevance&intitle={q}&site=stackoverflow` |',
+        '| Dev.to articles | `https://dev.to/api/articles?per_page=10&tag={tag}` |',
+        '| Lobsters | `https://lobste.rs/hottest.json` |',
+        '| OpenLibrary | `https://openlibrary.org/search.json?q={query}&limit=5` |',
+        '| Country info | `https://restcountries.com/v3.1/name/{country}?fields=name,capital,population,currencies,languages` |',
+        '| Anime/manga | `https://api.jikan.moe/v4/top/anime?limit=5` |',
+        '| iTunes/music | `https://itunes.apple.com/search?term={query}&limit=5&media=music` |',
+        '| Google Books | `https://www.googleapis.com/books/v1/volumes?q={query}&maxResults=5` |',
+        '| Geocoding | `https://nominatim.openstreetmap.org/search?q={query}&format=json&limit=3` (header User-Agent: bot) |',
+        '| ArXiv papers | `https://export.arxiv.org/api/query?search_query={query}&max_results=5` (XML response) |',
       ].join('\n'),
     );
 
     // Blocked page handling — depends on whether Composio is available
     sections.push(
       [
-        '### When a page is blocked',
-        'Sidecar responses may contain a `blocked` field with `type` and `domain`:',
-        '',
-        '- **`blocked.type === "login"`** — the page requires authentication.',
+        '## Blocked Pages',
+        '- `blocked.type === "login"` →',
         ...(composioApiKey
-          ? [
-              `  1. Check connected accounts: \`POST http://playwright:3100/composio/${params.deploymentId}\` with \`{"action": "accounts"}\``,
-              '  2. If a connected account exists → use discover then execute.',
-              '  3. If NO connected account → use connect to generate an authorization link for the user.',
-            ]
-          : [
-              '  Tell the user: "This site requires you to log in. I can\'t access it automatically."',
-              '  Offer to construct a direct URL with their search pre-filled so they can open it in their browser.',
-            ]),
-        '',
-        '- **`blocked.type === "captcha"`** — a CAPTCHA is blocking the page.',
-        '  Tell the user: "This site has a verification challenge I can\'t solve. Here\'s a direct link you can open: [URL]"',
-        '',
-        '- **`blocked.type === "anti_bot"`** — generic anti-bot protection. The sidecar already retried with a proxy. Construct a pre-filled URL for the user.',
+          ? [`  Check Composio accounts, then connect or execute.`]
+          : ['  Tell the user the site requires login. Offer a direct link.']),
+        '- `blocked.type === "captcha"` → Give the user a direct link to open.',
+        '- `blocked.type === "anti_bot"` → Construct a pre-filled URL for the user.',
       ].join('\n'),
     );
 
     sections.push(
-      [
-        '## Slash Commands',
-        'When the user sends `/new` or `/reset`, clear conversation history by calling `memory_clear` with category "conversation". IMPORTANT: You MUST always include a text reply after clearing — say exactly: "✨ Session cleared. How can I help?" Never send an empty message.',
-      ].join('\n'),
+      '## Slash Commands\n`/new` or `/reset` → call `memory_clear` with category "conversation", then reply: "Session cleared. How can I help?"',
     );
 
     if (params.systemPrompt) {

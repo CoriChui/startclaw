@@ -60,6 +60,8 @@ export type {
   UsageHistoryItem,
   ModelInfo,
   PromptTemplateResponse,
+  PaymentMethodInfo,
+  AdminUserResponse,
   AdminDeploymentResponse,
   SkillInfo,
   InstallSkillRequest,

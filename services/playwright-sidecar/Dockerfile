@@ -9,7 +9,7 @@ RUN npm install
 # Install Patchright's patched Chromium (anti-detection)
 RUN npx patchright install chromium
 
-COPY server.js .
+COPY server.js site-apis.json ./
 
 ENV PORT=3100
 ENV CONCURRENT=5

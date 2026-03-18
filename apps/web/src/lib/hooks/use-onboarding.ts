@@ -11,7 +11,8 @@ export function useOnboarding() {
   const isAdmin = user?.role === 'ADMIN';
   const showOnboarding =
     !isLoading &&
-    (isAdmin || user?.activeSubscriptionCount === 0) &&
+    !isAdmin &&
+    user?.activeSubscriptionCount === 0 &&
     Array.isArray(deployments) &&
     deployments.length === 0;
 

@@ -28,6 +28,9 @@ export class SessionTurnResponseDto implements SessionTurnResponse {
   outputTokens!: number;
 
   @ApiProperty()
+  cachedInputTokens!: number;
+
+  @ApiProperty()
   durationMs!: number;
 
   @ApiProperty()
@@ -52,6 +55,7 @@ export class SessionTurnResponseDto implements SessionTurnResponse {
     dto.model = turn.model;
     dto.inputTokens = turn.inputTokens;
     dto.outputTokens = turn.outputTokens;
+    dto.cachedInputTokens = 0;
     dto.durationMs = turn.durationMs;
     dto.toolCalls = turn.toolCalls as unknown as SessionToolCall[];
     dto.iterations = turn.iterations;
@@ -68,6 +72,7 @@ export class SessionTurnResponseDto implements SessionTurnResponse {
     model: string;
     inputTokens: number;
     outputTokens: number;
+    cachedInputTokens?: number;
     durationMs: number;
     toolCalls: SessionToolCall[];
     iterations: number;
@@ -83,6 +88,7 @@ export class SessionTurnResponseDto implements SessionTurnResponse {
     dto.model = turn.model;
     dto.inputTokens = turn.inputTokens;
     dto.outputTokens = turn.outputTokens;
+    dto.cachedInputTokens = turn.cachedInputTokens ?? 0;
     dto.durationMs = turn.durationMs;
     dto.toolCalls = turn.toolCalls;
     dto.iterations = turn.iterations;

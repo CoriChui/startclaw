@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { adminApi } from '@/lib/api-client';
 
 const ADMIN_DEPLOYMENTS_KEY = ['admin', 'deployments'] as const;
+const ADMIN_USERS_KEY = ['admin', 'users'] as const;
 const POLL_INTERVAL = 15_000;
 
 export function useAdminDeployments() {
@@ -42,12 +43,68 @@ export function useAdminDeleteDeployment() {
   });
 }
 
+export function useAdminUsers() {
+  return useQuery({
+    queryKey: ADMIN_USERS_KEY,
+    queryFn: () => adminApi.listUsers(),
+    refetchInterval: POLL_INTERVAL,
+  });
+}
+
+export function useAdminSetBonusCredits() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      deploymentId,
+      bonusLimitUsd,
+    }: {
+      deploymentId: string;
+      bonusLimitUsd: number;
+    }) => adminApi.setBonusCredits(deploymentId, bonusLimitUsd),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ADMIN_USERS_KEY });
+      void queryClient.invalidateQueries({ queryKey: ADMIN_DEPLOYMENTS_KEY });
+    },
+  });
+}
+
 export function useAdminRefreshAllConfigs() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => adminApi.refreshAllConfigs(),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ADMIN_DEPLOYMENTS_KEY });
+    },
+  });
+}
+
+// ── Site APIs ──────────────────────────────────────────────────────
+
+const ADMIN_SITE_APIS_KEY = ['admin', 'site-apis'] as const;
+
+export function useAdminSiteApis() {
+  return useQuery({
+    queryKey: ADMIN_SITE_APIS_KEY,
+    queryFn: () => adminApi.listSiteApis(),
+  });
+}
+
+export function useAdminAddSiteApi() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (api: Record<string, unknown>) => adminApi.addSiteApi(api),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ADMIN_SITE_APIS_KEY });
+    },
+  });
+}
+
+export function useAdminDeleteSiteApi() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (domain: string) => adminApi.deleteSiteApi(domain),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ADMIN_SITE_APIS_KEY });
     },
   });
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Bot, Check, CheckCircle2, ChevronDown, CreditCard, Loader2 } from 'lucide-react';
+import { Bot, Check, CheckCircle2, CreditCard, Loader2 } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import {
@@ -33,7 +33,7 @@ const deployFormSchema = z
     platformToken: z.string().min(1, 'Token is required'),
     slackAppToken: z.string().optional().or(z.literal('')),
     whatsappPhoneNumberId: z.string().optional().or(z.literal('')),
-    model: z.enum(['claude', 'gpt', 'gemini', 'deepseek'], { required_error: 'Select a model' }),
+    model: z.string().min(1),
     systemPrompt: z.string().max(4000).optional().or(z.literal('')),
     ownerChatId: z.string().optional().or(z.literal('')),
   })
@@ -203,7 +203,7 @@ export function DeployForm({
 
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [guideOpen, setGuideOpen] = useState(false);
+
   const submittingRef = useRef(false);
 
   // WhatsApp Embedded Signup state
@@ -385,7 +385,15 @@ export function DeployForm({
         ];
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col min-h-0 flex-1">
+    <form
+      onSubmit={handleSubmit(onSubmit)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && (e.target as HTMLElement).tagName !== 'TEXTAREA') {
+          e.preventDefault();
+        }
+      }}
+      className="flex flex-col min-h-0 flex-1"
+    >
       <div className="space-y-5 overflow-y-auto flex-1 px-2 -mx-2 py-1 -my-1">
         {/* Bot Name */}
         <div className="space-y-1.5">
@@ -511,27 +519,10 @@ export function DeployForm({
               </div>
             )}
 
-            {/* Collapsible platform guide */}
-            <button
-              type="button"
-              onClick={() => setGuideOpen(!guideOpen)}
-              className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors mt-1"
-            >
-              <ChevronDown
-                className={cn('h-3.5 w-3.5 transition-transform', guideOpen && 'rotate-180')}
-              />
-              {selectedPlatform === 'whatsapp'
-                ? 'How to get your WhatsApp Cloud API credentials'
-                : selectedPlatform === 'slack'
-                  ? 'How to get your Slack tokens'
-                  : 'How to get your token'}
-            </button>
-
-            {guideOpen && (
-              <div className="rounded-lg bg-muted/50 border p-3 mt-1.5 text-sm text-muted-foreground space-y-2">
-                <PlatformGuide platform={selectedPlatform} />
-              </div>
-            )}
+            {/* Platform guide — always visible */}
+            <div className="rounded-lg bg-muted/50 border p-3 mt-1.5 text-sm text-muted-foreground space-y-2">
+              <PlatformGuide platform={selectedPlatform} />
+            </div>
           </div>
         )}
 
@@ -540,7 +531,7 @@ export function DeployForm({
           <div className="space-y-1.5">
             <Label htmlFor="ownerChatId">
               Your Telegram User ID{' '}
-              <span className="text-muted-foreground font-normal">(recommended)</span>
+              <span className="text-muted-foreground font-normal">(optional)</span>
             </Label>
             <Input id="ownerChatId" placeholder="123456789" {...register('ownerChatId')} />
             {errors.ownerChatId && (
@@ -561,8 +552,9 @@ export function DeployForm({
           </div>
         )}
 
-        {/* AI Model */}
-        <div className="space-y-1.5">
+        {/* AI Model — temporarily hidden, all models route to Claude Haiku */}
+        <input type="hidden" value="claude" {...register('model')} />
+        {/* <div className="space-y-1.5">
           <div className="grid grid-cols-4 gap-2">
             {resolvedModels.map((m) => {
               const isSelected = watch('model') === m.id;
@@ -586,7 +578,7 @@ export function DeployForm({
             })}
           </div>
           {errors.model && <p className="text-sm text-destructive">{errors.model.message}</p>}
-        </div>
+        </div> */}
 
         {/* Bot Instructions */}
         <div className="space-y-1.5">
@@ -744,7 +736,18 @@ function PlatformGuide({ platform }: { platform: string }) {
   // Telegram (default)
   return (
     <ol className="list-decimal list-inside space-y-1.5">
-      <li>Open Telegram and search for @BotFather</li>
+      <li>
+        Open{' '}
+        <a
+          href="https://t.me/botfather"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline hover:text-foreground"
+        >
+          @BotFather
+        </a>{' '}
+        in Telegram
+      </li>
       <li>Send /newbot command</li>
       <li>Follow the prompts to name your bot</li>
       <li>Copy the token BotFather provides</li>

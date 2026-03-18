@@ -8,6 +8,7 @@ import {
   templatesApi,
   skillsApi,
 } from '@/lib/api-client';
+import type { PaymentMethodInfo } from '@startclaw/shared';
 import type {
   UpdateDeploymentRequest,
   UsageHistoryItem,
@@ -86,6 +87,29 @@ export function useCreateTopupSession() {
   return useMutation({
     mutationFn: ({ amount, deploymentId }: { amount: 5 | 10 | 20; deploymentId: string }) =>
       billingApi.createTopupSession(amount, deploymentId),
+  });
+}
+
+export function usePaymentMethods() {
+  return useQuery<PaymentMethodInfo[]>({
+    queryKey: ['payment-methods'],
+    queryFn: () => billingApi.getPaymentMethods(),
+    staleTime: 5 * 60 * 1000,
+  });
+}
+
+export function useInstantTopup() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ amount, deploymentId }: { amount: 5 | 10 | 20; deploymentId: string }) =>
+      billingApi.instantTopup(amount, deploymentId),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ['usage', variables.deploymentId] });
+      void queryClient.invalidateQueries({
+        queryKey: ['usage-history', variables.deploymentId],
+      });
+      void queryClient.invalidateQueries({ queryKey: DEPLOYMENTS_KEY });
+    },
   });
 }
 

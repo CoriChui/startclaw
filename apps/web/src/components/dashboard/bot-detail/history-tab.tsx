@@ -275,6 +275,11 @@ function TurnCard({ turn, isLast }: { turn: SessionTurnResponse; isLast: boolean
                 <span className="text-[11px] text-muted-foreground flex items-center gap-0.5">
                   <Zap className="h-2.5 w-2.5" />
                   {formatTokens(turn.inputTokens)} in / {formatTokens(turn.outputTokens)} out
+                  {turn.cachedInputTokens > 0 && (
+                    <span className="text-green-500 ml-0.5">
+                      ({formatTokens(turn.cachedInputTokens)} cached)
+                    </span>
+                  )}
                 </span>
               )}
               {turn.durationMs > 0 && (
@@ -335,6 +340,11 @@ function TurnCard({ turn, isLast }: { turn: SessionTurnResponse; isLast: boolean
                 <span className="flex items-center gap-1">
                   <Zap className="h-3 w-3" />
                   {formatTokens(turn.inputTokens)} in / {formatTokens(turn.outputTokens)} out
+                  {turn.cachedInputTokens > 0 && (
+                    <span className="text-green-500">
+                      ({formatTokens(turn.cachedInputTokens)} cached)
+                    </span>
+                  )}
                 </span>
                 <span className="flex items-center gap-1">
                   <Clock className="h-3 w-3" />
@@ -373,6 +383,7 @@ function TurnCard({ turn, isLast }: { turn: SessionTurnResponse; isLast: boolean
 
 function SessionBlock({ session, index }: { session: Session; index: number }) {
   const totalTokens = session.turns.reduce((sum, t) => sum + t.inputTokens + t.outputTokens, 0);
+  const totalCached = session.turns.reduce((sum, t) => sum + (t.cachedInputTokens || 0), 0);
   const totalTools = session.turns.reduce((sum, t) => sum + t.toolCalls.length, 0);
 
   return (
@@ -389,7 +400,12 @@ function SessionBlock({ session, index }: { session: Session; index: number }) {
           <span>
             {session.turns.length} turn{session.turns.length !== 1 ? 's' : ''}
           </span>
-          <span>{formatTokens(totalTokens)} tokens</span>
+          <span>
+            {formatTokens(totalTokens)} tokens
+            {totalCached > 0 && (
+              <span className="text-green-500 ml-1">({formatTokens(totalCached)} cached)</span>
+            )}
+          </span>
           {totalTools > 0 && (
             <span>
               {totalTools} tool{totalTools !== 1 ? 's' : ''}
