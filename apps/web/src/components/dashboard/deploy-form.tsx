@@ -374,7 +374,7 @@ export function DeployForm({
     }
   }
 
-  const resolvedModels =
+  const _resolvedModels =
     models && models.length > 0
       ? models
       : [
