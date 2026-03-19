@@ -4,7 +4,7 @@ import { Loader2 } from 'lucide-react';
 import { GoogleLogin, type CredentialResponse } from '@react-oauth/google';
 import { useAuth } from '@/lib/auth-context';
 import { ApiClientError } from '@/lib/api-client';
-import { CONVERSION_LABELS } from '@/lib/tracking';
+import { CONVERSION_LABELS, GA4_ID } from '@/lib/tracking';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -41,11 +41,11 @@ export default function SignupPage() {
       const { isNewUser, metaEventId } = await loginWithGoogle(idToken);
       if (isNewUser) {
         fbq('track', 'CompleteRegistration', {}, { eventID: metaEventId });
-        gtag('event', 'sign_up', { method: 'google' });
+        gtag('event', 'sign_up', { send_to: GA4_ID, method: 'google' });
         gtag('event', 'conversion', { send_to: CONVERSION_LABELS.SIGNUP });
       } else {
         fbq('track', 'Lead', { content_name: 'returning_login' }, { eventID: metaEventId });
-        gtag('event', 'login', { method: 'google' });
+        gtag('event', 'login', { send_to: GA4_ID, method: 'google' });
       }
       navigate('/dashboard', { replace: true });
     } catch {
@@ -80,7 +80,7 @@ export default function SignupPage() {
       setIsSubmitting(true);
       const { metaEventId } = await register(email, password, name || undefined);
       fbq('track', 'CompleteRegistration', {}, { eventID: metaEventId });
-      gtag('event', 'sign_up', { method: 'email' });
+      gtag('event', 'sign_up', { send_to: GA4_ID, method: 'email' });
       gtag('event', 'conversion', { send_to: CONVERSION_LABELS.SIGNUP });
       navigate('/dashboard', { replace: true });
     } catch (err) {

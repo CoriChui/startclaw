@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
+import { GA4_ID } from '@/lib/tracking';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -16,7 +17,7 @@ export function DeployDialog() {
   function handleOpenChange(next: boolean) {
     setOpen(next);
     if (next) {
-      gtag('event', 'deploy_form_open');
+      gtag('event', 'deploy_form_open', { send_to: GA4_ID });
     }
   }
 

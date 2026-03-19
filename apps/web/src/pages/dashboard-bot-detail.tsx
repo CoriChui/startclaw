@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, CreditCard, RotateCcw, Loader2, Smartphone, Trash2 } from 'lucide-react';
 import { DeploymentStatus, Platform } from '@startclaw/shared';
+import { GA4_ID } from '@/lib/tracking';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { DashboardHeader } from '@/components/dashboard/dashboard-header';
@@ -41,7 +42,7 @@ export default function BotDetailPage() {
 
   useEffect(() => {
     if (id) {
-      gtag('event', 'bot_detail_view', { deployment_id: id });
+      gtag('event', 'bot_detail_view', { send_to: GA4_ID, deployment_id: id });
     }
   }, [id]);
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { CONVERSION_LABELS } from '@/lib/tracking';
+import { CONVERSION_LABELS, GA4_ID } from '@/lib/tracking';
 import { DashboardHeader } from '@/components/dashboard/dashboard-header';
 import { DeployDialog } from '@/components/dashboard/deploy-dialog';
 import DeploymentList from '@/components/dashboard/deployment-list';
@@ -54,7 +54,7 @@ export default function BotsPage() {
   useEffect(() => {
     if (!dashboardViewFired.current) {
       dashboardViewFired.current = true;
-      gtag('event', 'dashboard_view');
+      gtag('event', 'dashboard_view', { send_to: GA4_ID });
     }
   }, []);
 
@@ -76,7 +76,7 @@ export default function BotsPage() {
       content_type: 'product',
       num_items: 1,
     });
-    gtag('event', 'begin_checkout', { currency: 'USD', value: 49.0 });
+    gtag('event', 'begin_checkout', { send_to: GA4_ID, currency: 'USD', value: 49.0 });
     gtag('event', 'conversion', {
       send_to: CONVERSION_LABELS.BEGIN_CHECKOUT,
       value: 49.0,
