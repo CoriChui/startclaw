@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button';
 import { useModels, useTemplates, useCreateCheckoutSession } from '@/lib/hooks/use-deployments';
 import { ApiClientError, deploymentsApi, whatsappApi } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
-import { CONVERSION_LABELS, GA4_ID } from '@/lib/tracking';
+import { CONVERSION_LABELS } from '@/lib/tracking';
 
 const WHATSAPP_APP_ID = import.meta.env.VITE_WHATSAPP_APP_ID ?? '';
 const WHATSAPP_CONFIG_ID = import.meta.env.VITE_WHATSAPP_CONFIG_ID ?? '';
@@ -351,7 +351,6 @@ export function DeployForm({
           content_type: 'product',
           num_items: 1,
         });
-        gtag('event', 'begin_checkout', { send_to: GA4_ID, currency: 'USD', value: 49.0 });
         gtag('event', 'conversion', {
           send_to: CONVERSION_LABELS.BEGIN_CHECKOUT,
           value: 49.0,

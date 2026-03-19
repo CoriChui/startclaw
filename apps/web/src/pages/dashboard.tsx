@@ -76,7 +76,6 @@ export default function BotsPage() {
       content_type: 'product',
       num_items: 1,
     });
-    gtag('event', 'begin_checkout', { send_to: GA4_ID, currency: 'USD', value: 49.0 });
     gtag('event', 'conversion', {
       send_to: CONVERSION_LABELS.BEGIN_CHECKOUT,
       value: 49.0,

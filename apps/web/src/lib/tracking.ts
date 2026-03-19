@@ -104,12 +104,10 @@ export function trackCheckoutReturn(): void {
 
   if (checkout === 'success') {
     fbq('track', 'Subscribe', { currency: 'USD', value: amount || 49 }, { eventID: sessionId });
-    gtag('event', 'purchase', {
-      send_to: GA4_ID,
-      currency: 'USD',
-      value: amount || 49,
-      transaction_id: sessionId,
-    });
+    // Single conversion event to Google Ads — matches sign_up pattern (which works).
+    // No separate 'purchase' event: it was causing 3x AW hits via GA4→AW linked
+    // destination auto-forwarding, triggering deduplication that dropped all events.
+    // GA4 purchase tracking is handled server-side via Measurement Protocol.
     gtag('event', 'conversion', {
       send_to: CONVERSION_LABELS.PURCHASE,
       value: amount || 49,
@@ -120,12 +118,6 @@ export function trackCheckoutReturn(): void {
 
   if (checkout === 'topup_success' && amount > 0) {
     fbq('track', 'Purchase', { currency: 'USD', value: amount }, { eventID: sessionId });
-    gtag('event', 'purchase', {
-      send_to: GA4_ID,
-      currency: 'USD',
-      value: amount,
-      transaction_id: sessionId,
-    });
     gtag('event', 'conversion', {
       send_to: CONVERSION_LABELS.PURCHASE,
       value: amount,
