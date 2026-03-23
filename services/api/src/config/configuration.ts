@@ -46,6 +46,10 @@ export interface AppConfig {
     botImage: string;
     dataDir: string;
     braveApiKey: string;
+    capsolverApiKey: string;
+    brightDataApiKey: string;
+    residentialProxyUrl: string;
+    jinaApiKey: string;
     composioApiKey: string;
     openrouterApiKey: string;
     anthropicApiKey: string;
@@ -114,6 +118,10 @@ export const configuration = (): AppConfig => {
       botImage: env.ZEROCLAW_BOT_IMAGE,
       dataDir: env.ZEROCLAW_DATA_DIR,
       braveApiKey: env.BRAVE_API_KEY ?? '',
+      capsolverApiKey: env.CAPSOLVER_API_KEY ?? '',
+      brightDataApiKey: env.BRIGHT_DATA_API_KEY ?? '',
+      residentialProxyUrl: env.RESIDENTIAL_PROXY_URL ?? '',
+      jinaApiKey: env.JINA_API_KEY ?? '',
       composioApiKey: env.COMPOSIO_API_KEY ?? '',
       openrouterApiKey: env.OPENROUTER_API_KEY ?? '',
       anthropicApiKey: env.ANTHROPIC_API_KEY ?? '',

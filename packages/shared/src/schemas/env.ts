@@ -41,6 +41,18 @@ export const ApiEnvSchema = z.object({
   // Brave Search (optional)
   BRAVE_API_KEY: z.string().optional(),
 
+  // CAPTCHA Solving (optional — CapSolver for Turnstile/reCAPTCHA/hCaptcha)
+  CAPSOLVER_API_KEY: z.string().optional(),
+
+  // Bright Data Web Unlocker (optional — final fallback for anti-bot protected sites)
+  BRIGHT_DATA_API_KEY: z.string().optional(),
+
+  // Residential Proxy (optional — Decodo proxy for blocked sites)
+  RESIDENTIAL_PROXY_URL: z.string().optional(),
+
+  // Jina Reader (optional — markdown extraction fallback)
+  JINA_API_KEY: z.string().optional(),
+
   // Playwright Sidecar (optional — shared browser automation)
   PLAYWRIGHT_SIDECAR_TOKEN: z.string().optional(),
   PLAYWRIGHT_SIDECAR_URL: z.string().optional(),
