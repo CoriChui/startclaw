@@ -189,8 +189,8 @@ export class ZeroClawConfigService {
         'pushover', // push notifications, handled by channel messaging (244 tokens)
         'web_search', // replaced by http_request → sidecar /proxy for real-time data (310 tokens)
         'web_search_tool', // alias for web_search — some models see this name instead
-        'composio', // Composio calls go through sidecar /proxy for response compaction
-        'shell', // no shell access in managed containers — all browsing via http_request → sidecar
+        // 'composio' and 'shell' are intentionally ALLOWED — users need Composio for Gmail, Slack, etc.
+        // and shell for workspace scripts. The sidecar handles browsing via http_request.
       ],
     };
 
@@ -437,8 +437,16 @@ ${screenshotInstructions}
           '## Composio (App Integrations)',
           `Entity ID: \`${params.deploymentId}\``,
           `Base: \`POST http://playwright:3100/composio/${params.deploymentId}/{action}/{app}\``,
-          'Actions: `connect`, `accounts`, `discover`, `execute`.',
-          'When user says "connect to [app]" → call connect endpoint immediately. Share the `redirectUrl` from the response.',
+          '',
+          'Workflow — ALWAYS follow this order:',
+          '1. `accounts` — list connected apps: `POST .../accounts`',
+          '2. `connect` — connect new app: `POST .../connect/{app}` → share the `redirectUrl` with the user',
+          '3. `discover` — list available actions for an app: `POST .../discover/{app}` → returns action names',
+          '4. `execute` — run an action: `POST .../execute/{app}` with `{"name": "ACTION_NAME_FROM_DISCOVER", "input": {...}}`',
+          '',
+          'CRITICAL: NEVER guess action names. ALWAYS call `discover` first to get the exact action names, then use those names in `execute`. Action names look like `GMAIL_CREATE_EMAIL_DRAFT`, not `send_email`.',
+          '',
+          'When user says "connect to [app]": call `accounts` first to check if already connected (status=ACTIVE). If active, say "Already connected!" and skip. Only call `connect` if no active connection exists.',
         ].join('\n'),
       );
     }

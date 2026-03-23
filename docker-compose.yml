@@ -35,11 +35,13 @@ services:
       - JINA_API_KEY=${JINA_API_KEY:-}
       - BRAVE_API_KEY=${BRAVE_API_KEY:-}
       - RESIDENTIAL_PROXY_URL=${RESIDENTIAL_PROXY_URL:-}
+      - CAPSOLVER_API_KEY=${CAPSOLVER_API_KEY:-}
+      - BRIGHT_DATA_API_KEY=${BRIGHT_DATA_API_KEY:-}
       - COMPOSIO_API_KEY=${COMPOSIO_API_KEY:-}
     mem_limit: 2g
     cpus: 1
-    volumes:
-      - ${SCREENSHOTS_DIR:-./services/api/data/screenshots}:/screenshots
+    #volumes:
+    #  - /tmp/startclaw-screenshots:/screenshots
     networks:
       - zeroclaw-internal
     healthcheck:

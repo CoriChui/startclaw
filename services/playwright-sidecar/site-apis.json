@@ -311,6 +311,257 @@
       "method": "GET",
       "transform": "json",
       "notes": "Word finding API: synonyms, rhymes, related words. Params: ml (meaning like), sl (sounds like), sp (spelled like)."
+    },
+    {
+      "domain": "api.spacexdata.com",
+      "match": "spacex",
+      "api_base": "https://api.spacexdata.com/v4",
+      "endpoints": {
+        "launches": "/launches/latest",
+        "rockets": "/rockets",
+        "crew": "/crew"
+      },
+      "method": "GET",
+      "transform": "json",
+      "notes": "SpaceX data: launches, rockets, crew, capsules, launchpads. No auth."
+    },
+    {
+      "domain": "pokeapi.co",
+      "match": "pokeapi.co",
+      "rewrite_rules": [
+        {
+          "from": "pokeapi.co/api/v2/pokemon/{name}",
+          "to": "https://pokeapi.co/api/v2/pokemon/{name}"
+        }
+      ],
+      "method": "GET",
+      "transform": "json",
+      "notes": "Pokémon data: stats, abilities, types, sprites. No auth. Rate limited."
+    },
+    {
+      "domain": "api.tvmaze.com",
+      "match": "tvmaze.com",
+      "rewrite_rules": [
+        { "from": "tvmaze.com/shows/{id}", "to": "https://api.tvmaze.com/shows/{id}" }
+      ],
+      "api_base": "https://api.tvmaze.com",
+      "endpoints": {
+        "search": "/search/shows?q={query}",
+        "schedule": "/schedule"
+      },
+      "method": "GET",
+      "transform": "json",
+      "notes": "TV show data: episodes, cast, schedule, ratings. No auth."
+    },
+    {
+      "domain": "api.agify.io",
+      "match": "agify.io",
+      "rewrite_rules": [{ "from": "agify.io", "to": "https://api.agify.io?name={query}" }],
+      "method": "GET",
+      "transform": "json",
+      "notes": "Predict age from name. No auth. 1000 req/day free."
+    },
+    {
+      "domain": "dog.ceo",
+      "match": "dog.ceo",
+      "api_base": "https://dog.ceo/api",
+      "endpoints": {
+        "random": "/breeds/image/random",
+        "breeds": "/breeds/list/all",
+        "by_breed": "/breed/{breed}/images/random"
+      },
+      "method": "GET",
+      "transform": "json",
+      "notes": "Random dog images by breed. No auth."
+    },
+    {
+      "domain": "catfact.ninja",
+      "match": "catfact",
+      "api_base": "https://catfact.ninja",
+      "endpoints": {
+        "fact": "/fact",
+        "facts": "/facts?limit=10"
+      },
+      "method": "GET",
+      "transform": "json",
+      "notes": "Random cat facts. No auth."
+    },
+    {
+      "domain": "api.quotable.io",
+      "match": "quotable",
+      "api_base": "https://api.quotable.io",
+      "endpoints": {
+        "random": "/random",
+        "search": "/search/quotes?query={query}"
+      },
+      "method": "GET",
+      "transform": "json",
+      "notes": "Random quotes with author attribution. Search by keyword. No auth."
+    },
+    {
+      "domain": "jsonplaceholder.typicode.com",
+      "match": "jsonplaceholder",
+      "api_base": "https://jsonplaceholder.typicode.com",
+      "endpoints": {
+        "posts": "/posts",
+        "users": "/users",
+        "comments": "/comments"
+      },
+      "method": "GET",
+      "transform": "json",
+      "notes": "Fake REST API for testing. Posts, comments, users, todos, albums, photos."
+    },
+    {
+      "domain": "api.publicapis.org",
+      "match": "publicapis.org",
+      "rewrite_rules": [
+        { "from": "publicapis.org", "to": "https://api.publicapis.org/entries?category={query}" }
+      ],
+      "method": "GET",
+      "transform": "json",
+      "notes": "Search public APIs by category. Returns title, description, auth, HTTPS, link."
+    },
+    {
+      "domain": "api.ipify.org",
+      "match": "ipify",
+      "rewrite_rules": [{ "from": "ipify.org", "to": "https://api.ipify.org?format=json" }],
+      "method": "GET",
+      "transform": "json",
+      "notes": "Returns your public IP address. No auth."
+    },
+    {
+      "domain": "uselessfacts.jsph.pl",
+      "match": "uselessfacts",
+      "rewrite_rules": [
+        { "from": "uselessfacts", "to": "https://uselessfacts.jsph.pl/api/v2/facts/random" }
+      ],
+      "method": "GET",
+      "transform": "json",
+      "notes": "Random useless facts. No auth."
+    },
+    {
+      "domain": "api.chucknorris.io",
+      "match": "chucknorris",
+      "api_base": "https://api.chucknorris.io",
+      "endpoints": {
+        "random": "/jokes/random",
+        "search": "/jokes/search?query={query}",
+        "categories": "/jokes/categories"
+      },
+      "method": "GET",
+      "transform": "json",
+      "notes": "Chuck Norris jokes. Search or random. No auth."
+    },
+    {
+      "domain": "official-joke-api.appspot.com",
+      "match": "joke-api",
+      "api_base": "https://official-joke-api.appspot.com",
+      "endpoints": {
+        "random": "/random_joke",
+        "ten": "/random_ten",
+        "type": "/jokes/{type}/random"
+      },
+      "method": "GET",
+      "transform": "json",
+      "notes": "Random jokes. Types: programming, general, knock-knock. No auth."
+    },
+    {
+      "domain": "www.themealdb.com",
+      "match": "themealdb",
+      "api_base": "https://www.themealdb.com/api/json/v1/1",
+      "endpoints": {
+        "search": "/search.php?s={query}",
+        "random": "/random.php",
+        "categories": "/categories.php"
+      },
+      "method": "GET",
+      "transform": "json",
+      "notes": "Meal/recipe database. Ingredients, instructions, images, categories. No auth."
+    },
+    {
+      "domain": "www.thecocktaildb.com",
+      "match": "thecocktaildb",
+      "api_base": "https://www.thecocktaildb.com/api/json/v1/1",
+      "endpoints": {
+        "search": "/search.php?s={query}",
+        "random": "/random.php"
+      },
+      "method": "GET",
+      "transform": "json",
+      "notes": "Cocktail recipes. Ingredients, instructions, images. No auth."
+    },
+    {
+      "domain": "api.adviceslip.com",
+      "match": "adviceslip",
+      "rewrite_rules": [{ "from": "adviceslip.com", "to": "https://api.adviceslip.com/advice" }],
+      "method": "GET",
+      "transform": "json",
+      "notes": "Random advice slips. No auth."
+    },
+    {
+      "domain": "api.genderize.io",
+      "match": "genderize",
+      "rewrite_rules": [{ "from": "genderize.io", "to": "https://api.genderize.io?name={query}" }],
+      "method": "GET",
+      "transform": "json",
+      "notes": "Predict gender from name. No auth. 1000 req/day free."
+    },
+    {
+      "domain": "numbersapi.com",
+      "match": "numbersapi",
+      "rewrite_rules": [
+        { "from": "numbersapi.com/{number}", "to": "http://numbersapi.com/{number}/trivia?json" }
+      ],
+      "method": "GET",
+      "transform": "json",
+      "notes": "Fun facts about numbers. Trivia, math, date, year. No auth."
+    },
+    {
+      "domain": "api.nationalize.io",
+      "match": "nationalize",
+      "rewrite_rules": [
+        { "from": "nationalize.io", "to": "https://api.nationalize.io?name={query}" }
+      ],
+      "method": "GET",
+      "transform": "json",
+      "notes": "Predict nationality from name. No auth. 1000 req/day free."
+    },
+    {
+      "domain": "api.coindesk.com",
+      "match": "coindesk",
+      "rewrite_rules": [
+        { "from": "coindesk.com", "to": "https://api.coindesk.com/v1/bpi/currentprice.json" }
+      ],
+      "method": "GET",
+      "transform": "json",
+      "notes": "Bitcoin Price Index. USD, GBP, EUR. Updated every minute. No auth."
+    },
+    {
+      "domain": "rss.cnn.com",
+      "match": "cnn.com",
+      "rewrite_rules": [{ "from": "cnn.com", "to": "https://rss.cnn.com/rss/cnn_topstories.rss" }],
+      "method": "GET",
+      "transform": "rss",
+      "notes": "CNN top stories RSS feed. Returns XML with headlines, descriptions, links. Other feeds: cnn_world.rss, cnn_tech.rss, money_latest.rss"
+    },
+    {
+      "domain": "feeds.bbci.co.uk",
+      "match": "bbc.com",
+      "rewrite_rules": [
+        { "from": "bbc.com/news", "to": "https://feeds.bbci.co.uk/news/rss.xml" },
+        { "from": "bbc.com", "to": "https://feeds.bbci.co.uk/news/rss.xml" }
+      ],
+      "method": "GET",
+      "transform": "rss",
+      "notes": "BBC News RSS feed. Returns XML with headlines, descriptions, links. Other feeds: /news/world/rss.xml, /news/technology/rss.xml"
+    },
+    {
+      "domain": "techcrunch.com",
+      "match": "techcrunch.com",
+      "rewrite_rules": [{ "from": "techcrunch.com", "to": "https://techcrunch.com/feed/" }],
+      "method": "GET",
+      "transform": "rss",
+      "notes": "TechCrunch RSS feed. Returns XML with article titles, excerpts, authors, dates."
     }
   ]
 }

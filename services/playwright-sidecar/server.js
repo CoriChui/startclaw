@@ -202,6 +202,59 @@ const CONSENT_SELECTORS = [
 let browser;
 let proxyBrowser; // Lazy-initialized browser routed through residential proxy
 let activeSessions = 0;
+const BRIGHT_DATA_API_KEY = process.env.BRIGHT_DATA_API_KEY || '';
+
+/**
+ * Bright Data Web Unlocker — final escalation for pages that Decodo proxy + CapSolver can't handle.
+ * Handles Cloudflare Managed Challenges, PerimeterX, DataDome, and other advanced anti-bot systems.
+ * Returns clean HTML content. Pay-per-success ($3/1K requests).
+ *
+ * @param {string} url - URL to fetch
+ * @returns {Promise<{content: string, title: string}|null>}
+ */
+async function fetchViaBrightData(url) {
+  if (!BRIGHT_DATA_API_KEY) return null;
+
+  console.log(`[bright-data] Fetching ${url} via Web Unlocker...`);
+  try {
+    const resp = await fetch('https://api.brightdata.com/request', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${BRIGHT_DATA_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        zone: 'web_unlocker',
+        url,
+        format: 'raw',
+      }),
+    });
+
+    if (!resp.ok) {
+      console.log(`[bright-data] HTTP ${resp.status}: ${await resp.text().catch(() => '')}`);
+      return null;
+    }
+
+    const html = await resp.text();
+    if (!html || html.length < 100) {
+      console.log(`[bright-data] Empty response (${html.length} chars)`);
+      return null;
+    }
+
+    // Extract title from HTML
+    const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+    const title = titleMatch ? titleMatch[1].trim() : '';
+
+    // Convert to markdown via Turndown
+    const md = turndown.turndown(html);
+    console.log(`[bright-data] Success: ${md.length} chars`);
+
+    return { content: md.slice(0, MAX_READ_CONTENT), title, brightData: true };
+  } catch (e) {
+    console.log(`[bright-data] Error: ${e.message}`);
+    return null;
+  }
+}
 
 /** Fingerprint generator — creates realistic browser fingerprints per context. */
 const fingerprintGenerator = new FingerprintGenerator();
@@ -331,6 +384,18 @@ const BLOCKED_MARKERS = [
   'Checking your browser',
   'Please verify you are a human',
   'Pardon Our Interruption',
+  'security verification',
+  'verifies you are not a bot',
+  'verify you are human',
+  'verifying that you',
+  'real person',
+  'not a bot',
+  'not a robot',
+  'security service to protect',
+  'help us protect',
+  'press & hold',
+  'perimeterx',
+  'px-captcha',
   'blocked',
   'Attention Required',
 ];
@@ -361,6 +426,262 @@ const CAPTCHA_CONTENT_MARKERS = [
   'captcha', 'verify you are a human', 'challenge-platform',
   'cf-browser-verification', 'please verify',
 ];
+
+// ─── CapSolver CAPTCHA Integration ──────────────────────────────────────────
+const CAPSOLVER_API_KEY = process.env.CAPSOLVER_API_KEY || '';
+const CAPSOLVER_API_URL = 'https://api.capsolver.com';
+
+/**
+ * Solve a CAPTCHA using CapSolver API.
+ * Supports:
+ *   - Cloudflare full-page challenge (403 blocks) → AntiCloudflareTask (needs proxy)
+ *   - Cloudflare Turnstile widget → AntiTurnstileTaskProxyLess
+ *   - reCAPTCHA v2 → ReCaptchaV2TaskProxyLess
+ *   - hCaptcha → HCaptchaTaskProxyLess
+ */
+async function solveCaptcha({ type, websiteURL, websiteKey, proxy, html, userAgent }) {
+  if (!CAPSOLVER_API_KEY) {
+    console.log('[capsolver] No CAPSOLVER_API_KEY configured, skipping');
+    return null;
+  }
+
+  let task;
+  if (type === 'cloudflare_challenge') {
+    // Full-page Cloudflare block (403 + "Just a moment") — needs proxy
+    if (!proxy) {
+      console.log('[capsolver] AntiCloudflareTask requires proxy, skipping');
+      return null;
+    }
+    task = { type: 'AntiCloudflareTask', websiteURL, proxy };
+    if (html) task.html = html;
+    if (userAgent) task.userAgent = userAgent;
+  } else {
+    // Widget-based CAPTCHAs (Turnstile, reCAPTCHA, hCaptcha)
+    if (!websiteKey) {
+      console.log('[capsolver] No websiteKey found, skipping');
+      return null;
+    }
+    const taskTypes = {
+      turnstile: 'AntiTurnstileTaskProxyLess',
+      recaptcha: 'ReCaptchaV2TaskProxyLess',
+      hcaptcha: 'HCaptchaTaskProxyLess',
+    };
+    task = { type: taskTypes[type], websiteURL, websiteKey };
+  }
+
+  if (!task.type) {
+    console.log(`[capsolver] Unknown CAPTCHA type: ${type}`);
+    return null;
+  }
+
+  console.log(`[capsolver] Solving ${type} for ${websiteURL}`);
+
+  try {
+    const createResp = await fetch(`${CAPSOLVER_API_URL}/createTask`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clientKey: CAPSOLVER_API_KEY, task }),
+    });
+    const createData = await createResp.json();
+    if (createData.errorId) {
+      console.log(`[capsolver] Create error: ${createData.errorDescription}`);
+      return null;
+    }
+    const taskId = createData.taskId;
+
+    // Poll for result (max 60s)
+    for (let i = 0; i < 30; i++) {
+      await new Promise(r => setTimeout(r, 2000));
+      const resultResp = await fetch(`${CAPSOLVER_API_URL}/getTaskResult`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientKey: CAPSOLVER_API_KEY, taskId }),
+      });
+      const resultData = await resultResp.json();
+      if (resultData.status === 'ready') {
+        console.log(`[capsolver] Solved in ${(i + 1) * 2}s`);
+        return resultData.solution; // { token, cookies: { cf_clearance }, userAgent }
+      }
+      if (resultData.errorId) {
+        console.log(`[capsolver] Solve error: ${resultData.errorDescription}`);
+        return null;
+      }
+    }
+    console.log('[capsolver] Timeout after 60s');
+    return null;
+  } catch (e) {
+    console.log(`[capsolver] Error: ${e.message}`);
+    return null;
+  }
+}
+
+/**
+ * Format the residential proxy URL for CapSolver (ip:port:user:pass).
+ * Adds a sticky session so CapSolver and the browser use the same IP.
+ * Resolves hostname to IP since CapSolver requires an IP address.
+ */
+function formatProxyForCapSolver(proxyUrl) {
+  if (!proxyUrl) return null;
+  try {
+    const u = new URL(proxyUrl);
+    // Add sticky session (Decodo format: user-session-ID-sessionduration-MINS)
+    const password = decodeURIComponent(u.password);
+    // Decodo: port 10001 = sticky. Session in username keeps same IP for CapSolver.
+    const sessionId = `capsolver${Date.now()}`;
+    const stickyUser = `user-${u.username}-session-${sessionId}-sessionduration-10`;
+    // CapSolver format: ip:port:user:pass
+    const proxy = `${u.hostname}:10001:${stickyUser}:${password}`;
+    console.log(`[capsolver] Proxy: ${u.hostname}:10001 (sticky: ${sessionId})`);
+    return { proxy };
+  } catch (e) {
+    console.log(`[capsolver] Proxy format error: ${e.message}`);
+    return null;
+  }
+}
+
+/**
+ * Attempt to solve a Cloudflare challenge or CAPTCHA on a page.
+ * Tries two approaches:
+ *   1. If page has a Turnstile/reCAPTCHA/hCaptcha widget → solve widget, inject token
+ *   2. If page is a full Cloudflare challenge (403) → use AntiCloudflareTask, get cf_clearance cookie
+ *
+ * @param {Object} page - Playwright Page
+ * @param {Object} context - Browser context (for setting cookies)
+ * @returns {Promise<boolean>} true if challenge was solved
+ */
+async function trySolveCaptcha(page, context) {
+  if (!CAPSOLVER_API_KEY) return false;
+
+  const pageUrl = page.url();
+
+  // Approach 1: Check for CAPTCHA widgets in the DOM
+  const captchaInfo = await page.evaluate(() => {
+    const turnstile = document.querySelector('.cf-turnstile, [data-turnstile-sitekey]');
+    if (turnstile) {
+      return { type: 'turnstile', sitekey: turnstile.getAttribute('data-sitekey') || turnstile.getAttribute('data-turnstile-sitekey') };
+    }
+    const recaptcha = document.querySelector('.g-recaptcha, [data-sitekey]:not(.h-captcha):not(.cf-turnstile)');
+    if (recaptcha) {
+      return { type: 'recaptcha', sitekey: recaptcha.getAttribute('data-sitekey') };
+    }
+    const hcaptcha = document.querySelector('.h-captcha, [data-hcaptcha-sitekey]');
+    if (hcaptcha) {
+      return { type: 'hcaptcha', sitekey: hcaptcha.getAttribute('data-sitekey') || hcaptcha.getAttribute('data-hcaptcha-sitekey') };
+    }
+    return null;
+  }).catch(() => null);
+
+  if (captchaInfo?.sitekey) {
+    const result = await solveCaptcha({ type: captchaInfo.type, websiteURL: pageUrl, websiteKey: captchaInfo.sitekey });
+    if (result?.token) {
+      await page.evaluate(({ type, token }) => {
+        const selectors = {
+          turnstile: 'input[name="cf-turnstile-response"]',
+          recaptcha: '#g-recaptcha-response',
+          hcaptcha: '[name="h-captcha-response"]',
+        };
+        const el = document.querySelector(selectors[type]);
+        if (el) el.value = token;
+        const form = document.querySelector('form');
+        if (form) form.submit();
+      }, { type: captchaInfo.type, token: result.token }).catch(() => {});
+      await page.waitForLoadState('domcontentloaded', { timeout: 10000 }).catch(() => {});
+      console.log(`[capsolver] Widget token injected and submitted`);
+      return true;
+    }
+  }
+
+  // Approach 2: Full Cloudflare challenge — use AntiCloudflareTask with proxy + matching userAgent
+  if (RESIDENTIAL_PROXY_URL) {
+    console.log(`[capsolver] No widget found, trying AntiCloudflareTask...`);
+    const userAgent = await page.evaluate(() => navigator.userAgent).catch(() => null);
+    const html = await page.content().catch(() => '');
+
+    // Build ONE sticky proxy session shared between browser and CapSolver
+    let solution = null;
+    if (RESIDENTIAL_PROXY_URL) {
+      const u = new URL(RESIDENTIAL_PROXY_URL);
+      const password = decodeURIComponent(u.password);
+      const sessionId = `solve${Date.now()}`;
+      const stickyUser = `user-${u.username}-session-${sessionId}-sessionduration-10`;
+      const stickyProxyUrl = `http://${stickyUser}:${password}@${u.hostname}:10001`;
+      const capsolverProxy = `${u.hostname}:10001:${stickyUser}:${password}`;
+
+      // Fetch the page through sticky proxy — establishes the IP
+      console.log(`[capsolver] Fetching page via sticky proxy (session: ${sessionId})...`);
+      const stickyContext = await createContextWithProxy(stickyProxyUrl, userAgent);
+      if (stickyContext) {
+        const stickyPage = await stickyContext.newPage();
+        try {
+          await stickyPage.goto(pageUrl, { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
+          const stickyHtml = await stickyPage.content().catch(() => html);
+          const stickyUA = await stickyPage.evaluate(() => navigator.userAgent).catch(() => userAgent);
+
+          // Solve with the SAME sticky session — same IP
+          solution = await solveCaptcha({ type: 'cloudflare_challenge', websiteURL: pageUrl, proxy: capsolverProxy, html: stickyHtml, userAgent: stickyUA });
+
+          if (solution?.cookies?.cf_clearance) {
+            // Set cookie in the sticky context and reload
+            await stickyContext.addCookies([{
+              name: 'cf_clearance', value: solution.cookies.cf_clearance,
+              domain: `.${new URL(pageUrl).hostname}`, path: '/', httpOnly: true, secure: true, sameSite: 'None',
+            }]);
+            await stickyPage.reload({ waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
+            await stickyPage.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+            const content = await stickyPage.evaluate(() => document.body.innerText).catch(() => '');
+            if (content.length > 200) {
+              console.log(`[capsolver] cf_clearance worked! Content: ${content.length} chars`);
+              // Copy cookies back to the original context if possible
+              if (context) {
+                const cookies = await stickyContext.cookies();
+                await context.addCookies(cookies);
+              }
+              await stickyContext.close();
+              return true;
+            }
+          }
+        } finally {
+          await stickyContext.close().catch(() => {});
+        }
+      }
+    }
+
+    // Fallback: try Turnstile proxyless (some CF challenges embed a hidden Turnstile)
+    if (!solution) {
+      // Look for turnstile sitekey in the HTML source
+      const sitekeyMatch = html.match(/data-sitekey="([^"]+)"|sitekey:\s*["']([^"']+)/);
+      const sitekey = sitekeyMatch?.[1] || sitekeyMatch?.[2];
+      if (sitekey) {
+        console.log(`[capsolver] Found hidden sitekey in HTML, trying Turnstile proxyless...`);
+        solution = await solveCaptcha({ type: 'turnstile', websiteURL: pageUrl, websiteKey: sitekey });
+      }
+    }
+
+    if (solution?.cookies?.cf_clearance) {
+      const domain = new URL(pageUrl).hostname;
+      // Set cf_clearance cookie in the browser context
+      if (context) {
+        await context.addCookies([{
+          name: 'cf_clearance',
+          value: solution.cookies.cf_clearance,
+          domain: `.${domain}`,
+          path: '/',
+          httpOnly: true,
+          secure: true,
+          sameSite: 'None',
+        }]);
+      }
+      // Reload page with the clearance cookie
+      await page.reload({ waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
+      await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+      console.log(`[capsolver] cf_clearance cookie set, page reloaded`);
+      return true;
+    }
+  }
+
+  console.log('[capsolver] Could not solve challenge');
+  return false;
+}
 
 /** Login/auth markers in page content. */
 const LOGIN_CONTENT_MARKERS = [
@@ -481,6 +802,19 @@ async function getProxyBrowser() {
   return proxyBrowser;
 }
 
+/** Create a browser context with a specific proxy URL (for sticky session matching with CapSolver). */
+async function createContextWithProxy(proxyUrl, userAgent) {
+  try {
+    const proxyConfig = parseProxyUrl(proxyUrl);
+    const b = await chromium.launch({ args: STEALTH_ARGS, proxy: proxyConfig });
+    const ctx = await b.newContext(userAgent ? { userAgent } : {});
+    return ctx;
+  } catch (e) {
+    console.log(`[capsolver] Failed to create sticky proxy context: ${e.message}`);
+    return null;
+  }
+}
+
 /** Create a new browser context with injected fingerprint. Uses proxy browser if useProxy is true. */
 async function createContext(options = {}, useProxy = false) {
   const b = useProxy ? await getProxyBrowser() : browser;
@@ -539,10 +873,15 @@ const URL_FETCH_LOG_TTL_MS = 120_000; // 2 minutes
 function logUrlFetch(url, endpoint, result) {
   const key = url.replace(/\/$/, '');
   const existing = urlFetchLog.get(key);
-  // Only store if this result has more content than what we already have
+  // Store blocked results too — prevents other endpoints from retrying a known-blocked URL
+  const isBlockedResult = !!result.error || !!result.blocked;
   const newSize = result.content?.length || result.contentSize || 0;
   const existingSize = existing?.result?.content?.length || existing?.result?.contentSize || 0;
-  if (!existing || newSize > existingSize) {
+  const existingBlocked = !!existing?.result?.error || !!existing?.result?.blocked;
+  // Upgrade: blocked → content wins; content → bigger content wins; blocked → blocked keeps first
+  if (!existing || (existingBlocked && !isBlockedResult) || (!existingBlocked && !isBlockedResult && newSize > existingSize)) {
+    urlFetchLog.set(key, { result, endpoint, timestamp: Date.now() });
+  } else if (!existing && isBlockedResult) {
     urlFetchLog.set(key, { result, endpoint, timestamp: Date.now() });
   }
   // Evict old entries
@@ -1418,8 +1757,8 @@ async function handleSessionNavigate(body) {
   const response = await resilientGoto(page, url, waitUntil);
   const status = response?.status() ?? 0;
 
-  // Server errors (5xx) are often anti-bot blocks (e.g. Amazon 503) — retry via proxy
-  if (status >= 500 && RESIDENTIAL_PROXY_URL && !session.useProxy) {
+  // Anti-bot blocks (403, 5xx) — retry via residential proxy
+  if ((status === 403 || status >= 500) && RESIDENTIAL_PROXY_URL && !session.useProxy) {
     console.log(`[proxy-retry] /session/navigate HTTP ${status} for ${url}, rebuilding session via residential proxy`);
     try {
       await session.context.close();
@@ -1455,8 +1794,8 @@ async function handleSessionNavigate(body) {
     }
   }
 
-  // Client errors (4xx) — return immediately, proxy won't help
-  if (status >= 400) {
+  // Client errors (4xx, except 403 which is handled above) — return immediately, proxy won't help
+  if (status >= 400 && status !== 403) {
     return {
       title: await page.title(),
       url: page.url(),
@@ -1538,9 +1877,23 @@ async function handleSessionNavigate(body) {
 
       // Check if proxy solved the block
       if (isBlocked(proxySnapshot.content, proxySnapshot.title)) {
-        console.log(`[proxy-retry] Still blocked after proxy for ${url}`);
-        proxySnapshot.blocked = { type: 'anti_bot', domain: new URL(url).hostname, details: 'Blocked even via residential proxy' };
-        proxySnapshot.hint = 'Page is blocked even via residential proxy. Construct a pre-filled URL for the user.';
+        console.log(`[proxy-retry] Still blocked after proxy for ${url}, trying CAPTCHA solver...`);
+        const activePage = session.pages[0]; // Always use first page after proxy rebuild
+        const solved = await trySolveCaptcha(activePage, session.context);
+        if (solved) {
+          console.log(`[capsolver] CAPTCHA solved for ${url}, retaking snapshot`);
+          await activePage.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+          proxySnapshot = await takeInteractiveSnapshot(session, activePage);
+        }
+        if (isBlocked(proxySnapshot.content, proxySnapshot.title)) {
+          // Final escalation: Bright Data
+          const brightResult = await fetchViaBrightData(url);
+          if (brightResult) {
+            return { ...brightResult, url };
+          }
+          proxySnapshot.blocked = { type: 'anti_bot', domain: new URL(url).hostname, details: `Blocked${CAPSOLVER_API_KEY ? ' (CAPTCHA solve attempted)' : ''}${BRIGHT_DATA_API_KEY ? ' + Bright Data' : ''}` };
+          proxySnapshot.hint = 'Page is blocked. Construct a pre-filled URL for the user.';
+        }
       } else {
         console.log(`[proxy-retry] /session/navigate succeeded via residential proxy for ${url}`);
       }
@@ -2377,8 +2730,8 @@ async function handleNavigate(body) {
     const navResponse = await resilientGoto(page, url, waitUntil);
     const navStatus = navResponse?.status() ?? 0;
 
-    // Server errors (5xx) are often anti-bot blocks — retry via proxy before giving up
-    if (navStatus >= 500 && RESIDENTIAL_PROXY_URL) {
+    // Anti-bot blocks (403, 5xx) — retry via residential proxy before giving up
+    if ((navStatus === 403 || navStatus === 429 || navStatus >= 500) && RESIDENTIAL_PROXY_URL) {
       console.log(`[proxy-retry] /navigate HTTP ${navStatus} for ${url}, retrying via residential proxy`);
       await context.close();
       const proxyContext = await createContext({}, true);
@@ -2388,7 +2741,8 @@ async function handleNavigate(body) {
         await proxyPage.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
         await dismissConsent(proxyPage);
         const extracted = await extractMarkdown(proxyPage, url, MAX_READ_CONTENT);
-        if (extracted && extracted.contentSize >= 200) {
+        const proxyBlocked = isBlocked(extracted?.content, extracted?.title);
+        if (extracted && extracted.contentSize >= 200 && !proxyBlocked) {
           const result = {
             title: extracted.title || await proxyPage.title(),
             url: proxyPage.url(),
@@ -2403,27 +2757,74 @@ async function handleNavigate(body) {
           logUrlFetch(url, '/navigate', result);
           return result;
         }
-        // Proxy also returned minimal content
+        // Proxy got through but blocked/CAPTCHA page
+        // Try solving the CAPTCHA
+        const solved = await trySolveCaptcha(proxyPage, proxyContext);
+        if (solved) {
+          await proxyPage.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+          const solvedExtracted = await extractMarkdown(proxyPage, url, MAX_READ_CONTENT);
+          if (solvedExtracted && solvedExtracted.contentSize >= 200) {
+            const result = {
+              title: solvedExtracted.title || await proxyPage.title(),
+              url: proxyPage.url(),
+              content: solvedExtracted.content,
+              format: 'markdown',
+              originalSize: solvedExtracted.originalSize,
+              ...(solvedExtracted.truncated ? { truncated: true } : {}),
+              hint: 'Content extracted after CAPTCHA solve via CapSolver. Do NOT re-fetch.',
+              proxied: true,
+              captchaSolved: true,
+            };
+            setCachedNavigate(url, result);
+            logUrlFetch(url, '/navigate', result);
+            return result;
+          }
+        }
         const proxyTitle = await proxyPage.title();
-        return {
+        // Final escalation: Bright Data Web Unlocker
+        const brightResult = await fetchViaBrightData(url);
+        if (brightResult) {
+          const result = { ...brightResult, url, proxied: true };
+          setCachedNavigate(url, result);
+          logUrlFetch(url, '/navigate', result);
+          return result;
+        }
+
+        const blockedResult = {
           title: proxyTitle,
           url: proxyPage.url(),
           status: navStatus,
-          error: `Page returned HTTP ${navStatus} even via residential proxy. Tell the user what happened.`,
+          error: `Page blocked${CAPSOLVER_API_KEY ? ' (CAPTCHA solve attempted)' : ''}${BRIGHT_DATA_API_KEY ? ' + Bright Data failed' : ''}. Tell the user what happened.`,
         };
+        logUrlFetch(url, '/navigate', blockedResult);
+        return blockedResult;
       } finally {
         await proxyContext.close();
       }
     }
 
-    // Client errors (4xx) — return immediately
-    if (navStatus >= 400) {
-      return {
+    // Client errors (4xx, except 403 handled above) — return immediately
+    if (navStatus >= 400 && navStatus !== 403 && navStatus !== 429) {
+      const errResult = {
         title: await page.title(),
         url: page.url(),
         status: navStatus,
         error: `Page returned HTTP ${navStatus}. STOP — do NOT retry. Tell the user what happened.`,
       };
+      logUrlFetch(url, '/navigate', errResult);
+      return errResult;
+    }
+
+    // 403 that wasn't retried (no proxy configured) — still return error
+    if (navStatus === 403) {
+      const errResult = {
+        title: await page.title(),
+        url: page.url(),
+        status: 403,
+        error: `Page returned HTTP 403 (blocked). No residential proxy configured. Tell the user.`,
+      };
+      logUrlFetch(url, '/navigate', errResult);
+      return errResult;
     }
 
     await dismissConsent(page);
@@ -3189,6 +3590,14 @@ async function handleRead(body) {
     extracted = await fetchAndExtract(url, MAX_READ_CONTENT, { ...extractOptions, useProxy: true });
   }
 
+  // Final escalation: Bright Data Web Unlocker if still blocked
+  if (isBlocked(extracted.content, extracted.title) || extracted.contentSize < 50) {
+    const brightResult = await fetchViaBrightData(url);
+    if (brightResult) {
+      return { ...brightResult, url };
+    }
+  }
+
   if (extracted.contentSize < 50) {
     return { error: 'Very little content extracted. Use POST /navigate as fallback.', url };
   }
@@ -3356,10 +3765,22 @@ async function handleProxy(body) {
 
   let response = await doFetch(url);
 
-  // Auto-retry via residential proxy if response looks blocked (403, 5xx, captcha, tiny HTML)
-  if (RESIDENTIAL_PROXY_URL && (response.status === 403 || response.status >= 500 || isBlocked(response.body))) {
+  // Auto-retry via residential proxy if response looks blocked (403, 429, 5xx, captcha, tiny HTML)
+  // Skip isBlocked for successful JSON/API responses — short JSON bodies are valid, not blocked
+  const isSuccessfulApi = response.status >= 200 && response.status < 300 && (() => {
+    try { JSON.parse(response.body); return true; } catch { return false; }
+  })();
+  if (RESIDENTIAL_PROXY_URL && !isSuccessfulApi && (response.status === 403 || response.status === 429 || response.status >= 500 || isBlocked(response.body))) {
     console.log(`[proxy-retry] /proxy blocked for ${url} (status=${response.status}), retrying via residential proxy`);
     response = await doFetch(url, true);
+  }
+
+  // Final escalation: Bright Data if still blocked after proxy
+  if (!isSuccessfulApi && (response.status >= 400 || isBlocked(response.body))) {
+    const brightResult = await fetchViaBrightData(url);
+    if (brightResult) {
+      return { status: 200, body: brightResult.content, brightData: true };
+    }
   }
 
   const originalSize = response.body.length;
@@ -3470,6 +3891,20 @@ async function handleComposio(body) {
     case 'connect': {
       if (!app) throw new Error('Missing required field: app');
 
+      // Check if already connected — avoid unnecessary re-auth
+      const existingResp = await composioFetch(`/api/v1/connectedAccounts?entityId=${entityId}`);
+      const existingItems = existingResp.data?.items || existingResp.data || [];
+      const activeAccount = (Array.isArray(existingItems) ? existingItems : [])
+        .find(a => (a.appName || '').toLowerCase() === app.toLowerCase() && a.status === 'ACTIVE');
+      if (activeAccount) {
+        return {
+          alreadyConnected: true,
+          app,
+          accountId: activeAccount.id,
+          hint: `${app} is already connected and ACTIVE. You do NOT need to connect again. Proceed with discover → execute to use it.`,
+        };
+      }
+
       // Get auth config ID from v3 API (supports both OAuth and API KEY via hosted page)
       const cfgResp = await composioFetch(`/api/v3/auth_configs?toolkit_slug=${app}`);
       const configs = cfgResp.data?.items || [];
@@ -3490,7 +3925,7 @@ async function handleComposio(body) {
         return {
           redirectUrl,
           accountId,
-          hint: `IMPORTANT: You MUST include this EXACT URL in your reply message: ${redirectUrl} — this is the unique ${app} authorization link. Do NOT reuse links from previous connections. Each app gets a different URL. The user cannot see tool results — they ONLY see your reply text.`,
+          hint: `IMPORTANT: This is a UNIQUE one-time link for ${app.toUpperCase()} (not any other app). Include EXACTLY this URL in your reply: ${redirectUrl} — do NOT reuse links from previous messages. Each app gets a DIFFERENT link. Wrap in code block to prevent Telegram preview.`,
         };
       }
       return { error: 'Failed to create connection link', details: linkResp.data };
@@ -3498,7 +3933,7 @@ async function handleComposio(body) {
 
     case 'discover': {
       if (!app) throw new Error('Missing required field: app');
-      const resp = await composioFetch(`/api/v2/actions?apps=${app}&limit=20`);
+      const resp = await composioFetch(`/api/v2/actions?apps=${app}&limit=50`);
       const items = resp.data?.items || resp.data || [];
       const actions = (Array.isArray(items) ? items : []).map(a => ({
         name: a.name,
