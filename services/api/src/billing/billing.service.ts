@@ -206,6 +206,19 @@ export class BillingService {
           const checkoutUserId = session.metadata?.userId ?? undefined;
           await this.upsertSubscription(subscription, deploymentId, checkoutUserId);
 
+          // Copy tracking metadata to subscription so Zapier can read it
+          const trackingMeta: Record<string, string> = {};
+          if (session.metadata?.gclid) trackingMeta.gclid = session.metadata.gclid;
+          if (session.metadata?.utm_source) trackingMeta.utm_source = session.metadata.utm_source;
+          if (session.metadata?.utm_medium) trackingMeta.utm_medium = session.metadata.utm_medium;
+          if (session.metadata?.utm_campaign)
+            trackingMeta.utm_campaign = session.metadata.utm_campaign;
+          if (Object.keys(trackingMeta).length > 0) {
+            await this.getStripe().subscriptions.update(subscriptionId, {
+              metadata: trackingMeta,
+            });
+          }
+
           // Send Subscribe event to Meta Conversions API
           if (checkoutUserId) {
             const subscriber = await this.prisma.user.findUnique({
