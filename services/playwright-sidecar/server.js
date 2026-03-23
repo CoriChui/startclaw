@@ -212,6 +212,117 @@ const BRIGHT_DATA_API_KEY = process.env.BRIGHT_DATA_API_KEY || '';
  * @param {string} url - URL to fetch
  * @returns {Promise<{content: string, title: string}|null>}
  */
+/**
+ * Extract structured data from SSR hydration scripts.
+ * Many React/Next.js/Nuxt/Remix sites embed page data in <script> tags
+ * that Turndown ignores. This extracts and formats that data as readable text.
+ *
+ * Returns formatted text content or null if no SSR data found.
+ */
+function extractSSRData(html) {
+  // ── Next.js: __NEXT_DATA__ (cleanest — full page props as JSON)
+  const nextMatch = html.match(/<script\s+id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  if (nextMatch) {
+    try {
+      const data = JSON.parse(nextMatch[1]);
+      const props = data?.props?.pageProps;
+      if (props) {
+        const text = JSON.stringify(props, null, 2);
+        if (text.length > 500) {
+          console.log('[ssr] Extracted __NEXT_DATA__ props');
+          return text;
+        }
+      }
+    } catch {}
+  }
+
+  // ── Nuxt.js: __NUXT__ / __NUXT_DATA__
+  const nuxtMatch = html.match(/window\.__NUXT__\s*=\s*(\{[\s\S]*?\});?\s*<\/script>/) ||
+                     html.match(/<script\s+id="__NUXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  if (nuxtMatch) {
+    try {
+      const text = nuxtMatch[1];
+      if (text.length > 500) {
+        console.log('[ssr] Extracted __NUXT__ data');
+        return text;
+      }
+    } catch {}
+  }
+
+  // ── Remix: __remixContext
+  const remixMatch = html.match(/window\.__remixContext\s*=\s*(\{[\s\S]*?\});?\s*<\/script>/);
+  if (remixMatch) {
+    try {
+      const data = JSON.parse(remixMatch[1]);
+      const text = JSON.stringify(data?.state?.loaderData, null, 2);
+      if (text && text.length > 500) {
+        console.log('[ssr] Extracted __remixContext loader data');
+        return text;
+      }
+    } catch {}
+  }
+
+  // ── Apollo (React): ApolloSSRDataTransport or __APOLLO_STATE__
+  const apolloMatch = html.match(/window\.__APOLLO_STATE__\s*=\s*(\{[\s\S]*?\});?\s*<\/script>/) ||
+                      html.match(/ApolloSSRDataTransport[^{]*(\{[\s\S]*?\})\s*\)/);
+  if (apolloMatch) {
+    try {
+      // Apollo cache is complex — extract all name/tagline/description fields
+      const raw = apolloMatch[1];
+      const names = [...raw.matchAll(/"name":"((?:[^"\\]|\\.){3,80})"/g)].map(m => m[1]);
+      const taglines = [...raw.matchAll(/"tagline":"((?:[^"\\]|\\.){5,200})"/g)].map(m => m[1]);
+      const descriptions = [...raw.matchAll(/"description":"((?:[^"\\]|\\.){10,500})"/g)].map(m => m[1]);
+      const votes = [...raw.matchAll(/"votesCount":(\d+)/g)].map(m => parseInt(m[1]));
+
+      if (names.length > 3 || taglines.length > 3) {
+        // Combine into readable format
+        const lines = [];
+        const skip = ['viewer', 'user', 'query', 'root', '__', 'http', 'collection'];
+        const seen = new Set();
+        for (let i = 0; i < names.length; i++) {
+          const name = names[i].replace(/\\u0026/g, '&');
+          if (seen.has(name) || skip.some(s => name.toLowerCase().includes(s)) || name.length < 3) continue;
+          seen.add(name);
+          const tagline = taglines[i] ? taglines[i].replace(/\\u0026/g, '&') : '';
+          lines.push(`- ${name}${tagline ? ': ' + tagline : ''}`);
+        }
+
+        if (votes.length > 0) {
+          lines.push('\nVote counts: ' + votes.filter(v => v > 0).sort((a, b) => b - a).slice(0, 20).join(', '));
+        }
+
+        if (lines.length > 3) {
+          console.log(`[ssr] Extracted Apollo data: ${lines.length} items`);
+          return lines.join('\n');
+        }
+      }
+    } catch {}
+  }
+
+  // ── Gatsby: ___GATSBY
+  const gatsbyMatch = html.match(/<script\s+id="gatsby-chunk-mapping"[^>]*>([\s\S]*?)<\/script>/);
+  if (gatsbyMatch) {
+    // Gatsby stores page data in separate JSON files, not inline — skip
+  }
+
+  // ── Generic: any large JSON in script tags (fallback)
+  const scriptJsons = [...html.matchAll(/<script[^>]*>\s*(\{[\s\S]{1000,}?\})\s*<\/script>/g)];
+  for (const match of scriptJsons) {
+    try {
+      const data = JSON.parse(match[1]);
+      const text = JSON.stringify(data, null, 2);
+      // Only use if it looks like page data (has common content fields)
+      const hasContent = text.includes('"title"') || text.includes('"name"') || text.includes('"description"');
+      if (hasContent && text.length > 1000 && text.length < 500000) {
+        console.log(`[ssr] Extracted generic script JSON: ${text.length} chars`);
+        return text;
+      }
+    } catch {}
+  }
+
+  return null;
+}
+
 async function fetchViaBrightData(url) {
   if (!BRIGHT_DATA_API_KEY) return null;
 
@@ -244,6 +355,13 @@ async function fetchViaBrightData(url) {
     // Extract title from HTML
     const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
     const title = titleMatch ? titleMatch[1].trim() : '';
+
+    // Detect SSR hydration data — extract structured content from script tags
+    const ssrContent = extractSSRData(html);
+    if (ssrContent) {
+      console.log(`[bright-data] SSR data extracted: ${ssrContent.length} chars`);
+      return { content: ssrContent.slice(0, MAX_READ_CONTENT), title, brightData: true, ssr: true };
+    }
 
     // Convert to markdown via Turndown
     const md = turndown.turndown(html);
