@@ -21,7 +21,7 @@ export function OnboardingModal({ onSubmit }: OnboardingModalProps) {
   return (
     <Dialog open onOpenChange={() => {}}>
       <DialogContent
-        className="sm:max-w-lg max-h-[90vh] flex flex-col [&>button:last-child]:hidden"
+        className="max-sm:top-auto max-sm:bottom-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:max-h-[85vh] max-sm:data-[state=open]:slide-in-from-bottom max-sm:data-[state=closed]:slide-out-to-bottom sm:max-w-lg max-h-[90vh] flex flex-col [&>button:last-child]:hidden"
         onEscapeKeyDown={(e) => e.preventDefault()}
         onPointerDownOutside={(e) => e.preventDefault()}
         onInteractOutside={(e) => e.preventDefault()}
