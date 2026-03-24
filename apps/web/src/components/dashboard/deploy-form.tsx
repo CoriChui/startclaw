@@ -5,7 +5,6 @@ import { z } from 'zod';
 import {
   ArrowLeft,
   ArrowRight,
-  Bot,
   Check,
   CheckCircle2,
   CreditCard,
