@@ -436,11 +436,6 @@ export function DeployForm({
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (step < 2) {
-          void handleNext();
-        } else {
-          void handleSubmit(onSubmit)(e);
-        }
       }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && (e.target as HTMLElement).tagName !== 'TEXTAREA') {
@@ -780,8 +775,9 @@ export function DeployForm({
           </Button>
         ) : (
           <Button
-            type="submit"
+            type="button"
             disabled={isSubmitting}
+            onClick={() => void handleSubmit(onSubmit)()}
             size="lg"
             className="min-w-[180px] relative overflow-hidden"
           >

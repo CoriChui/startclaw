@@ -1,27 +1,26 @@
 import { useEffect, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { CONVERSION_LABELS, GA4_ID } from '@/lib/tracking';
+import { GA4_ID } from '@/lib/tracking';
 import { DashboardHeader } from '@/components/dashboard/dashboard-header';
 import { DeployDialog } from '@/components/dashboard/deploy-dialog';
 import DeploymentList from '@/components/dashboard/deployment-list';
-import { OnboardingModal } from '@/components/dashboard/onboarding-modal';
 import { useOnboarding } from '@/lib/hooks/use-onboarding';
-import {
-  useCreateCheckoutSession,
-  useDeployments,
-  DEPLOYMENTS_KEY,
-} from '@/lib/hooks/use-deployments';
-import { useAuth } from '@/lib/auth-context';
+import { useDeployments, DEPLOYMENTS_KEY } from '@/lib/hooks/use-deployments';
 import { deploymentsApi } from '@/lib/api-client';
-import type { DeployFormValues } from '@/components/dashboard/deploy-form';
-
-const PRO_PRICE_ID = import.meta.env.VITE_STRIPE_PRO_PRICE_ID ?? '';
 
 export default function BotsPage() {
+  const navigate = useNavigate();
   const { showOnboarding, isLoading } = useOnboarding();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
+
+  // Redirect new users to full-page onboarding
+  useEffect(() => {
+    if (!isLoading && showOnboarding) {
+      navigate('/onboard', { replace: true });
+    }
+  }, [isLoading, showOnboarding, navigate]);
 
   useEffect(() => {
     const checkout = searchParams.get('checkout');
@@ -58,35 +57,7 @@ export default function BotsPage() {
     }
   }, []);
 
-  const { isAdmin } = useAuth();
-  const checkoutMutation = useCreateCheckoutSession();
   const { data: deployments } = useDeployments();
-
-  async function handleOnboardingSubmit(values: DeployFormValues) {
-    // 1. Register deployment record (admin: deploys directly, normal: PENDING_PAYMENT)
-    const deployment = await deploymentsApi.register(values);
-
-    if (isAdmin) return; // Admin: bot is already deploying, no payment needed
-
-    // 2. Redirect to Stripe checkout with deploymentId
-    fbq('track', 'InitiateCheckout', {
-      currency: 'USD',
-      value: 49.0,
-      content_name: 'Pro',
-      content_type: 'product',
-      num_items: 1,
-    });
-    gtag('event', 'conversion', {
-      send_to: CONVERSION_LABELS.BEGIN_CHECKOUT,
-      value: 5.0,
-      currency: 'USD',
-    });
-    const result = await checkoutMutation.mutateAsync({
-      priceId: PRO_PRICE_ID,
-      deploymentId: deployment.id,
-    });
-    window.location.href = result.url;
-  }
 
   return (
     <>
@@ -106,8 +77,6 @@ export default function BotsPage() {
 
         <DeploymentList />
       </div>
-
-      {!isLoading && showOnboarding && <OnboardingModal onSubmit={handleOnboardingSubmit} />}
     </>
   );
 }
