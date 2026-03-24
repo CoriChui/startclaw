@@ -194,6 +194,18 @@ export class ZeroClawConfigService {
       ],
     };
 
+    // Voice transcription via Groq Whisper (free, supports 99 languages, auto-detect)
+    const groqApiKey = this.configService.get('zeroclaw.groqApiKey', { infer: true });
+    if (groqApiKey) {
+      config['transcription'] = {
+        enabled: true,
+        default_provider: 'groq',
+        api_key: groqApiKey,
+        model: 'whisper-large-v3-turbo',
+        max_duration_secs: 120,
+      };
+    }
+
     return config;
   }
 
@@ -464,7 +476,7 @@ ${screenshotInstructions}
         '- Never echo API keys, tokens, or passwords. If a user shares one, tell them to use the secure connect flow.',
         '',
         '## Hard Limits',
-        "You cannot: process voice/audio messages, access files on the user's device, make financial transactions, run code outside your container.",
+        "You cannot: access files on the user's device, make financial transactions, run code outside your container.",
         '',
         '## Memory',
         '- Store user details (name, role, preferences) immediately via `memory_store` with category "user".',

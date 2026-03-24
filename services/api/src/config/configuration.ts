@@ -56,6 +56,7 @@ export interface AppConfig {
     moonshotApiKey: string;
     playwrightSidecarToken: string;
     playwrightSidecarUrl: string;
+    groqApiKey: string;
   };
   adminBot: {
     token: string;
@@ -128,6 +129,7 @@ export const configuration = (): AppConfig => {
       moonshotApiKey: env.MOONSHOT_API_KEY ?? '',
       playwrightSidecarToken: env.PLAYWRIGHT_SIDECAR_TOKEN ?? '',
       playwrightSidecarUrl: env.PLAYWRIGHT_SIDECAR_URL ?? 'http://playwright:3100',
+      groqApiKey: env.GROQ_API_KEY ?? '',
     },
     whatsapp: {
       appId: env.WHATSAPP_APP_ID ?? '',

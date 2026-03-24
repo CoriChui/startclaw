@@ -24,6 +24,7 @@ export const ApiEnvSchema = z.object({
   OPENROUTER_API_KEY: z.string().optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
   MOONSHOT_API_KEY: z.string().optional(),
+  GROQ_API_KEY: z.string().optional(),
 
   // Encryption
   ENCRYPTION_KEY: z.string().min(1, 'ENCRYPTION_KEY is required'),
