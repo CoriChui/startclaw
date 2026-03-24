@@ -78,7 +78,7 @@ export default function BotsPage() {
     });
     gtag('event', 'conversion', {
       send_to: CONVERSION_LABELS.BEGIN_CHECKOUT,
-      value: 49.0,
+      value: 5.0,
       currency: 'USD',
     });
     const result = await checkoutMutation.mutateAsync({

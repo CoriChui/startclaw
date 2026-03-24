@@ -42,7 +42,11 @@ export default function SignupPage() {
       if (isNewUser) {
         fbq('track', 'CompleteRegistration', {}, { eventID: metaEventId });
         gtag('event', 'sign_up', { send_to: GA4_ID, method: 'google' });
-        gtag('event', 'conversion', { send_to: CONVERSION_LABELS.SIGNUP });
+        gtag('event', 'conversion', {
+          send_to: CONVERSION_LABELS.SIGNUP,
+          value: 1.5,
+          currency: 'USD',
+        });
       } else {
         fbq('track', 'Lead', { content_name: 'returning_login' }, { eventID: metaEventId });
         gtag('event', 'login', { send_to: GA4_ID, method: 'google' });
@@ -81,7 +85,11 @@ export default function SignupPage() {
       const { metaEventId } = await register(email, password, name || undefined);
       fbq('track', 'CompleteRegistration', {}, { eventID: metaEventId });
       gtag('event', 'sign_up', { send_to: GA4_ID, method: 'email' });
-      gtag('event', 'conversion', { send_to: CONVERSION_LABELS.SIGNUP });
+      gtag('event', 'conversion', {
+        send_to: CONVERSION_LABELS.SIGNUP,
+        value: 1.5,
+        currency: 'USD',
+      });
       navigate('/dashboard', { replace: true });
     } catch (err) {
       if (err instanceof ApiClientError) {

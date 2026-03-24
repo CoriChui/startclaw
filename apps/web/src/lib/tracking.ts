@@ -110,7 +110,7 @@ export function trackCheckoutReturn(): void {
     // GA4 purchase tracking is handled server-side via Measurement Protocol.
     gtag('event', 'conversion', {
       send_to: CONVERSION_LABELS.PURCHASE,
-      value: amount || 49,
+      value: amount || 15.0,
       currency: 'USD',
       transaction_id: sessionId,
     });
@@ -120,7 +120,7 @@ export function trackCheckoutReturn(): void {
     fbq('track', 'Purchase', { currency: 'USD', value: amount }, { eventID: sessionId });
     gtag('event', 'conversion', {
       send_to: CONVERSION_LABELS.PURCHASE,
-      value: amount,
+      value: amount || 15.0,
       currency: 'USD',
       transaction_id: sessionId,
     });
