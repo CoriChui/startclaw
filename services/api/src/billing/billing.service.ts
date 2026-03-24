@@ -50,6 +50,33 @@ export class BillingService {
     return this.configService.get('frontendUrl', { infer: true });
   }
 
+  /** Resolve or recreate a Stripe customer for the given user. */
+  private async resolveStripeCustomer(user: {
+    id: string;
+    email: string;
+    stripeCustomerId: string | null;
+  }): Promise<string> {
+    if (user.stripeCustomerId) {
+      try {
+        const existing = await this.getStripe().customers.retrieve(user.stripeCustomerId);
+        if (!existing.deleted) return user.stripeCustomerId;
+      } catch {
+        this.logger.warn(
+          `Stale Stripe customer ${user.stripeCustomerId} for user ${user.id} — recreating`,
+        );
+      }
+    }
+    const customer = await this.getStripe().customers.create({
+      email: user.email,
+      metadata: { userId: user.id },
+    });
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { stripeCustomerId: customer.id },
+    });
+    return customer.id;
+  }
+
   /** Create a Stripe Checkout session for a new bot subscription. */
   async createCheckoutSession(
     userId: string,
@@ -67,19 +94,7 @@ export class BillingService {
       throw new NotFoundException('User not found');
     }
 
-    let customerId = user.stripeCustomerId;
-
-    if (!customerId) {
-      const customer = await this.getStripe().customers.create({
-        email: user.email,
-        metadata: { userId: user.id },
-      });
-      customerId = customer.id;
-      await this.prisma.user.update({
-        where: { id: userId },
-        data: { stripeCustomerId: customerId },
-      });
-    }
+    const customerId = await this.resolveStripeCustomer(user);
 
     const metadata: Record<string, string> = { userId };
     if (deploymentId) {
@@ -130,19 +145,7 @@ export class BillingService {
       throw new NotFoundException('User not found');
     }
 
-    let customerId = user.stripeCustomerId;
-
-    if (!customerId) {
-      const customer = await this.getStripe().customers.create({
-        email: user.email,
-        metadata: { userId: user.id },
-      });
-      customerId = customer.id;
-      await this.prisma.user.update({
-        where: { id: userId },
-        data: { stripeCustomerId: customerId },
-      });
-    }
+    const customerId = await this.resolveStripeCustomer(user);
 
     const session = await this.getStripe().billingPortal.sessions.create({
       customer: customerId,
@@ -596,18 +599,7 @@ export class BillingService {
       throw new NotFoundException('User not found');
     }
 
-    let customerId = user.stripeCustomerId;
-    if (!customerId) {
-      const customer = await this.getStripe().customers.create({
-        email: user.email,
-        metadata: { userId: user.id },
-      });
-      customerId = customer.id;
-      await this.prisma.user.update({
-        where: { id: userId },
-        data: { stripeCustomerId: customerId },
-      });
-    }
+    const customerId = await this.resolveStripeCustomer(user);
 
     const topupMetadata: Record<string, string> = {
       type: 'topup',
