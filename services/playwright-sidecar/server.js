@@ -205,12 +205,10 @@ let activeSessions = 0;
 const BRIGHT_DATA_API_KEY = process.env.BRIGHT_DATA_API_KEY || '';
 
 /**
- * Bright Data Web Unlocker — final escalation for pages that Decodo proxy + CapSolver can't handle.
+ * Bright Data Web Unlocker — second tier for blocked pages (direct browser fails → Bright Data).
  * Handles Cloudflare Managed Challenges, PerimeterX, DataDome, and other advanced anti-bot systems.
- * Returns clean HTML content. Pay-per-success ($3/1K requests).
- *
- * @param {string} url - URL to fetch
- * @returns {Promise<{content: string, title: string}|null>}
+ * Requests markdown format first (BD renders + extracts), falls back to raw HTML + Turndown.
+ * Pay-per-success ($3/1K requests).
  */
 /**
  * Extract structured data from SSR hydration scripts.
@@ -334,15 +332,11 @@ async function fetchViaBrightData(url) {
         'Authorization': `Bearer ${BRIGHT_DATA_API_KEY}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        zone: 'web_unlocker',
-        url,
-        format: 'raw',
-      }),
+      body: JSON.stringify({ zone: 'web_unlocker', url, format: 'raw' }),
     });
 
     if (!resp.ok) {
-      console.log(`[bright-data] HTTP ${resp.status}: ${await resp.text().catch(() => '')}`);
+      console.log(`[bright-data] HTTP ${resp.status}`);
       return null;
     }
 
@@ -1825,45 +1819,17 @@ async function handleSessionNavigate(body) {
   const response = await resilientGoto(page, url, waitUntil);
   const status = response?.status() ?? 0;
 
-  // Anti-bot blocks (403, 5xx) — retry via residential proxy
-  if ((status === 403 || status >= 500) && RESIDENTIAL_PROXY_URL && !session.useProxy) {
-    console.log(`[proxy-retry] /session/navigate HTTP ${status} for ${url}, rebuilding session via residential proxy`);
-    try {
-      await session.context.close();
-      const proxyContext = await createContext(
-        session.storageState ? { storageState: session.storageState } : {},
-        true,
-      );
-      const proxyPage = await proxyContext.newPage();
-      session.context = proxyContext;
-      session.pages = [proxyPage];
-      session.activePage = 0;
-      session.useProxy = true;
-      proxyContext.on('page', (newPage) => { session.pages.push(newPage); });
-      session.visitedUrls.delete(normalizedUrl);
-      const proxyResponse = await resilientGoto(proxyPage, url, waitUntil);
-      const proxyStatus = proxyResponse?.status() ?? 0;
-      if (proxyStatus >= 400) {
-        return {
-          title: await proxyPage.title(),
-          url: proxyPage.url(),
-          status: proxyStatus,
-          error: `Page returned HTTP ${proxyStatus} even via residential proxy. Tell the user what happened.`,
-        };
-      }
-      await dismissConsent(proxyPage);
-      if (selector) await proxyPage.waitForSelector(selector, { timeout: TIMEOUT_MS });
-      await proxyPage.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
-      const proxySnapshot = await takeInteractiveSnapshot(session, proxyPage);
-      console.log(`[proxy-retry] /session/navigate succeeded via proxy for ${url}`);
-      return proxySnapshot;
-    } catch (err) {
-      console.log(`[proxy-retry] /session/navigate proxy retry failed: ${err.message}`);
+  // Anti-bot blocks (403, 5xx) — escalate to Bright Data directly
+  if (status === 403 || status >= 500) {
+    console.log(`[bright-data] /session/navigate HTTP ${status} for ${url}, escalating to Bright Data`);
+    const brightResult = await fetchViaBrightData(url);
+    if (brightResult) {
+      return { ...brightResult, url };
     }
   }
 
-  // Client errors (4xx, except 403 which is handled above) — return immediately, proxy won't help
-  if (status >= 400 && status !== 403) {
+  // Client errors (4xx) — return immediately
+  if (status >= 400) {
     return {
       title: await page.title(),
       url: page.url(),
@@ -1901,75 +1867,16 @@ async function handleSessionNavigate(body) {
   const contentBlocked = (block && block.type === 'anti_bot') ||
     isBlocked(snapshot.content, snapshot.title);
 
-  // Anti-bot or thin content → retry via residential proxy
-  if (RESIDENTIAL_PROXY_URL && contentBlocked && !session.useProxy) {
-    console.log(`[proxy-retry] /session/navigate blocked for ${url} (content: ${(snapshot.content || '').length} chars), rebuilding session via residential proxy`);
-    try {
-      // Close the current (blocked) context and rebuild on the proxy browser
-      try { await session.context.close(); } catch {}
-      const proxyContext = await createContext(
-        session.storageState ? { storageState: session.storageState } : {},
-        true,
-      );
-      const proxyPage = await proxyContext.newPage();
-      session.context = proxyContext;
-      session.pages = [proxyPage];
-      session.elementRefs = new Map();
-      session.useProxy = true;
-
-      // Handle popups/new tabs on the new context
-      proxyContext.on('page', (newPage) => {
-        session.pages.push(newPage);
-        newPage.once('close', () => {
-          session.pages = session.pages.filter(p => p !== newPage);
-        });
-      });
-
-      // Re-navigate via proxy
-      session.visitedUrls.delete(normalizedUrl); // allow re-visit on proxy
-      const proxyResponse = await resilientGoto(proxyPage, url, waitUntil);
-      const proxyStatus = proxyResponse?.status() ?? 0;
-      if (proxyStatus >= 400) {
-        return {
-          title: await proxyPage.title(),
-          url: proxyPage.url(),
-          status: proxyStatus,
-          error: `Page returned HTTP ${proxyStatus} even via residential proxy. Tell the user what happened.`,
-        };
-      }
-      session.visitedUrls.set(normalizedUrl, 1);
-      await dismissConsent(proxyPage);
-      if (selector) await proxyPage.waitForSelector(selector, { timeout: TIMEOUT_MS });
-
-      const proxySnapshot = await takeInteractiveSnapshot(session, proxyPage);
-
-      // Check if proxy solved the block
-      if (isBlocked(proxySnapshot.content, proxySnapshot.title)) {
-        console.log(`[proxy-retry] Still blocked after proxy for ${url}, trying CAPTCHA solver...`);
-        const activePage = session.pages[0]; // Always use first page after proxy rebuild
-        const solved = await trySolveCaptcha(activePage, session.context);
-        if (solved) {
-          console.log(`[capsolver] CAPTCHA solved for ${url}, retaking snapshot`);
-          await activePage.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
-          proxySnapshot = await takeInteractiveSnapshot(session, activePage);
-        }
-        if (isBlocked(proxySnapshot.content, proxySnapshot.title)) {
-          // Final escalation: Bright Data
-          const brightResult = await fetchViaBrightData(url);
-          if (brightResult) {
-            return { ...brightResult, url };
-          }
-          proxySnapshot.blocked = { type: 'anti_bot', domain: new URL(url).hostname, details: `Blocked${CAPSOLVER_API_KEY ? ' (CAPTCHA solve attempted)' : ''}${BRIGHT_DATA_API_KEY ? ' + Bright Data' : ''}` };
-          proxySnapshot.hint = 'Page is blocked. Construct a pre-filled URL for the user.';
-        }
-      } else {
-        console.log(`[proxy-retry] /session/navigate succeeded via residential proxy for ${url}`);
-      }
-      return proxySnapshot;
-    } catch (err) {
-      console.log(`[proxy-retry] /session/navigate proxy retry failed: ${err.message}`);
-      // Fall through to return original snapshot
+  // Anti-bot or thin content → escalate to Bright Data directly (return as non-session data)
+  if (contentBlocked) {
+    console.log(`[bright-data] /session/navigate blocked for ${url} (content: ${(snapshot.content || '').length} chars), escalating to Bright Data`);
+    const brightResult = await fetchViaBrightData(url);
+    if (brightResult) {
+      return { ...brightResult, url };
     }
+    // Bright Data failed too — mark as blocked
+    snapshot.blocked = { type: 'anti_bot', domain: new URL(url).hostname, details: `Blocked${BRIGHT_DATA_API_KEY ? ' — Bright Data also failed' : ''}` };
+    snapshot.hint = 'Page is blocked. Construct a pre-filled URL for the user.';
   }
 
   return snapshot;
@@ -2798,98 +2705,34 @@ async function handleNavigate(body) {
     const navResponse = await resilientGoto(page, url, waitUntil);
     const navStatus = navResponse?.status() ?? 0;
 
-    // Anti-bot blocks (403, 5xx) — retry via residential proxy before giving up
-    if ((navStatus === 403 || navStatus === 429 || navStatus >= 500) && RESIDENTIAL_PROXY_URL) {
-      console.log(`[proxy-retry] /navigate HTTP ${navStatus} for ${url}, retrying via residential proxy`);
-      await context.close();
-      const proxyContext = await createContext({}, true);
-      const proxyPage = await proxyContext.newPage();
-      try {
-        await resilientGoto(proxyPage, url, waitUntil);
-        await proxyPage.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
-        await dismissConsent(proxyPage);
-        const extracted = await extractMarkdown(proxyPage, url, MAX_READ_CONTENT);
-        const proxyBlocked = isBlocked(extracted?.content, extracted?.title);
-        if (extracted && extracted.contentSize >= 200 && !proxyBlocked) {
-          const result = {
-            title: extracted.title || await proxyPage.title(),
-            url: proxyPage.url(),
-            content: extracted.content,
-            format: 'markdown',
-            originalSize: extracted.originalSize,
-            ...(extracted.truncated ? { truncated: true } : {}),
-            hint: 'Content extracted via residential proxy. Do NOT re-fetch this URL.',
-            proxied: true,
-          };
-          setCachedNavigate(url, result);
-          logUrlFetch(url, '/navigate', result);
-          return result;
-        }
-        // Proxy got through but blocked/CAPTCHA page
-        // Try solving the CAPTCHA
-        const solved = await trySolveCaptcha(proxyPage, proxyContext);
-        if (solved) {
-          await proxyPage.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
-          const solvedExtracted = await extractMarkdown(proxyPage, url, MAX_READ_CONTENT);
-          if (solvedExtracted && solvedExtracted.contentSize >= 200) {
-            const result = {
-              title: solvedExtracted.title || await proxyPage.title(),
-              url: proxyPage.url(),
-              content: solvedExtracted.content,
-              format: 'markdown',
-              originalSize: solvedExtracted.originalSize,
-              ...(solvedExtracted.truncated ? { truncated: true } : {}),
-              hint: 'Content extracted after CAPTCHA solve via CapSolver. Do NOT re-fetch.',
-              proxied: true,
-              captchaSolved: true,
-            };
-            setCachedNavigate(url, result);
-            logUrlFetch(url, '/navigate', result);
-            return result;
-          }
-        }
-        const proxyTitle = await proxyPage.title();
-        // Final escalation: Bright Data Web Unlocker
-        const brightResult = await fetchViaBrightData(url);
-        if (brightResult) {
-          const result = { ...brightResult, url, proxied: true };
-          setCachedNavigate(url, result);
-          logUrlFetch(url, '/navigate', result);
-          return result;
-        }
-
-        const blockedResult = {
-          title: proxyTitle,
-          url: proxyPage.url(),
-          status: navStatus,
-          error: `Page blocked${CAPSOLVER_API_KEY ? ' (CAPTCHA solve attempted)' : ''}${BRIGHT_DATA_API_KEY ? ' + Bright Data failed' : ''}. Tell the user what happened.`,
-        };
-        logUrlFetch(url, '/navigate', blockedResult);
-        return blockedResult;
-      } finally {
-        await proxyContext.close();
+    // Anti-bot blocks (403, 429, 5xx) — escalate to Bright Data directly
+    if (navStatus === 403 || navStatus === 429 || navStatus >= 500) {
+      console.log(`[bright-data] /navigate blocked for ${url} (status=${navStatus}), escalating to Bright Data`);
+      const brightResult = await fetchViaBrightData(url);
+      if (brightResult) {
+        const result = { ...brightResult, url };
+        setCachedNavigate(url, result);
+        logUrlFetch(url, '/navigate', result);
+        return result;
       }
+
+      const blockedResult = {
+        title: await page.title(),
+        url: page.url(),
+        status: navStatus,
+        error: `Page blocked (HTTP ${navStatus})${BRIGHT_DATA_API_KEY ? ' — Bright Data also failed' : ''}. Tell the user what happened.`,
+      };
+      logUrlFetch(url, '/navigate', blockedResult);
+      return blockedResult;
     }
 
-    // Client errors (4xx, except 403 handled above) — return immediately
-    if (navStatus >= 400 && navStatus !== 403 && navStatus !== 429) {
+    // Client errors (4xx not handled above) — return immediately
+    if (navStatus >= 400) {
       const errResult = {
         title: await page.title(),
         url: page.url(),
         status: navStatus,
         error: `Page returned HTTP ${navStatus}. STOP — do NOT retry. Tell the user what happened.`,
-      };
-      logUrlFetch(url, '/navigate', errResult);
-      return errResult;
-    }
-
-    // 403 that wasn't retried (no proxy configured) — still return error
-    if (navStatus === 403) {
-      const errResult = {
-        title: await page.title(),
-        url: page.url(),
-        status: 403,
-        error: `Page returned HTTP 403 (blocked). No residential proxy configured. Tell the user.`,
       };
       logUrlFetch(url, '/navigate', errResult);
       return errResult;
@@ -3054,55 +2897,15 @@ async function handleNavigate(body) {
       return result;
     }
 
-    // Anti-bot/empty → retry via residential proxy (different IP may help)
-    if (RESIDENTIAL_PROXY_URL && (block?.type === 'anti_bot' || isBlocked(content, title))) {
-      console.log(`[proxy-retry] /navigate blocked for ${url}, retrying via residential proxy`);
-      const proxyContext = await createContext({}, true);
-      const proxyPage = await proxyContext.newPage();
-      try {
-        await resilientGoto(proxyPage, url, waitUntil);
-        // Wait for JS-rendered content to populate (SPAs load data after DOMContentLoaded)
-        await proxyPage.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
-        await dismissConsent(proxyPage);
-        const proxyTitle = await proxyPage.title();
-        const proxyUrl = proxyPage.url();
-
-        // Try Turndown extraction first (most reliable for blocked sites)
-        const extracted = await extractMarkdown(proxyPage, url, MAX_READ_CONTENT);
-        if (extracted && extracted.contentSize >= 200) {
-          const result = {
-            title: extracted.title || proxyTitle,
-            url: proxyUrl,
-            content: extracted.content,
-            format: 'markdown',
-            originalSize: extracted.originalSize,
-            ...(extracted.truncated ? { truncated: true } : {}),
-            hint: 'Content extracted via residential proxy. Do NOT re-fetch this URL.',
-            proxied: true,
-          };
-          setCachedNavigate(url, result);
-          logUrlFetch(url, '/navigate', result);
-          return result;
-        }
-
-        // Fallback to aria snapshot via proxy
-        const snapshot = await proxyPage.locator('body').ariaSnapshot().catch(() => '');
-        const proxyContent = (snapshot && snapshot.length > 200)
-          ? compactA11yTree(snapshot).slice(0, MAX_TEXT_CONTENT)
-          : '(Site blocked — very little content available)';
-        const result = {
-          title: proxyTitle || title,
-          url: proxyUrl || pageUrl,
-          content: proxyContent,
-          format: snapshot && snapshot.length > 200 ? 'accessibility_tree' : 'text',
-          proxied: true,
-          hint: 'This site has anti-bot protection. Content may be limited. Consider constructing a pre-filled URL for the user.',
-        };
+    // Anti-bot/empty content → escalate to Bright Data directly
+    if (block?.type === 'anti_bot' || isBlocked(content, title)) {
+      console.log(`[bright-data] /navigate blocked for ${url} (content: ${content.length} chars), escalating to Bright Data`);
+      const brightResult = await fetchViaBrightData(url);
+      if (brightResult) {
+        const result = { ...brightResult, url };
         setCachedNavigate(url, result);
         logUrlFetch(url, '/navigate', result);
         return result;
-      } finally {
-        await proxyContext.close();
       }
     }
 
@@ -3652,13 +3455,7 @@ async function handleRead(body) {
 
   let extracted = await fetchAndExtract(url, MAX_READ_CONTENT, extractOptions);
 
-  // Auto-retry via residential proxy if content looks blocked
-  if (RESIDENTIAL_PROXY_URL && isBlocked(extracted.content, extracted.title)) {
-    console.log(`[proxy-retry] /read blocked for ${url}, retrying via residential proxy`);
-    extracted = await fetchAndExtract(url, MAX_READ_CONTENT, { ...extractOptions, useProxy: true });
-  }
-
-  // Final escalation: Bright Data Web Unlocker if still blocked
+  // Blocked content → escalate to Bright Data directly (skip proxy retry)
   if (isBlocked(extracted.content, extracted.title) || extracted.contentSize < 50) {
     const brightResult = await fetchViaBrightData(url);
     if (brightResult) {
@@ -3833,18 +3630,13 @@ async function handleProxy(body) {
 
   let response = await doFetch(url);
 
-  // Auto-retry via residential proxy if response looks blocked (403, 429, 5xx, captcha, tiny HTML)
+  // Blocked response → escalate to Bright Data directly (skip proxy retry)
   // Skip isBlocked for successful JSON/API responses — short JSON bodies are valid, not blocked
   const isSuccessfulApi = response.status >= 200 && response.status < 300 && (() => {
     try { JSON.parse(response.body); return true; } catch { return false; }
   })();
-  if (RESIDENTIAL_PROXY_URL && !isSuccessfulApi && (response.status === 403 || response.status === 429 || response.status >= 500 || isBlocked(response.body))) {
-    console.log(`[proxy-retry] /proxy blocked for ${url} (status=${response.status}), retrying via residential proxy`);
-    response = await doFetch(url, true);
-  }
-
-  // Final escalation: Bright Data if still blocked after proxy
-  if (!isSuccessfulApi && (response.status >= 400 || isBlocked(response.body))) {
+  if (!isSuccessfulApi && (response.status === 403 || response.status === 429 || response.status >= 500 || isBlocked(response.body))) {
+    console.log(`[bright-data] /proxy blocked for ${url} (status=${response.status}), escalating to Bright Data`);
     const brightResult = await fetchViaBrightData(url);
     if (brightResult) {
       return { status: 200, body: brightResult.content, brightData: true };
