@@ -203,6 +203,7 @@ let browser;
 let proxyBrowser; // Lazy-initialized browser routed through residential proxy
 let activeSessions = 0;
 const BRIGHT_DATA_API_KEY = process.env.BRIGHT_DATA_API_KEY || '';
+const BRIGHT_DATA_SCRAPER_KEY = process.env.BRIGHT_DATA_SCRAPER_KEY || BRIGHT_DATA_API_KEY;
 
 /**
  * Bright Data Web Unlocker — second tier for blocked pages (direct browser fails → Bright Data).
@@ -350,17 +351,23 @@ async function fetchViaBrightData(url) {
     const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
     const title = titleMatch ? titleMatch[1].trim() : '';
 
-    // Detect SSR hydration data — extract structured content from script tags
+    // Prefer Turndown (BD fully renders pages, so HTML has good content).
+    // Fall back to SSR extraction only when Turndown produces empty/short output.
+    const md = turndown.turndown(html);
+    if (md.length >= 200) {
+      console.log(`[bright-data] Success: ${md.length} chars`);
+      return { content: md.slice(0, MAX_READ_CONTENT), title, brightData: true };
+    }
+
+    // Turndown empty — try SSR hydration data from script tags
     const ssrContent = extractSSRData(html);
     if (ssrContent) {
-      console.log(`[bright-data] SSR data extracted: ${ssrContent.length} chars`);
+      console.log(`[bright-data] SSR fallback: ${ssrContent.length} chars`);
       return { content: ssrContent.slice(0, MAX_READ_CONTENT), title, brightData: true, ssr: true };
     }
 
-    // Convert to markdown via Turndown
-    const md = turndown.turndown(html);
-    console.log(`[bright-data] Success: ${md.length} chars`);
-
+    // Return whatever Turndown produced
+    console.log(`[bright-data] Thin content: ${md.length} chars`);
     return { content: md.slice(0, MAX_READ_CONTENT), title, brightData: true };
   } catch (e) {
     console.log(`[bright-data] Error: ${e.message}`);
@@ -1787,6 +1794,10 @@ async function handleSessionNavigate(body) {
   const { sessionId = 's1', url, waitUntil = 'domcontentloaded', selector } = body;
   if (!url) throw new Error('Missing required field: url');
 
+  // BD Dataset scraper — if domain matches, return structured data instead of browsing
+  const scrapeResult = await tryBdScraper(url);
+  if (scrapeResult) return scrapeResult;
+
   // No cross-endpoint dedup for sessions — the bot needs interactive access to the page,
   // not just cached content. Dedup would skip session creation and break subsequent
   // /session/click, /session/type calls.
@@ -1848,17 +1859,23 @@ async function handleSessionNavigate(body) {
 
   // Check for login/CAPTCHA blocks via DOM inspection
   const block = await classifyBlock(page);
-  if (block && (block.type === 'login' || block.type === 'captcha')) {
-    console.log(`[blocked] /session/navigate ${block.type} on ${url}: ${block.details}`);
+  if (block && block.type === 'login') {
+    console.log(`[blocked] /session/navigate login on ${url}: ${block.details}`);
     const snapshot = await takeInteractiveSnapshot(session, page);
-    snapshot.blocked = {
-      type: block.type,
-      domain: block.domain,
-      details: block.details,
-    };
-    snapshot.hint = block.type === 'login'
-      ? 'This page requires login. Check your Composio connected accounts for this domain. If connected, use the Composio API. If not, ask the user to connect via Composio or log in manually.'
-      : 'This page has a CAPTCHA. Ask the user to help solve it.';
+    snapshot.blocked = { type: block.type, domain: block.domain, details: block.details };
+    snapshot.hint = 'This page requires login. Check your Composio connected accounts for this domain. If connected, use the Composio API. If not, ask the user to connect via Composio or log in manually.';
+    return snapshot;
+  }
+  if (block && (block.type === 'captcha' || block.type === 'anti_bot')) {
+    console.log(`[bright-data] /session/navigate ${block.type} on ${url}, escalating to Bright Data`);
+    const brightResult = await fetchViaBrightData(url);
+    if (brightResult) {
+      brightResult.hint = 'Content retrieved via fallback. The interactive session is blocked — use this data directly. Do NOT retry the session for this URL.';
+      return { ...brightResult, url };
+    }
+    const snapshot = await takeInteractiveSnapshot(session, page);
+    snapshot.blocked = { type: block.type, domain: block.domain, details: block.details };
+    snapshot.hint = 'Page is blocked by CAPTCHA/anti-bot and Bright Data fallback also failed. Give the user a direct link.';
     return snapshot;
   }
 
@@ -1872,11 +1889,12 @@ async function handleSessionNavigate(body) {
     console.log(`[bright-data] /session/navigate blocked for ${url} (content: ${(snapshot.content || '').length} chars), escalating to Bright Data`);
     const brightResult = await fetchViaBrightData(url);
     if (brightResult) {
+      brightResult.hint = 'Content retrieved via fallback. The interactive session is blocked — use this data directly. Do NOT retry the session for this URL.';
       return { ...brightResult, url };
     }
     // Bright Data failed too — mark as blocked
     snapshot.blocked = { type: 'anti_bot', domain: new URL(url).hostname, details: `Blocked${BRIGHT_DATA_API_KEY ? ' — Bright Data also failed' : ''}` };
-    snapshot.hint = 'Page is blocked. Construct a pre-filled URL for the user.';
+    snapshot.hint = 'Page is blocked and all fallbacks failed. STOP — do NOT retry. Give the user a direct link.';
   }
 
   return snapshot;
@@ -2655,6 +2673,13 @@ async function handleSessionReadContent(body) {
 async function handleNavigate(body) {
   const { url, waitUntil = 'domcontentloaded', selector, format = 'auto', mode = 'content' } = body;
   if (!url) throw new Error('Missing required field: url');
+
+  // BD Dataset scraper — if domain matches a supported scraper, get structured data
+  const scrapeResult = await tryBdScraper(url);
+  if (scrapeResult) {
+    logUrlFetch(url, '/navigate', scrapeResult);
+    return scrapeResult;
+  }
 
   // Site API shortcut — if domain has a known public API, use it instead of Playwright
   const apiMatch = matchSiteApi(url);
@@ -3978,6 +4003,206 @@ async function handleBatch(body) {
   }
 }
 
+// ─── Bright Data Dataset Scraper ─────────────────────────────────────────────
+// Known dataset IDs for supported sites. The bot sends a site name,
+// we map it to the BD dataset_id and expected input format.
+const BD_SCRAPERS = {
+  zillow_search: {
+    dataset_id: 'gd_m71oxpvxwr113ehqg',
+    match: 'zillow.com',
+    match_path: ['/homes/', '/austin-', '/new-york-', '/los-angeles-', '/san-francisco-'],
+    description: 'Zillow search results',
+    input_hint: 'Provide {url} — full Zillow search URL with searchQueryState params',
+  },
+  zillow_property: {
+    dataset_id: 'gd_lfqkr8wm13ixtbd8f5',
+    match: 'zillow.com',
+    match_path: ['/homedetails/'],
+    description: 'Zillow single property',
+    input_hint: 'Provide {url} — Zillow property details URL',
+  },
+  // Booking scraper disabled — async only (>4min), too slow for real-time.
+  // Booking works via Direct Playwright + BD Web Unlocker fallback instead.
+};
+
+/**
+ * Auto-route a URL to BD Dataset API if it matches a known scraper.
+ * Extracts search params from the URL and calls BD synchronously.
+ * Returns structured result or null if no match / BD not configured.
+ */
+async function tryBdScraper(url) {
+  if (!BRIGHT_DATA_SCRAPER_KEY) return null;
+
+  let parsed;
+  try { parsed = new URL(url); } catch { return null; }
+
+  const entry = Object.values(BD_SCRAPERS).find(s => {
+    if (!parsed.hostname.includes(s.match)) return false;
+    if (s.match_path) return s.match_path.some(p => parsed.pathname.includes(p));
+    return true;
+  });
+  if (!entry) return null;
+
+  // Build input — pass the full URL so BD can extract params
+  const input = { url };
+  console.log(`[scrape-auto] ${parsed.hostname} matched → dataset ${entry.dataset_id}`);
+
+  try {
+    const resp = await fetch(
+      `https://api.brightdata.com/datasets/v3/scrape?dataset_id=${encodeURIComponent(entry.dataset_id)}&format=json&include_errors=true`,
+      {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${BRIGHT_DATA_SCRAPER_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify([input]),
+      },
+    );
+
+    if (resp.status === 202) {
+      console.log(`[scrape-auto] Async (>60s), falling through to browser`);
+      return null; // Too slow, let the browser handle it
+    }
+
+    if (!resp.ok) {
+      console.log(`[scrape-auto] HTTP ${resp.status}, falling through`);
+      return null;
+    }
+
+    const records = await resp.json();
+    const arr = Array.isArray(records) ? records : [records];
+    if (!arr.length || (arr.length === 1 && arr[0]?.error)) {
+      console.log(`[scrape-auto] Empty/error result, falling through`);
+      return null;
+    }
+
+    // Format records as readable markdown for the bot
+    const lines = [];
+    for (const rec of arr.slice(0, 10)) {
+      const parts = [];
+      for (const [k, v] of Object.entries(rec)) {
+        if (v == null || k === 'input' || k === 'timestamp' || k === '__v') continue;
+        const val = typeof v === 'object' ? JSON.stringify(v) : String(v);
+        if (val.length > 300) continue; // Skip huge fields
+        parts.push(`**${k}**: ${val}`);
+      }
+      lines.push(parts.join(' | '));
+    }
+
+    const content = lines.join('\n\n---\n\n');
+    console.log(`[scrape-auto] Success: ${arr.length} records, ${content.length} chars`);
+
+    return {
+      title: `${entry.description} — ${arr.length} results`,
+      url,
+      content: content.slice(0, MAX_READ_CONTENT),
+      format: 'markdown',
+      records: arr.slice(0, 10),
+      count: arr.length,
+      brightData: true,
+      scraped: true,
+      hint: `Structured data from scrape API (${arr.length} records). This is authoritative — use it directly. Do NOT re-fetch or browse this URL.`,
+    };
+  } catch (e) {
+    console.log(`[scrape-auto] Error: ${e.message}, falling through`);
+    return null;
+  }
+}
+
+/**
+ * POST /scrape — Structured data extraction via Bright Data Dataset API.
+ *
+ * Body: { site: "zillow"|"booking", input: { location: "...", ... } }
+ *   OR: { dataset_id: "gd_xxx", input: { ... } }
+ *
+ * Returns structured JSON records directly from BD.
+ */
+async function handleScrape(body) {
+  if (!BRIGHT_DATA_API_KEY) {
+    return { error: 'Scrape API not configured (no BRIGHT_DATA_API_KEY)' };
+  }
+
+  const { site, dataset_id: customId, input } = body;
+  let datasetId = customId;
+
+  if (!datasetId && site) {
+    const scraper = BD_SCRAPERS[site.toLowerCase()];
+    if (!scraper) {
+      return {
+        error: `Unknown site "${site}". Supported: ${Object.keys(BD_SCRAPERS).join(', ')}`,
+        available: Object.entries(BD_SCRAPERS).map(([k, v]) => ({
+          site: k,
+          description: v.description,
+          input_hint: v.input_hint,
+        })),
+      };
+    }
+    datasetId = scraper.dataset_id;
+  }
+
+  if (!datasetId) {
+    return {
+      error: 'Provide "site" (zillow, booking) or "dataset_id"',
+      available: Object.entries(BD_SCRAPERS).map(([k, v]) => ({
+        site: k,
+        description: v.description,
+        input_hint: v.input_hint,
+      })),
+    };
+  }
+
+  if (!input || typeof input !== 'object') {
+    return { error: 'Provide "input" object with scraper parameters' };
+  }
+
+  console.log(`[scrape] ${site || datasetId}: ${JSON.stringify(input).slice(0, 200)}`);
+
+  try {
+    const resp = await fetch(
+      `https://api.brightdata.com/datasets/v3/scrape?dataset_id=${encodeURIComponent(datasetId)}&format=json&include_errors=true`,
+      {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${BRIGHT_DATA_SCRAPER_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify([input]),
+      },
+    );
+
+    if (resp.status === 202) {
+      // Async — BD needs more time. Return snapshot ID for polling.
+      const data = await resp.json();
+      console.log(`[scrape] Async: snapshot=${data.snapshot_id}`);
+      return {
+        status: 'processing',
+        message: 'Request is being processed. Results will be available shortly.',
+        snapshot_id: data.snapshot_id,
+        hint: 'The scrape is taking longer than 60s. Tell the user the data is being fetched and respond with what you know.',
+      };
+    }
+
+    if (!resp.ok) {
+      const text = await resp.text();
+      console.log(`[scrape] HTTP ${resp.status}: ${text.slice(0, 200)}`);
+      return { error: `Scrape API error: HTTP ${resp.status}`, details: text.slice(0, 500) };
+    }
+
+    const records = await resp.json();
+    console.log(`[scrape] Success: ${Array.isArray(records) ? records.length : 1} records`);
+
+    return {
+      records: Array.isArray(records) ? records : [records],
+      count: Array.isArray(records) ? records.length : 1,
+      hint: 'Structured data from scrape API. Use this data directly — it is authoritative and up-to-date.',
+    };
+  } catch (e) {
+    console.log(`[scrape] Error: ${e.message}`);
+    return { error: `Scrape failed: ${e.message}` };
+  }
+}
+
 /** Route handler. */
 async function handleRequest(req, res) {
   // CORS preflight
@@ -4104,6 +4329,9 @@ async function handleRequest(req, res) {
       case '/batch':
         result = await handleBatch(body);
         break;
+      case '/scrape':
+        result = await handleScrape(body);
+        break;
       // Interactive session endpoints
       case '/session/navigate':
         result = await handleSessionNavigate(body);
@@ -4138,7 +4366,7 @@ async function handleRequest(req, res) {
       default:
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({
-          error: `Unknown endpoint "${req.url}". Available: /navigate, /read, /search, /screenshot, /proxy, /composio, /batch, /session/navigate, /session/click, /session/type, /session/select, /session/snapshot, /session/screenshot, /session/tabs, /session/wait, /session/close. Do NOT invent endpoints.`,
+          error: `Unknown endpoint "${req.url}". Available: /navigate, /read, /search, /screenshot, /proxy, /scrape, /composio, /batch, /session/*. Do NOT invent endpoints.`,
         }));
         return;
     }
