@@ -441,7 +441,7 @@ ${screenshotInstructions}
   };
 
   /** Build the SOUL.md content with platform guidelines, composio note, and user prompt. */
-  private buildSoulMd(params: GenerateConfigParams): string {
+  buildSoulMd(params: GenerateConfigParams): string {
     const sections: string[] = [`# ${params.botName}`];
 
     const platform = params.platform.toLowerCase();
