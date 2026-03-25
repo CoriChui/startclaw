@@ -39,10 +39,29 @@ import { join } from 'node:path';
 import vm from 'node:vm';
 import https from 'node:https';
 import TurndownService from 'turndown';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { Readability } = require('@mozilla/readability');
+const { JSDOM } = require('jsdom');
 import { gfm } from 'turndown-plugin-gfm';
 
 const turndown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced' });
 turndown.use(gfm);
+
+/** Convert HTML to clean markdown using Readability (strip nav/ads/scripts) + Turndown. */
+function htmlToMarkdown(html, url) {
+  try {
+    const doc = new JSDOM(html, { url });
+    const article = new Readability(doc.window.document).parse();
+    if (article?.content && article.content.length > 100) {
+      const md = turndown.turndown(article.content);
+      if (md.length > 100) return { md, title: article.title || '' };
+    }
+  } catch {
+    // Readability failed — fall through to raw Turndown
+  }
+  return { md: turndown.turndown(html), title: '' };
+}
 
 // ─── Site API Registry (lazy API-first routing) ─────────────────────────────
 // Checks if a domain has a known public API before launching Playwright.
@@ -351,22 +370,23 @@ async function fetchViaBrightData(url) {
     const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
     const title = titleMatch ? titleMatch[1].trim() : '';
 
-    // Prefer Turndown (BD fully renders pages, so HTML has good content).
-    // Fall back to SSR extraction only when Turndown produces empty/short output.
-    const md = turndown.turndown(html);
+    // Readability strips nav/ads/scripts, then Turndown converts to markdown.
+    // Fall back to SSR extraction only when Readability + Turndown produce empty/short output.
+    const { md, title: articleTitle } = htmlToMarkdown(html, url);
+    const finalTitle = articleTitle || title;
     if (md.length >= 200) {
       console.log(`[bright-data] Success: ${md.length} chars`);
-      return { content: md.slice(0, MAX_READ_CONTENT), title, brightData: true };
+      return { content: md.slice(0, MAX_READ_CONTENT), title: finalTitle, brightData: true };
     }
 
-    // Turndown empty — try SSR hydration data from script tags
+    // Readability + Turndown empty — try SSR hydration data from script tags
     const ssrContent = extractSSRData(html);
     if (ssrContent) {
       console.log(`[bright-data] SSR fallback: ${ssrContent.length} chars`);
-      return { content: ssrContent.slice(0, MAX_READ_CONTENT), title, brightData: true, ssr: true };
+      return { content: ssrContent.slice(0, MAX_READ_CONTENT), title: finalTitle, brightData: true, ssr: true };
     }
 
-    // Return whatever Turndown produced
+    // Return whatever we got
     console.log(`[bright-data] Thin content: ${md.length} chars`);
     return { content: md.slice(0, MAX_READ_CONTENT), title, brightData: true };
   } catch (e) {
