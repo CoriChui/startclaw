@@ -1,3 +1,4 @@
+import { useState, type ReactNode } from 'react';
 import {
   Rocket,
   CreditCard,
@@ -7,44 +8,99 @@ import {
   ChevronDown,
   FileText,
   Clock,
+  Search,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
 import { DashboardHeader } from '@/components/dashboard/dashboard-header';
+import { Input } from '@/components/ui/input';
 
 function KbArticle({
   icon,
   title,
   children,
+  visible,
 }: {
   icon: ReactNode;
   title: string;
   children: ReactNode;
+  visible: boolean;
 }) {
+  if (!visible) return null;
+
   return (
-    <details className="group rounded-lg border border-border bg-card">
-      <summary className="flex cursor-pointer items-center gap-2 px-4 py-3 font-medium">
-        {icon}
-        {title}
-        <ChevronDown className="ml-auto h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
+    <details className="group rounded-xl border border-border/60 bg-card transition-colors hover:border-border">
+      <summary className="flex cursor-pointer select-none items-center gap-3 px-5 py-4 text-[15px] font-semibold tracking-tight text-foreground">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted">
+          {icon}
+        </span>
+        <span className="flex-1">{title}</span>
+        <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open:rotate-180" />
       </summary>
-      <div className="border-t border-border px-4 py-4 text-sm text-muted-foreground space-y-3">
-        {children}
+      <div className="overflow-hidden border-t border-border/40 px-5 py-5 text-sm leading-relaxed text-muted-foreground">
+        <div className="space-y-4">{children}</div>
       </div>
     </details>
   );
 }
 
+function SectionHeading({ children }: { children: ReactNode }) {
+  return (
+    <p className="text-[13px] font-semibold uppercase tracking-wide text-foreground">{children}</p>
+  );
+}
+
 export default function SupportPage() {
+  const [query, setQuery] = useState('');
+  const q = query.toLowerCase().trim();
+
+  const match = (title: string) => !q || title.toLowerCase().includes(q);
+
+  const articles = [
+    'Getting Started',
+    'Billing & Subscriptions',
+    'Usage Limits',
+    'Top-Up Credits',
+    'Supported AI Models',
+    'Workspace Files',
+    'Scheduled Tasks',
+  ];
+
+  const hasResults = articles.some((t) => match(t));
+
   return (
     <>
       <DashboardHeader title="Support" />
-      <div className="p-4 sm:p-6">
-        <h1 className="mb-6 text-2xl font-bold tracking-tight">Knowledge Base</h1>
+      <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-12">
+        <div className="mb-8">
+          <h1 className="text-3xl font-bold tracking-tight text-foreground">Knowledge Base</h1>
+          <p className="mt-2 text-base text-muted-foreground">
+            Everything you need to know about deploying and managing your AI bots.
+          </p>
+        </div>
+
+        <div className="relative mb-8">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="text"
+            placeholder="Search articles..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            className="h-10 pl-9"
+          />
+        </div>
+
+        {!hasResults && (
+          <div className="flex flex-col items-center justify-center py-16 text-center">
+            <Search className="mb-3 h-10 w-10 text-muted-foreground/40" />
+            <p className="text-sm font-medium text-foreground">No articles found</p>
+            <p className="mt-1 text-sm text-muted-foreground">Try a different search term.</p>
+          </div>
+        )}
 
         <div className="space-y-3">
           <KbArticle
             icon={<Rocket className="h-4 w-4 text-muted-foreground" />}
             title="Getting Started"
+            visible={match('Getting Started')}
           >
             <p>
               StartClaw lets you deploy AI-powered chatbots to Telegram, Discord, and Slack in one
@@ -52,8 +108,8 @@ export default function SupportPage() {
             </p>
 
             <div>
-              <p className="font-medium text-foreground mb-1">Quick start</p>
-              <ol className="list-decimal list-inside space-y-0.5">
+              <SectionHeading>Quick start</SectionHeading>
+              <ol className="mt-2 list-decimal list-inside space-y-1">
                 <li>Sign up with Google</li>
                 <li>Click &quot;Deploy New Bot&quot; on the dashboard</li>
                 <li>Choose a platform and provide the required credentials</li>
@@ -64,8 +120,8 @@ export default function SupportPage() {
             </div>
 
             <div>
-              <p className="font-medium text-foreground mb-1">Platform setup</p>
-              <ul className="list-disc list-inside space-y-0.5">
+              <SectionHeading>Platform setup</SectionHeading>
+              <ul className="mt-2 list-disc list-inside space-y-1">
                 <li>
                   <strong className="text-foreground">Telegram:</strong> Message @BotFather, use
                   /newbot, and copy the token. Optionally set an Owner Chat ID to restrict bot
@@ -86,6 +142,7 @@ export default function SupportPage() {
           <KbArticle
             icon={<CreditCard className="h-4 w-4 text-muted-foreground" />}
             title="Billing & Subscriptions"
+            visible={match('Billing & Subscriptions')}
           >
             <p>
               Each bot requires its own subscription at{' '}
@@ -94,8 +151,8 @@ export default function SupportPage() {
             </p>
 
             <div>
-              <p className="font-medium text-foreground mb-1">Subscription details</p>
-              <ul className="list-disc list-inside space-y-0.5">
+              <SectionHeading>Subscription details</SectionHeading>
+              <ul className="mt-2 list-disc list-inside space-y-1">
                 <li>Billed monthly — renews automatically</li>
                 <li>Each bot has its own independent subscription</li>
                 <li>Cancel anytime — your bot stays active until the end of the billing period</li>
@@ -107,16 +164,16 @@ export default function SupportPage() {
             </div>
 
             <div>
-              <p className="font-medium text-foreground mb-1">Promo codes</p>
-              <p>
+              <SectionHeading>Promo codes</SectionHeading>
+              <p className="mt-2">
                 If you have a promo code, enter it on the Stripe checkout page to apply a discount.
                 The discount applies to your subscription for the specified duration.
               </p>
             </div>
 
             <div>
-              <p className="font-medium text-foreground mb-1">Stripe Customer Portal</p>
-              <p>
+              <SectionHeading>Stripe Customer Portal</SectionHeading>
+              <p className="mt-2">
                 Click &quot;Manage&quot; in the bot Overview tab to open the Stripe Customer Portal,
                 where you can update payment methods, view invoices, and cancel subscriptions.
               </p>
@@ -126,6 +183,7 @@ export default function SupportPage() {
           <KbArticle
             icon={<Gauge className="h-4 w-4 text-muted-foreground" />}
             title="Usage Limits"
+            visible={match('Usage Limits')}
           >
             <p>
               Each bot includes{' '}
@@ -134,8 +192,8 @@ export default function SupportPage() {
             </p>
 
             <div>
-              <p className="font-medium text-foreground mb-1">How it works</p>
-              <ul className="list-disc list-inside space-y-0.5">
+              <SectionHeading>How it works</SectionHeading>
+              <ul className="mt-2 list-disc list-inside space-y-1">
                 <li>
                   Usage is displayed on your bot&apos;s Overview tab as a dollar amount and
                   percentage
@@ -153,8 +211,8 @@ export default function SupportPage() {
             </div>
 
             <div>
-              <p className="font-medium text-foreground mb-1">Exceeding the limit</p>
-              <p>
+              <SectionHeading>Exceeding the limit</SectionHeading>
+              <p className="mt-2">
                 If your bot is stopped due to hitting the limit, you can purchase top-up credits
                 (+$5, +$10, or +$20) to resume immediately. See the &quot;Top-Up Credits&quot;
                 section below.
@@ -165,6 +223,7 @@ export default function SupportPage() {
           <KbArticle
             icon={<DollarSign className="h-4 w-4 text-muted-foreground" />}
             title="Top-Up Credits"
+            visible={match('Top-Up Credits')}
           >
             <p>
               Purchase one-time top-up credit packs at any time to extend your bot&apos;s token
@@ -172,8 +231,8 @@ export default function SupportPage() {
             </p>
 
             <div>
-              <p className="font-medium text-foreground mb-1">Available packs</p>
-              <ul className="list-disc list-inside space-y-0.5">
+              <SectionHeading>Available packs</SectionHeading>
+              <ul className="mt-2 list-disc list-inside space-y-1">
                 <li>+$5 — $5.00 one-time</li>
                 <li>+$10 — $10.00 one-time</li>
                 <li>+$20 — $20.00 one-time</li>
@@ -181,8 +240,8 @@ export default function SupportPage() {
             </div>
 
             <div>
-              <p className="font-medium text-foreground mb-1">How it works</p>
-              <ol className="list-decimal list-inside space-y-0.5">
+              <SectionHeading>How it works</SectionHeading>
+              <ol className="mt-2 list-decimal list-inside space-y-1">
                 <li>Top-up buttons are always available in the bot&apos;s Overview tab</li>
                 <li>Click +$5, +$10, or +$20 to open Stripe Checkout</li>
                 <li>Complete the one-time payment</li>
@@ -192,8 +251,8 @@ export default function SupportPage() {
             </div>
 
             <div>
-              <p className="font-medium text-foreground mb-1">Important details</p>
-              <ul className="list-disc list-inside space-y-0.5">
+              <SectionHeading>Important details</SectionHeading>
+              <ul className="mt-2 list-disc list-inside space-y-1">
                 <li>Credits are per-bot — they apply only to the bot you purchased them for</li>
                 <li>You can buy multiple top-ups in the same billing period</li>
                 <li>Bonus credits reset to $0 at the start of each billing period</li>
@@ -205,6 +264,7 @@ export default function SupportPage() {
           <KbArticle
             icon={<Cpu className="h-4 w-4 text-muted-foreground" />}
             title="Supported AI Models"
+            visible={match('Supported AI Models')}
           >
             <p>
               StartClaw supports leading AI models from multiple providers. Choose the best fit for
@@ -212,8 +272,8 @@ export default function SupportPage() {
             </p>
 
             <div>
-              <p className="font-medium text-foreground mb-1">Available models</p>
-              <ul className="list-disc list-inside space-y-0.5">
+              <SectionHeading>Available models</SectionHeading>
+              <ul className="mt-2 list-disc list-inside space-y-1">
                 <li>
                   <strong className="text-foreground">Claude</strong> (Anthropic) — Best for nuanced
                   conversations, long-form content, and safety-focused applications
@@ -234,8 +294,8 @@ export default function SupportPage() {
             </div>
 
             <div>
-              <p className="font-medium text-foreground mb-1">Cost per model</p>
-              <p>
+              <SectionHeading>Cost per model</SectionHeading>
+              <p className="mt-2">
                 Different models have different token costs, which affects how quickly you use your
                 $3 included token budget. More cost-effective models like DeepSeek and Gemini give
                 you more conversations per dollar, while Claude excels in quality and nuance.
@@ -243,8 +303,8 @@ export default function SupportPage() {
             </div>
 
             <div>
-              <p className="font-medium text-foreground mb-1">Choosing a model</p>
-              <p>
+              <SectionHeading>Choosing a model</SectionHeading>
+              <p className="mt-2">
                 You can change your model at any time in the bot Settings tab. Experiment to find
                 the best balance of quality and cost for your use case.
               </p>
@@ -254,6 +314,7 @@ export default function SupportPage() {
           <KbArticle
             icon={<FileText className="h-4 w-4 text-muted-foreground" />}
             title="Workspace Files"
+            visible={match('Workspace Files')}
           >
             <p>
               Customize your bot&apos;s personality and knowledge through the Settings tab. Your bot
@@ -261,8 +322,8 @@ export default function SupportPage() {
             </p>
 
             <div>
-              <p className="font-medium text-foreground mb-1">Editable in Settings</p>
-              <ul className="list-disc list-inside space-y-0.5">
+              <SectionHeading>Editable in Settings</SectionHeading>
+              <ul className="mt-2 list-disc list-inside space-y-1">
                 <li>
                   <strong className="text-foreground">Bot Instructions</strong> — The main system
                   prompt that tells your bot what to do and how to behave
@@ -280,8 +341,8 @@ export default function SupportPage() {
             </div>
 
             <div>
-              <p className="font-medium text-foreground mb-1">Tips</p>
-              <ul className="list-disc list-inside space-y-0.5">
+              <SectionHeading>Tips</SectionHeading>
+              <ul className="mt-2 list-disc list-inside space-y-1">
                 <li>
                   Use Personality to set a consistent persona like &quot;friendly and concise&quot;
                   or &quot;never discuss competitors&quot;
@@ -298,6 +359,7 @@ export default function SupportPage() {
           <KbArticle
             icon={<Clock className="h-4 w-4 text-muted-foreground" />}
             title="Scheduled Tasks"
+            visible={match('Scheduled Tasks')}
           >
             <p>
               Scheduled tasks let your bot perform actions automatically on a recurring schedule —
@@ -305,8 +367,8 @@ export default function SupportPage() {
             </p>
 
             <div>
-              <p className="font-medium text-foreground mb-1">How it works</p>
-              <ol className="list-decimal list-inside space-y-0.5">
+              <SectionHeading>How it works</SectionHeading>
+              <ol className="mt-2 list-decimal list-inside space-y-1">
                 <li>Open your bot and go to the Tasks tab</li>
                 <li>Click &quot;New Task&quot; to create a scheduled task</li>
                 <li>Set the schedule using a cron expression (e.g. every day at 9 AM)</li>
@@ -316,8 +378,8 @@ export default function SupportPage() {
             </div>
 
             <div>
-              <p className="font-medium text-foreground mb-1">Use cases</p>
-              <ul className="list-disc list-inside space-y-0.5">
+              <SectionHeading>Use cases</SectionHeading>
+              <ul className="mt-2 list-disc list-inside space-y-1">
                 <li>Daily news digests or market summaries</li>
                 <li>Periodic reminders or check-ins</li>
                 <li>Scheduled content posting</li>

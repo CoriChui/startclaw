@@ -68,8 +68,25 @@ export default function BotDetailPage() {
     return (
       <>
         <DashboardHeader title="Bot Details" />
-        <div className="flex justify-center items-center py-24">
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        <div className="p-4 sm:p-6 max-w-4xl">
+          <div className="flex items-center gap-1 text-sm text-muted-foreground mb-8">
+            <ArrowLeft className="h-4 w-4" />
+            <span>Back to Bots</span>
+          </div>
+          <div className="space-y-6">
+            <div className="h-8 w-48 rounded-md bg-muted animate-pulse" />
+            <div className="flex gap-2">
+              <div className="h-5 w-20 rounded-md bg-muted animate-pulse" />
+              <div className="h-5 w-16 rounded-md bg-muted animate-pulse" />
+            </div>
+            <div className="h-9 w-full rounded-lg bg-muted animate-pulse" />
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="h-[72px] rounded-xl bg-muted animate-pulse" />
+              ))}
+            </div>
+            <div className="h-[200px] rounded-xl bg-muted animate-pulse" />
+          </div>
         </div>
       </>
     );
@@ -79,15 +96,23 @@ export default function BotDetailPage() {
     return (
       <>
         <DashboardHeader title="Bot Details" />
-        <div className="p-4 sm:p-6">
+        <div className="p-4 sm:p-6 max-w-4xl">
           <Link
             to="/dashboard"
-            className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground mb-6"
+            className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground mb-8"
           >
             <ArrowLeft className="h-4 w-4" />
             Back to Bots
           </Link>
-          <p className="text-center text-muted-foreground py-12">Bot not found.</p>
+          <div className="flex flex-col items-center justify-center py-16 text-center">
+            <div className="rounded-full bg-muted p-3 mb-4">
+              <ArrowLeft className="h-5 w-5 text-muted-foreground" />
+            </div>
+            <p className="text-sm font-medium text-foreground mb-1">Bot not found</p>
+            <p className="text-sm text-muted-foreground">
+              This bot may have been removed or you don't have access.
+            </p>
+          </div>
         </div>
       </>
     );
@@ -131,25 +156,23 @@ export default function BotDetailPage() {
     <>
       <DashboardHeader title={deployment.botName} />
       <div className="p-4 sm:p-6 max-w-4xl">
-        {/* Back link */}
         <Link
           to="/dashboard"
-          className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground mb-6"
+          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors mb-6"
         >
           <ArrowLeft className="h-4 w-4" />
           Back to Bots
         </Link>
 
-        {/* Header: name + badges + restart */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-8">
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate max-w-[200px] sm:max-w-none">
-              {deployment.botName}
-            </h1>
-            <PlatformBadge platform={deployment.platform} />
-            <StatusBadge status={deployment.status} />
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between mb-8">
+          <div className="space-y-2">
+            <h1 className="text-2xl font-bold tracking-tight">{deployment.botName}</h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <PlatformBadge platform={deployment.platform} />
+              <StatusBadge status={deployment.status} />
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
             {isPendingPayment && user?.role !== 'ADMIN' && (
               <Button
                 size="sm"
@@ -157,9 +180,9 @@ export default function BotDetailPage() {
                 onClick={handleCompletePayment}
               >
                 {checkoutMutation.isPending ? (
-                  <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                  <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
                 ) : (
-                  <CreditCard className="h-4 w-4 mr-1" />
+                  <CreditCard className="h-4 w-4 mr-1.5" />
                 )}
                 Complete Payment
               </Button>
@@ -172,9 +195,9 @@ export default function BotDetailPage() {
                 onClick={() => setWhatsappDialogOpen(true)}
               >
                 {whatsappLinking ? (
-                  <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                  <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
                 ) : (
-                  <Smartphone className="h-4 w-4 mr-1" />
+                  <Smartphone className="h-4 w-4 mr-1.5" />
                 )}
                 {whatsappLinking
                   ? 'Linking...'
@@ -186,9 +209,9 @@ export default function BotDetailPage() {
             {canRestart && (
               <Button variant="outline" size="sm" disabled={isRestarting} onClick={handleRestart}>
                 {isRestarting ? (
-                  <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                  <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
                 ) : (
-                  <RotateCcw className="h-4 w-4 mr-1" />
+                  <RotateCcw className="h-4 w-4 mr-1.5" />
                 )}
                 Restart
               </Button>
@@ -202,9 +225,9 @@ export default function BotDetailPage() {
                 className="text-destructive hover:text-destructive"
               >
                 {isRemoving ? (
-                  <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                  <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
                 ) : (
-                  <Trash2 className="h-4 w-4 mr-1" />
+                  <Trash2 className="h-4 w-4 mr-1.5" />
                 )}
                 Remove
               </Button>
@@ -212,12 +235,10 @@ export default function BotDetailPage() {
           </div>
         </div>
 
-        {/* Onboarding tips for first-time users */}
         <OnboardingTips />
 
-        {/* Tabs */}
         <Tabs defaultValue="overview">
-          <TabsList className="justify-start overflow-x-auto">
+          <TabsList>
             <TabsTrigger value="overview">Overview</TabsTrigger>
             <TabsTrigger value="settings">Settings</TabsTrigger>
             <TabsTrigger value="skills">Skills</TabsTrigger>
@@ -226,33 +247,27 @@ export default function BotDetailPage() {
             <TabsTrigger value="activity">Activity</TabsTrigger>
           </TabsList>
 
-          {/* Overview */}
-          <TabsContent value="overview" className="space-y-5 mt-6">
+          <TabsContent value="overview" className="mt-6 space-y-6">
             <ConversationStatsSection deploymentId={deployment.id} />
             <UsageSection deploymentId={deployment.id} subscription={subscription} />
           </TabsContent>
 
-          {/* Settings — forceMount to preserve form state across tab switches */}
           <TabsContent value="settings" forceMount className="mt-6 data-[state=inactive]:hidden">
             <SettingsTab deployment={deployment} />
           </TabsContent>
 
-          {/* Skills */}
           <TabsContent value="skills" className="mt-6">
             <SkillsTab deployment={deployment} />
           </TabsContent>
 
-          {/* History */}
           <TabsContent value="history" className="mt-6">
             <HistoryTab deploymentId={deployment.id} />
           </TabsContent>
 
-          {/* Scheduled Tasks */}
           <TabsContent value="scheduled-tasks" className="mt-6">
             <CronJobsSection deploymentId={deployment.id} collapsible={false} />
           </TabsContent>
 
-          {/* Activity */}
           <TabsContent value="activity" className="mt-6">
             <ActivitySection deploymentId={deployment.id} />
           </TabsContent>

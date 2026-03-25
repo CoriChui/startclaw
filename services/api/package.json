@@ -22,6 +22,7 @@
     "seed": "ts-node prisma/seed.ts"
   },
   "dependencies": {
+    "@iarna/toml": "^2.2.5",
     "@nestjs/common": "^11.0.20",
     "@nestjs/config": "^4.0.2",
     "@nestjs/core": "^11.0.20",
@@ -32,20 +33,21 @@
     "@nestjs/swagger": "^11.2.0",
     "@prisma/client": "^6.4.1",
     "bcrypt": "^6.0.0",
+    "better-sqlite3": "^11.0.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
     "cookie-parser": "^1.4.7",
-    "@iarna/toml": "^2.2.5",
-    "better-sqlite3": "^11.0.0",
     "dockerode": "^4.0.9",
     "express-rate-limit": "^8.2.1",
     "google-auth-library": "^10.5.0",
     "helmet": "^8.0.0",
+    "http-proxy": "^1.18.1",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-    "stripe": "^20.3.1"
+    "stripe": "^20.3.1",
+    "ws": "^8.20.0"
   },
   "devDependencies": {
     "@nestjs/cli": "^11.0.5",
@@ -56,8 +58,10 @@
     "@types/cookie-parser": "^1.4.10",
     "@types/dockerode": "^4.0.1",
     "@types/express": "^5.0.0",
+    "@types/http-proxy": "^1.17.17",
     "@types/jest": "^30.0.0",
     "@types/passport-jwt": "^4.0.1",
+    "@types/ws": "^8.18.1",
     "jest": "^30.2.0",
     "prisma": "^6.4.1",
     "ts-jest": "^29.4.6",

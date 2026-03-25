@@ -76,6 +76,17 @@ export class DockerService {
     return { containerId: container.id };
   }
 
+  /** Find a container by name. Returns the container handle or null if not found. */
+  async findContainer(name: string): Promise<Docker.Container | null> {
+    try {
+      const containers = await this.docker.listContainers({ all: true, filters: { name: [name] } });
+      const match = containers.find((c) => c.Names?.some((n) => n === `/${name}` || n === name));
+      return match ? this.docker.getContainer(match.Id) : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** Get the host-mapped port for container port 42617. Returns null if not found. */
   async getHostPort(containerId: string): Promise<number | null> {
     try {

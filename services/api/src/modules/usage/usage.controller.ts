@@ -30,8 +30,10 @@ export class UsageController {
     @CurrentUser() user: User,
     @Query('month') month?: string,
   ): Promise<ApiResponseDto<UsageResponseDto>> {
-    // Verify ownership
-    await this.deploymentsService.findOneByUser(user.id, id);
+    // Admins can view any deployment's usage; regular users must own it
+    if (user.role !== 'ADMIN') {
+      await this.deploymentsService.findOneByUser(user.id, id);
+    }
 
     const usage = await this.usageService.getMonthlyUsage(id, month);
     return ApiResponseDto.ok(usage);

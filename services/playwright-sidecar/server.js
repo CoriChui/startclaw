@@ -709,70 +709,20 @@ async function trySolveCaptcha(page, context) {
     }
   }
 
-  // Approach 2: Full Cloudflare challenge — use AntiCloudflareTask with proxy + matching userAgent
-  if (RESIDENTIAL_PROXY_URL) {
-    console.log(`[capsolver] No widget found, trying AntiCloudflareTask...`);
-    const userAgent = await page.evaluate(() => navigator.userAgent).catch(() => null);
+  // Approach 2: Full Cloudflare challenge
+  // Skip the expensive AntiCloudflareTask (60s+ polling, consistently fails with UA/proxy mismatch)
+  // when Bright Data is available — it's a faster and more reliable fallback for full-page CF blocks.
+  // Only attempt the lightweight hidden-Turnstile proxyless approach here.
+  {
     const html = await page.content().catch(() => '');
-
-    // Build ONE sticky proxy session shared between browser and CapSolver
     let solution = null;
-    if (RESIDENTIAL_PROXY_URL) {
-      const u = new URL(RESIDENTIAL_PROXY_URL);
-      const password = decodeURIComponent(u.password);
-      const sessionId = `solve${Date.now()}`;
-      const stickyUser = `user-${u.username}-session-${sessionId}-sessionduration-10`;
-      const stickyProxyUrl = `http://${stickyUser}:${password}@${u.hostname}:10001`;
-      const capsolverProxy = `${u.hostname}:10001:${stickyUser}:${password}`;
 
-      // Fetch the page through sticky proxy — establishes the IP
-      console.log(`[capsolver] Fetching page via sticky proxy (session: ${sessionId})...`);
-      const stickyContext = await createContextWithProxy(stickyProxyUrl, userAgent);
-      if (stickyContext) {
-        const stickyPage = await stickyContext.newPage();
-        try {
-          await stickyPage.goto(pageUrl, { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
-          const stickyHtml = await stickyPage.content().catch(() => html);
-          const stickyUA = await stickyPage.evaluate(() => navigator.userAgent).catch(() => userAgent);
-
-          // Solve with the SAME sticky session — same IP
-          solution = await solveCaptcha({ type: 'cloudflare_challenge', websiteURL: pageUrl, proxy: capsolverProxy, html: stickyHtml, userAgent: stickyUA });
-
-          if (solution?.cookies?.cf_clearance) {
-            // Set cookie in the sticky context and reload
-            await stickyContext.addCookies([{
-              name: 'cf_clearance', value: solution.cookies.cf_clearance,
-              domain: `.${new URL(pageUrl).hostname}`, path: '/', httpOnly: true, secure: true, sameSite: 'None',
-            }]);
-            await stickyPage.reload({ waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
-            await stickyPage.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
-            const content = await stickyPage.evaluate(() => document.body.innerText).catch(() => '');
-            if (content.length > 200) {
-              console.log(`[capsolver] cf_clearance worked! Content: ${content.length} chars`);
-              // Copy cookies back to the original context if possible
-              if (context) {
-                const cookies = await stickyContext.cookies();
-                await context.addCookies(cookies);
-              }
-              await stickyContext.close();
-              return true;
-            }
-          }
-        } finally {
-          await stickyContext.close().catch(() => {});
-        }
-      }
-    }
-
-    // Fallback: try Turnstile proxyless (some CF challenges embed a hidden Turnstile)
-    if (!solution) {
-      // Look for turnstile sitekey in the HTML source
-      const sitekeyMatch = html.match(/data-sitekey="([^"]+)"|sitekey:\s*["']([^"']+)/);
-      const sitekey = sitekeyMatch?.[1] || sitekeyMatch?.[2];
-      if (sitekey) {
-        console.log(`[capsolver] Found hidden sitekey in HTML, trying Turnstile proxyless...`);
-        solution = await solveCaptcha({ type: 'turnstile', websiteURL: pageUrl, websiteKey: sitekey });
-      }
+    // Try Turnstile proxyless (some CF challenges embed a hidden Turnstile widget)
+    const sitekeyMatch = html.match(/data-sitekey="([^"]+)"|sitekey:\s*["']([^"']+)/);
+    const sitekey = sitekeyMatch?.[1] || sitekeyMatch?.[2];
+    if (sitekey) {
+      console.log(`[capsolver] Found hidden sitekey in HTML, trying Turnstile proxyless...`);
+      solution = await solveCaptcha({ type: 'turnstile', websiteURL: pageUrl, websiteKey: sitekey });
     }
 
     if (solution?.cookies?.cf_clearance) {

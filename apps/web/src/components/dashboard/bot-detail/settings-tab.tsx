@@ -179,122 +179,118 @@ export function SettingsTab({ deployment }: SettingsTabProps) {
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-6 max-w-2xl">
-      {/* Bot Name */}
-      <div className="space-y-2">
-        <Label htmlFor="settings-botName">Bot Name</Label>
-        <Input id="settings-botName" placeholder="My AI Bot" {...register('botName')} />
-        {errors.botName && <p className="text-sm text-destructive">{errors.botName.message}</p>}
-      </div>
-
-      {/* AI Model — hardcoded to Claude, not user-selectable */}
-      <input type="hidden" value="claude" {...register('model')} />
-      {/* {models && models.length > 0 && (
-        <div className="space-y-2">
-          <Label>AI Model</Label>
-          <div className="grid grid-cols-4 gap-2">
-            {models.map((m) => {
-              const isSelected = watch('model') === m.id;
-              return (
-                <label
-                  key={m.id}
-                  className={cn(
-                    'flex flex-col items-center gap-0.5 rounded-lg border p-3 cursor-pointer transition-colors text-center',
-                    isSelected
-                      ? 'border-primary bg-primary/5'
-                      : 'border-border hover:border-muted-foreground/50',
-                  )}
-                >
-                  <input type="radio" value={m.id} className="sr-only" {...register('model')} />
-                  <span className={cn('text-sm font-medium', isSelected && 'text-primary')}>
-                    {m.name}
-                  </span>
-                  <span className="text-[11px] text-muted-foreground">{m.provider}</span>
-                </label>
-              );
-            })}
-          </div>
-          {errors.model && <p className="text-sm text-destructive">{errors.model.message}</p>}
+    <form onSubmit={handleSubmit(onSubmit)} className="max-w-2xl">
+      <div className="space-y-6">
+        <div className="space-y-1.5">
+          <Label htmlFor="settings-botName">Bot Name</Label>
+          <Input id="settings-botName" placeholder="My AI Bot" {...register('botName')} />
+          {errors.botName && <p className="text-sm text-destructive">{errors.botName.message}</p>}
         </div>
-      )} */}
 
-      {/* Bot Instructions */}
-      <div className="space-y-2">
-        <Label htmlFor="settings-systemPrompt">
-          Bot Instructions <span className="text-muted-foreground font-normal">(optional)</span>
-        </Label>
-        <p className="text-xs text-muted-foreground">
-          Tell your bot what it should do and how it should behave
-        </p>
-        {templates && templates.length > 0 && (
-          <select
-            className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            value={templates.find((t) => t.content === systemPrompt)?.id ?? ''}
-            onChange={(e) => {
-              const template = templates.find((t) => t.id === e.target.value);
-              setValue('systemPrompt', template?.content ?? '', { shouldDirty: true });
-            }}
-          >
-            <option value="">Choose a template...</option>
-            {templates.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name} — {t.description}
-              </option>
-            ))}
-          </select>
-        )}
-        <Textarea
-          id="settings-systemPrompt"
-          placeholder="You are a helpful assistant..."
-          rows={5}
-          {...register('systemPrompt')}
-        />
-        <p className="text-xs text-muted-foreground text-right">{systemPrompt.length} / 4000</p>
-        {errors.systemPrompt && (
-          <p className="text-sm text-destructive">{errors.systemPrompt.message}</p>
-        )}
+        <input type="hidden" value="claude" {...register('model')} />
+        {/* {models && models.length > 0 && (
+          <div className="space-y-1.5">
+            <Label>AI Model</Label>
+            <div className="grid grid-cols-4 gap-2">
+              {models.map((m) => {
+                const isSelected = watch('model') === m.id;
+                return (
+                  <label
+                    key={m.id}
+                    className={cn(
+                      'flex flex-col items-center gap-0.5 rounded-lg border p-3 cursor-pointer transition-colors text-center',
+                      isSelected
+                        ? 'border-primary bg-primary/5'
+                        : 'border-border hover:border-muted-foreground/50',
+                    )}
+                  >
+                    <input type="radio" value={m.id} className="sr-only" {...register('model')} />
+                    <span className={cn('text-sm font-medium', isSelected && 'text-primary')}>
+                      {m.name}
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">{m.provider}</span>
+                  </label>
+                );
+              })}
+            </div>
+            {errors.model && <p className="text-sm text-destructive">{errors.model.message}</p>}
+          </div>
+        )} */}
+
+        <div className="space-y-1.5">
+          <Label htmlFor="settings-systemPrompt">
+            Bot Instructions <span className="text-muted-foreground font-normal">(optional)</span>
+          </Label>
+          <p className="text-xs text-muted-foreground">
+            Tell your bot what it should do and how it should behave
+          </p>
+          {templates && templates.length > 0 && (
+            <select
+              className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              value={templates.find((t) => t.content === systemPrompt)?.id ?? ''}
+              onChange={(e) => {
+                const template = templates.find((t) => t.id === e.target.value);
+                setValue('systemPrompt', template?.content ?? '', { shouldDirty: true });
+              }}
+            >
+              <option value="">Choose a template...</option>
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} — {t.description}
+                </option>
+              ))}
+            </select>
+          )}
+          <Textarea
+            id="settings-systemPrompt"
+            placeholder="You are a helpful assistant..."
+            rows={5}
+            {...register('systemPrompt')}
+          />
+          <p className="text-xs text-muted-foreground text-right">{systemPrompt.length} / 4000</p>
+          {errors.systemPrompt && (
+            <p className="text-sm text-destructive">{errors.systemPrompt.message}</p>
+          )}
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="settings-soulMd">
+            Personality
+            <span className="text-muted-foreground font-normal ml-1">(optional)</span>
+          </Label>
+          <p className="text-xs text-muted-foreground">
+            Define your bot's tone, style, and boundaries
+          </p>
+          <Textarea
+            id="settings-soulMd"
+            placeholder="- Friendly and concise&#10;- Never discuss competitors&#10;- Use emojis sparingly"
+            rows={4}
+            {...register('soulMd')}
+          />
+          <p className="text-xs text-muted-foreground text-right">{soulMd.length} / 4000</p>
+          {errors.soulMd && <p className="text-sm text-destructive">{errors.soulMd.message}</p>}
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="settings-userMd">
+            Business Context
+            <span className="text-muted-foreground font-normal ml-1">(optional)</span>
+          </Label>
+          <p className="text-xs text-muted-foreground">
+            Give your bot context about you or your business
+          </p>
+          <Textarea
+            id="settings-userMd"
+            placeholder="- Company: Acme Corp&#10;- Industry: E-commerce&#10;- Support hours: 9am-5pm EST"
+            rows={4}
+            {...register('userMd')}
+          />
+          <p className="text-xs text-muted-foreground text-right">{userMd.length} / 4000</p>
+          {errors.userMd && <p className="text-sm text-destructive">{errors.userMd.message}</p>}
+        </div>
       </div>
 
-      {/* Personality */}
-      <div className="space-y-2">
-        <Label htmlFor="settings-soulMd">
-          Personality
-          <span className="text-muted-foreground font-normal ml-1">(optional)</span>
-        </Label>
-        <p className="text-xs text-muted-foreground">
-          Define your bot's tone, style, and boundaries
-        </p>
-        <Textarea
-          id="settings-soulMd"
-          placeholder="- Friendly and concise&#10;- Never discuss competitors&#10;- Use emojis sparingly"
-          rows={4}
-          {...register('soulMd')}
-        />
-        <p className="text-xs text-muted-foreground text-right">{soulMd.length} / 4000</p>
-        {errors.soulMd && <p className="text-sm text-destructive">{errors.soulMd.message}</p>}
-      </div>
-
-      {/* Business Context */}
-      <div className="space-y-2">
-        <Label htmlFor="settings-userMd">
-          Business Context
-          <span className="text-muted-foreground font-normal ml-1">(optional)</span>
-        </Label>
-        <p className="text-xs text-muted-foreground">
-          Give your bot context about you or your business
-        </p>
-        <Textarea
-          id="settings-userMd"
-          placeholder="- Company: Acme Corp&#10;- Industry: E-commerce&#10;- Support hours: 9am-5pm EST"
-          rows={4}
-          {...register('userMd')}
-        />
-        <p className="text-xs text-muted-foreground text-right">{userMd.length} / 4000</p>
-        {errors.userMd && <p className="text-sm text-destructive">{errors.userMd.message}</p>}
-      </div>
-
-      {/* Platform Credentials */}
-      <div className="space-y-4 border-t pt-6">
+      <div className="mt-8 pt-6 border-t border-border space-y-6">
         <div>
           <h3 className="text-sm font-medium">Platform Credentials</h3>
           <p className="text-xs text-muted-foreground mt-1">
@@ -302,8 +298,7 @@ export function SettingsTab({ deployment }: SettingsTabProps) {
           </p>
         </div>
 
-        {/* Platform Token */}
-        <div className="space-y-2">
+        <div className="space-y-1.5">
           <Label htmlFor="settings-platformToken">
             {deployment.platform === 'TELEGRAM' && 'Bot Token'}
             {deployment.platform === 'DISCORD' && 'Bot Token'}
@@ -324,9 +319,8 @@ export function SettingsTab({ deployment }: SettingsTabProps) {
           )}
         </div>
 
-        {/* Slack App Token */}
         {deployment.platform === 'SLACK' && (
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <Label htmlFor="settings-slackAppToken">
               App Token
               {dep.slackAppTokenHint && (
@@ -345,9 +339,8 @@ export function SettingsTab({ deployment }: SettingsTabProps) {
           </div>
         )}
 
-        {/* Owner Chat ID (Telegram only) */}
         {deployment.platform === 'TELEGRAM' && (
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <Label htmlFor="settings-ownerChatId">
               Your Telegram User ID
               <span className="text-muted-foreground font-normal ml-1">(optional)</span>
@@ -363,20 +356,20 @@ export function SettingsTab({ deployment }: SettingsTabProps) {
         )}
       </div>
 
-      {/* Error */}
-      {submitError && <p className="text-sm text-destructive">{submitError}</p>}
+      {submitError && <p className="text-sm text-destructive mt-6">{submitError}</p>}
 
-      {/* Save */}
-      <Button type="submit" disabled={updateMutation.isPending || !isDirty}>
-        {updateMutation.isPending ? (
-          <>
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            Saving...
-          </>
-        ) : (
-          'Save Changes'
-        )}
-      </Button>
+      <div className="mt-8">
+        <Button type="submit" disabled={updateMutation.isPending || !isDirty}>
+          {updateMutation.isPending ? (
+            <>
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              Saving...
+            </>
+          ) : (
+            'Save Changes'
+          )}
+        </Button>
+      </div>
     </form>
   );
 }

@@ -102,16 +102,20 @@ export default function LoginPage() {
     <main className="flex min-h-screen items-center justify-center px-4">
       <div className="w-full max-w-sm">
         {/* Logo */}
-        <div className="mb-8 text-center">
-          <a href="https://startclaw.ai" className="text-2xl font-bold tracking-tight">
+        <div className="mb-10 text-center">
+          <a
+            href="https://startclaw.ai"
+            className="inline-flex items-center gap-2 text-2xl font-bold tracking-tight"
+          >
+            <img src="/logo.png" alt="" width={28} height={28} />
             StartClaw
           </a>
-          <p className="mt-2 text-sm text-muted-foreground">Sign in to your dashboard</p>
+          <p className="mt-2 text-[14px] text-muted-foreground">Sign in to your dashboard</p>
         </div>
 
         <Card>
           <CardHeader className="pb-4">
-            <h1 className="text-xl font-semibold tracking-tight">Sign in</h1>
+            <h1 className="text-lg font-semibold tracking-tight">Sign in</h1>
           </CardHeader>
           <CardContent className="space-y-6">
             {/* Email / password form */}

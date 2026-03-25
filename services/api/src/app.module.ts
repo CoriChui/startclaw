@@ -13,6 +13,7 @@ import { TemplatesModule } from './modules/templates/templates.module.js';
 import { AdminBotModule } from './modules/admin-bot/admin-bot.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
 import { MiniAppModule } from './modules/miniapp/miniapp.module.js';
+import { PlaygroundModule } from './modules/playground/playground.module.js';
 import { configuration } from './config/configuration.js';
 
 @Module({
@@ -34,6 +35,7 @@ import { configuration } from './config/configuration.js';
     AdminBotModule,
     AdminModule,
     MiniAppModule,
+    PlaygroundModule,
   ],
 })
 export class AppModule {}

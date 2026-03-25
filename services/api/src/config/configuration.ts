@@ -58,6 +58,9 @@ export interface AppConfig {
     playwrightSidecarUrl: string;
     groqApiKey: string;
   };
+  playground: {
+    enabled: boolean;
+  };
   adminBot: {
     token: string;
     chatIds: string;
@@ -135,6 +138,9 @@ export const configuration = (): AppConfig => {
       appId: env.WHATSAPP_APP_ID ?? '',
       appSecret: env.WHATSAPP_APP_SECRET ?? '',
       configId: env.WHATSAPP_CONFIG_ID ?? '',
+    },
+    playground: {
+      enabled: env.PLAYGROUND_ENABLED === 'true',
     },
     adminBot: {
       token: env.ADMIN_BOT_TOKEN ?? '',

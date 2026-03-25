@@ -105,18 +105,22 @@ function DeploymentCard({
 }) {
   return (
     <Link to={`/dashboard/bots/${deployment.id}`}>
-      <Card className="transition-colors hover:border-primary/40 cursor-pointer">
-        <CardHeader className="flex flex-col gap-2 space-y-0 pb-2 sm:flex-row sm:items-center sm:justify-between">
-          <CardTitle className="text-base font-semibold truncate">{deployment.botName}</CardTitle>
-          <div className="flex items-center gap-2 shrink-0">
-            <PlatformBadge platform={deployment.platform} />
+      <Card className="transition-all hover:border-primary/40 hover:shadow-sm cursor-pointer h-full">
+        <CardHeader className="pb-3">
+          <div className="flex items-start justify-between gap-2">
+            <CardTitle className="text-[15px] font-semibold truncate">
+              {deployment.botName}
+            </CardTitle>
             <StatusBadge status={deployment.status} />
           </div>
         </CardHeader>
-        <CardContent>
-          <div className="text-sm text-muted-foreground space-y-1">
-            <p>Model: {deployment.model}</p>
-            <p>Created: {new Date(deployment.createdAt).toLocaleDateString()}</p>
+        <CardContent className="pt-0">
+          <div className="flex items-center gap-2 mb-3">
+            <PlatformBadge platform={deployment.platform} />
+            <span className="text-xs text-muted-foreground">{deployment.model}</span>
+          </div>
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>{new Date(deployment.createdAt).toLocaleDateString()}</span>
             <UsageBadge deploymentId={deployment.id} />
           </div>
         </CardContent>
@@ -170,9 +174,15 @@ export default function DeploymentList() {
 
   if (!deployments || deployments.length === 0) {
     return (
-      <p className="text-center text-muted-foreground py-12">
-        No bots deployed yet. Create your first bot above!
-      </p>
+      <div className="flex flex-col items-center gap-3 py-16 text-center">
+        <div className="rounded-full bg-muted p-3">
+          <AlertTriangle className="h-5 w-5 text-muted-foreground" />
+        </div>
+        <div className="space-y-1">
+          <p className="text-[15px] font-medium">No bots yet</p>
+          <p className="text-sm text-muted-foreground">Deploy your first bot to get started.</p>
+        </div>
+      </div>
     );
   }
 

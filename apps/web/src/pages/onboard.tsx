@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { LogOut, Loader2 } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { LogOut, Loader2, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DeployForm } from '@/components/dashboard/deploy-form';
 import { useAuth } from '@/lib/auth-context';
@@ -20,14 +20,12 @@ export default function OnboardPage() {
   const { showOnboarding, isLoading } = useOnboarding();
   const checkoutMutation = useCreateCheckoutSession();
 
-  // Redirect to login if not authenticated
   useEffect(() => {
     if (!isAuthLoading && !isAuthenticated) {
       navigate('/login', { replace: true });
     }
   }, [isAuthLoading, isAuthenticated, navigate]);
 
-  // Redirect to dashboard if already has bots (not a new user)
   useEffect(() => {
     if (!isLoading && !showOnboarding) {
       navigate('/dashboard', { replace: true });
@@ -65,7 +63,7 @@ export default function OnboardPage() {
   if (isLoading || isAuthLoading) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-background">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground/50" />
       </div>
     );
   }
@@ -73,31 +71,50 @@ export default function OnboardPage() {
   return (
     <div className="min-h-dvh bg-background flex flex-col">
       {/* Header */}
-      <header className="flex items-center justify-between px-6 py-4 shrink-0">
-        <div className="text-lg font-semibold tracking-tight">StartClaw</div>
-        <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={logout}>
-          <LogOut className="mr-2 h-4 w-4" />
+      <header className="flex items-center justify-between px-6 h-14 shrink-0">
+        <span className="text-[15px] font-semibold tracking-tight">StartClaw</span>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="text-muted-foreground/60 hover:text-foreground text-[13px]"
+          onClick={logout}
+        >
+          <LogOut className="mr-1.5 h-3.5 w-3.5" />
           Sign out
         </Button>
       </header>
 
-      {/* Main content — centered */}
-      <div className="flex-1 flex items-start sm:items-center justify-center px-4 pb-8 pt-4 sm:pt-0">
-        <div className="w-full max-w-lg">
+      {/* Main */}
+      <div className="flex-1 flex items-start sm:items-center justify-center px-4 pb-12 pt-8 sm:pt-0">
+        <div className="w-full max-w-[480px]">
           {/* Welcome */}
-          <div className="mb-8 text-center sm:text-left">
-            <h1 className="text-2xl font-bold tracking-tight">
-              {user?.name ? `Welcome, ${user.name.split(' ')[0]}` : 'Deploy Your First Bot'}
+          <div className="mb-8">
+            <h1 className="text-[24px] sm:text-[28px] font-semibold tracking-tight leading-tight">
+              {user?.name ? `Hey, ${user.name.split(' ')[0]}` : 'Deploy your first bot'}
             </h1>
-            <p className="text-muted-foreground mt-1.5">
+            <p className="text-[14px] text-muted-foreground mt-2 leading-relaxed">
               {isAdmin
                 ? 'Configure your bot below. It will deploy immediately.'
-                : "Set up your AI bot in 3 steps. You'll complete payment at the end."}
+                : 'Three steps to a live AI bot. Payment at the end.'}
             </p>
           </div>
 
+          {/* Try playground */}
+          <Link
+            to="/playground"
+            className="flex items-center justify-between mb-6 px-4 py-3 rounded-lg border border-border/50 bg-card hover:bg-card/80 hover:border-border transition-all duration-150 group"
+          >
+            <div className="flex items-center gap-3">
+              <div className="h-2 w-2 rounded-full bg-emerald-500" />
+              <span className="text-[13px] text-muted-foreground group-hover:text-foreground transition-colors">
+                Try the playground first
+              </span>
+            </div>
+            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/40 group-hover:text-foreground/60 group-hover:translate-x-0.5 transition-all" />
+          </Link>
+
           {/* Form */}
-          <div className="rounded-xl border bg-card p-6">
+          <div className="rounded-xl border border-border/50 bg-card p-6">
             <DeployForm mode="onboarding" onOnboardingSubmit={handleSubmit} />
           </div>
         </div>

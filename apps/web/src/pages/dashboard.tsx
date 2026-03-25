@@ -62,12 +62,12 @@ export default function BotsPage() {
   return (
     <>
       <DashboardHeader title="Bots" />
-      <div className="p-4 sm:p-6">
-        <div className="mb-6 flex items-center justify-between">
+      <div className="p-4 sm:p-6 space-y-6">
+        <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold tracking-tight">Bots</h1>
+            <h1 className="text-xl font-semibold tracking-tight">Your bots</h1>
             {deployments && deployments.length > 0 && (
-              <span className="rounded-full bg-muted px-2.5 py-0.5 text-sm font-medium text-muted-foreground">
+              <span className="rounded-full bg-muted px-2 py-0.5 text-[13px] font-medium tabular-nums text-muted-foreground">
                 {deployments.length}
               </span>
             )}

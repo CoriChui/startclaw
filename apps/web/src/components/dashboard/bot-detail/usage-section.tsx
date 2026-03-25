@@ -179,31 +179,31 @@ export function UsageSection({
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between pb-2">
+      <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle className="text-base">Usage</CardTitle>
         <div className="flex items-center gap-1">
           <button
             onClick={() => setSelectedMonth(prevMonth(selectedMonth))}
-            className="p-1 rounded hover:bg-muted transition-colors"
+            className="p-1.5 rounded-md hover:bg-muted transition-colors"
           >
             <ChevronLeft className="h-4 w-4 text-muted-foreground" />
           </button>
-          <span className="text-xs text-muted-foreground w-24 text-center">
+          <span className="text-xs font-medium text-muted-foreground w-28 text-center">
             {formatMonthLabel(selectedMonth)}
           </span>
           <button
             onClick={() => setSelectedMonth(nextMonth(selectedMonth))}
             disabled={isCurrentMonth}
-            className="p-1 rounded hover:bg-muted transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+            className="p-1.5 rounded-md hover:bg-muted transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
           >
             <ChevronRight className="h-4 w-4 text-muted-foreground" />
           </button>
         </div>
       </CardHeader>
-      <CardContent className="space-y-5">
+      <CardContent className="space-y-6">
         {/* Donut + cost summary */}
         {usage && (
-          <div className="flex items-center gap-5">
+          <div className="flex items-center gap-6">
             {isUnlimited ? (
               <div
                 className="flex flex-col items-center justify-center shrink-0"
@@ -215,10 +215,10 @@ export function UsageSection({
             ) : (
               <DonutProgress percent={usage.usagePercent} />
             )}
-            <div className="flex-1 space-y-1.5">
-              <div>
+            <div className="flex-1 space-y-1">
+              <div className="flex items-baseline gap-1">
                 <span
-                  className={`text-2xl font-bold ${
+                  className={`text-2xl font-bold tabular-nums ${
                     !isUnlimited && usage.usagePercent >= 100
                       ? 'text-red-500'
                       : !isUnlimited && usage.usagePercent >= 80
@@ -229,12 +229,12 @@ export function UsageSection({
                   ${usage.estimatedCostUsd.toFixed(2)}
                 </span>
                 {!isUnlimited && (
-                  <>
-                    <span className="text-sm text-muted-foreground ml-1">/ ${baseLimit}</span>
+                  <span className="text-sm text-muted-foreground">
+                    / ${baseLimit}
                     {(usage.bonusLimitUsd ?? 0) > 0 && (
-                      <span className="text-xs text-green-500 ml-1">+${usage.bonusLimitUsd}</span>
+                      <span className="text-green-500 ml-1">+${usage.bonusLimitUsd}</span>
                     )}
-                  </>
+                  </span>
                 )}
               </div>
               <p className="text-xs text-muted-foreground">
@@ -251,26 +251,34 @@ export function UsageSection({
         {/* Token breakdown */}
         {usage && (usage.inputTokens > 0 || usage.outputTokens > 0) && (
           <div
-            className={`grid gap-3 ${usage.cacheWriteTokens > 0 ? 'grid-cols-4' : 'grid-cols-3'}`}
+            className={`grid gap-2 ${usage.cacheWriteTokens > 0 ? 'grid-cols-4' : 'grid-cols-3'}`}
           >
-            <div className="rounded-lg bg-muted/50 p-2.5 text-center">
-              <p className="text-sm font-semibold">{formatTokens(usage.inputTokens)}</p>
-              <p className="text-[10px] text-muted-foreground">Input</p>
+            <div className="rounded-lg bg-muted/50 px-3 py-2.5 text-center">
+              <p className="text-sm font-semibold tabular-nums">
+                {formatTokens(usage.inputTokens)}
+              </p>
+              <p className="text-[10px] text-muted-foreground mt-0.5">Input</p>
             </div>
-            <div className="rounded-lg bg-muted/50 p-2.5 text-center">
-              <p className="text-sm font-semibold">{formatTokens(usage.outputTokens)}</p>
-              <p className="text-[10px] text-muted-foreground">Output</p>
+            <div className="rounded-lg bg-muted/50 px-3 py-2.5 text-center">
+              <p className="text-sm font-semibold tabular-nums">
+                {formatTokens(usage.outputTokens)}
+              </p>
+              <p className="text-[10px] text-muted-foreground mt-0.5">Output</p>
             </div>
-            <div className="rounded-lg bg-muted/50 p-2.5 text-center">
-              <p className="text-sm font-semibold">{formatTokens(usage.cacheReadTokens)}</p>
-              <p className="text-[10px] text-muted-foreground">
+            <div className="rounded-lg bg-muted/50 px-3 py-2.5 text-center">
+              <p className="text-sm font-semibold tabular-nums">
+                {formatTokens(usage.cacheReadTokens)}
+              </p>
+              <p className="text-[10px] text-muted-foreground mt-0.5">
                 {usage.cacheWriteTokens > 0 ? 'Cache R' : 'Cache'}
               </p>
             </div>
             {usage.cacheWriteTokens > 0 && (
-              <div className="rounded-lg bg-muted/50 p-2.5 text-center">
-                <p className="text-sm font-semibold">{formatTokens(usage.cacheWriteTokens)}</p>
-                <p className="text-[10px] text-muted-foreground">Cache W</p>
+              <div className="rounded-lg bg-muted/50 px-3 py-2.5 text-center">
+                <p className="text-sm font-semibold tabular-nums">
+                  {formatTokens(usage.cacheWriteTokens)}
+                </p>
+                <p className="text-[10px] text-muted-foreground mt-0.5">Cache W</p>
               </div>
             )}
           </div>
@@ -278,8 +286,8 @@ export function UsageSection({
 
         {/* Area chart */}
         {historyLoading ? null : !history || history.length === 0 || !hasNonZeroCost ? (
-          <div className="h-[80px] w-full flex items-center justify-center rounded border border-dashed border-border">
-            <span className="text-xs text-muted-foreground">No usage yet</span>
+          <div className="h-[80px] w-full flex items-center justify-center rounded-lg border border-dashed border-border">
+            <span className="text-xs text-muted-foreground">No usage data for this period</span>
           </div>
         ) : (
           <div className="h-[120px] w-full">
@@ -339,9 +347,9 @@ export function UsageSection({
 
         {/* Top-up buttons */}
         {showTopUp && (
-          <div className="pt-2 border-t border-border">
-            <div className="flex items-center justify-between mb-2">
-              <p className="text-xs text-muted-foreground">Add extra credits</p>
+          <div className="pt-4 border-t border-border space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-muted-foreground">Add extra credits</p>
               {card && (
                 <span className="text-[10px] text-muted-foreground flex items-center gap-1">
                   <CreditCard className="h-3 w-3" />
@@ -349,9 +357,9 @@ export function UsageSection({
                 </span>
               )}
             </div>
-            {topupError && <p className="text-xs text-destructive mb-2">{topupError}</p>}
+            {topupError && <p className="text-xs text-destructive">{topupError}</p>}
             {topupSuccess && (
-              <p className="text-xs text-green-500 mb-2 flex items-center gap-1">
+              <p className="text-xs text-green-500 flex items-center gap-1">
                 <Check className="h-3 w-3" />${topupSuccess} credits added
               </p>
             )}
@@ -409,13 +417,13 @@ function SubscriptionFooter({
   }
 
   return (
-    <div className="pt-3 border-t border-border flex items-center justify-between gap-3">
+    <div className="pt-4 border-t border-border flex items-center justify-between gap-3">
       <div className="flex items-center gap-3 min-w-0">
         <div className="flex items-center gap-1.5">
           <span className="text-sm font-medium">$15/mo</span>
           <SubscriptionBadge subscription={subscription} />
         </div>
-        <span className="text-xs text-muted-foreground flex items-center gap-1 shrink-0">
+        <span className="text-xs text-muted-foreground flex items-center gap-1.5 shrink-0">
           <Calendar className="h-3 w-3" />
           {subscription.cancelAtPeriodEnd ? `Cancels ${dateLabel}` : `${days}d left`}
         </span>

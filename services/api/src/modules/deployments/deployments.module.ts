@@ -25,6 +25,12 @@ import { BillingModule } from '../../billing/billing.module.js';
     DeploymentHealthCronService,
     ZeroClawConfigService,
   ],
-  exports: [DeploymentsService, DockerService, ActivityService, TelegramService],
+  exports: [
+    DeploymentsService,
+    DockerService,
+    ActivityService,
+    TelegramService,
+    ZeroClawConfigService,
+  ],
 })
 export class DeploymentsModule {}

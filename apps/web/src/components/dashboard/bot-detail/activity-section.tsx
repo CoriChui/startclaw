@@ -52,29 +52,38 @@ function formatRelativeTime(dateStr: string): string {
 export function ActivitySection({ deploymentId }: { deploymentId: string }) {
   const { data: events, isLoading } = useDeploymentActivity(deploymentId);
 
+  if (isLoading) {
+    return (
+      <div className="flex justify-center py-12">
+        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  if (!events || events.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center py-12 text-center">
+        <div className="rounded-full bg-muted p-3 mb-3">
+          <Activity className="h-5 w-5 text-muted-foreground" />
+        </div>
+        <p className="text-sm text-muted-foreground">No activity yet</p>
+      </div>
+    );
+  }
+
   return (
-    <>
-      {isLoading ? (
-        <div className="flex justify-center py-4">
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+    <div className="space-y-1">
+      {events.slice(0, 8).map((event: ActivityEvent) => (
+        <div key={event.id} className="flex items-start gap-3 rounded-lg px-3 py-2.5 -mx-3">
+          <div className="mt-0.5 shrink-0">{getEventIcon(event.type)}</div>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm leading-snug">{event.message}</p>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {formatRelativeTime(event.createdAt)}
+            </p>
+          </div>
         </div>
-      ) : !events || events.length === 0 ? (
-        <p className="text-sm text-muted-foreground text-center py-4">No activity yet</p>
-      ) : (
-        <div className="space-y-3">
-          {events.slice(0, 8).map((event: ActivityEvent) => (
-            <div key={event.id} className="flex items-start gap-3">
-              <div className="mt-0.5 shrink-0">{getEventIcon(event.type)}</div>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm">{event.message}</p>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  {formatRelativeTime(event.createdAt)}
-                </p>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </>
+      ))}
+    </div>
   );
 }

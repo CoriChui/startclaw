@@ -113,16 +113,22 @@ export default function SignupPage() {
     <main className="flex min-h-screen items-center justify-center px-4">
       <div className="w-full max-w-sm">
         {/* Logo */}
-        <div className="mb-8 text-center">
-          <a href="https://startclaw.ai" className="text-2xl font-bold tracking-tight">
+        <div className="mb-10 text-center">
+          <a
+            href="https://startclaw.ai"
+            className="inline-flex items-center gap-2 text-2xl font-bold tracking-tight"
+          >
+            <img src="/logo.png" alt="" width={28} height={28} />
             StartClaw
           </a>
-          <p className="mt-2 text-sm text-muted-foreground">Create your account to get started</p>
+          <p className="mt-2 text-[14px] text-muted-foreground">
+            Create your account to get started
+          </p>
         </div>
 
         <Card>
           <CardHeader className="pb-4">
-            <h1 className="text-xl font-semibold tracking-tight">Create account</h1>
+            <h1 className="text-lg font-semibold tracking-tight">Create account</h1>
           </CardHeader>
           <CardContent className="space-y-6">
             {/* Registration form */}

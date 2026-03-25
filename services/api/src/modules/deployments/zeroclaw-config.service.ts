@@ -277,6 +277,14 @@ export class ZeroClawConfigService {
   }
 
   /** Write the built-in playwright-browser skill that wraps the Playwright sidecar API. */
+  writePlaywrightSkillPublic(
+    workspaceDir: string,
+    platform: string,
+    screenshotBaseUrl: string,
+  ): void {
+    this.writePlaywrightSkill(workspaceDir, platform, screenshotBaseUrl);
+  }
+
   private writePlaywrightSkill(
     workspaceDir: string,
     platform: string,

@@ -1,7 +1,6 @@
 import { Link, useLocation } from 'react-router-dom';
 import { Bot, BookOpen, Shield, LogOut } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { ThemeToggle } from '@/components/dashboard/theme-toggle';
@@ -30,15 +29,6 @@ export function Sidebar() {
       return pathname === '/dashboard' || pathname.startsWith('/dashboard/bots');
     return pathname.startsWith(href);
   }
-
-  const initials = user?.name
-    ? user.name
-        .split(' ')
-        .map((n) => n[0])
-        .join('')
-        .toUpperCase()
-        .slice(0, 2)
-    : (user?.email?.slice(0, 2).toUpperCase() ?? '??');
 
   return (
     <aside className="hidden w-64 shrink-0 border-r border-border bg-card md:flex md:flex-col">
@@ -71,16 +61,9 @@ export function Sidebar() {
 
       <div className="border-t border-border p-4">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">
-            {initials}
-          </div>
-          <div className="flex-1 truncate">
-            <p className="truncate text-sm font-medium">{user?.name || user?.email}</p>
-            <Badge variant="secondary" className="mt-0.5 text-xs">
-              {(user?.activeSubscriptionCount ?? 0) > 0
-                ? `${user?.activeSubscriptionCount} bot(s)`
-                : 'No subscription'}
-            </Badge>
+          <div className="flex-1 min-w-0">
+            {user?.name && <p className="truncate text-sm font-medium">{user.name}</p>}
+            <p className="truncate text-xs text-muted-foreground">{user?.email}</p>
           </div>
           <ThemeToggle />
           <Button variant="ghost" size="icon" className="shrink-0" onClick={handleSignOut}>

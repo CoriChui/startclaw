@@ -11,6 +11,7 @@ import {
   Pencil,
   ChevronLeft,
   ChevronRight,
+  Search,
 } from 'lucide-react';
 import { useState, useMemo } from 'react';
 import type { AdminUserResponse } from '@startclaw/shared';
@@ -27,6 +28,7 @@ import {
   useAdminSiteApis,
   useAdminDeleteSiteApi,
 } from '@/lib/hooks/use-admin';
+import { useDeploymentUsage } from '@/lib/hooks/use-deployments';
 import {
   Table,
   TableBody,
@@ -38,6 +40,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -58,6 +61,18 @@ const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'destructive' | '
 };
 
 const PAGE_SIZE = 100;
+
+function formatRelativeTime(dateStr: string): string {
+  const diff = Date.now() - new Date(dateStr).getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}d ago`;
+  return new Date(dateStr).toLocaleDateString();
+}
 
 function usePagination<T>(items: T[] | undefined) {
   const [page, setPage] = useState(0);
@@ -84,27 +99,27 @@ function PaginationBar({
 }) {
   if (totalPages <= 1) return null;
   return (
-    <div className="mt-4 flex items-center justify-between text-sm text-muted-foreground">
+    <div className="flex items-center justify-between border-t border-border px-4 py-3 text-sm text-muted-foreground">
       <span>
         {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} of {total}
       </span>
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-2">
         <Button
-          variant="ghost"
+          variant="outline"
           size="icon"
-          className="h-7 w-7"
+          className="h-8 w-8"
           disabled={page === 0}
           onClick={() => setPage(page - 1)}
         >
           <ChevronLeft className="h-4 w-4" />
         </Button>
-        <span className="px-2">
+        <span className="min-w-[4rem] text-center tabular-nums">
           {page + 1} / {totalPages}
         </span>
         <Button
-          variant="ghost"
+          variant="outline"
           size="icon"
-          className="h-7 w-7"
+          className="h-8 w-8"
           disabled={page >= totalPages - 1}
           onClick={() => setPage(page + 1)}
         >
@@ -115,52 +130,32 @@ function PaginationBar({
   );
 }
 
-type Tab = 'bots' | 'users' | 'site-apis';
-
 export default function AdminPage() {
   const { isAdmin } = useAuth();
-  const [tab, setTab] = useState<Tab>('bots');
 
   if (!isAdmin) return <Navigate to="/dashboard" replace />;
 
   return (
     <>
       <DashboardHeader title="Admin" />
-      <div className="p-4 sm:p-6">
-        <div className="mb-6 flex items-center gap-1 border-b border-border">
-          <button
-            onClick={() => setTab('bots')}
-            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-              tab === 'bots'
-                ? 'border-primary text-foreground'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            Bots
-          </button>
-          <button
-            onClick={() => setTab('users')}
-            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-              tab === 'users'
-                ? 'border-primary text-foreground'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            Users
-          </button>
-          <button
-            onClick={() => setTab('site-apis')}
-            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-              tab === 'site-apis'
-                ? 'border-primary text-foreground'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            Site APIs
-          </button>
-        </div>
+      <div className="p-4 sm:p-6 lg:p-8">
+        <Tabs defaultValue="bots">
+          <TabsList>
+            <TabsTrigger value="bots">Bots</TabsTrigger>
+            <TabsTrigger value="users">Users</TabsTrigger>
+            <TabsTrigger value="site-apis">Site APIs</TabsTrigger>
+          </TabsList>
 
-        {tab === 'bots' ? <BotsTab /> : tab === 'users' ? <UsersTab /> : <SiteApisTab />}
+          <TabsContent value="bots" className="mt-6">
+            <BotsTab />
+          </TabsContent>
+          <TabsContent value="users" className="mt-6">
+            <UsersTab />
+          </TabsContent>
+          <TabsContent value="site-apis" className="mt-6">
+            <SiteApisTab />
+          </TabsContent>
+        </Tabs>
       </div>
     </>
   );
@@ -168,7 +163,6 @@ export default function AdminPage() {
 
 function BotsTab() {
   const { data: deployments, isLoading } = useAdminDeployments();
-  const { paged, page, setPage, total, totalPages } = usePagination(deployments);
   const restartMutation = useAdminRestartDeployment();
   const stopMutation = useAdminStopDeployment();
   const deleteMutation = useAdminDeleteDeployment();
@@ -176,14 +170,45 @@ function BotsTab() {
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  const [botSearch, setBotSearch] = useState('');
+  const [runningOnly, setRunningOnly] = useState(false);
+
+  const filtered = useMemo(() => {
+    if (!deployments) return [];
+    let list = deployments;
+    if (botSearch.trim()) {
+      const q = botSearch.trim().toLowerCase();
+      list = list.filter(
+        (d) =>
+          d.botName.toLowerCase().includes(q) ||
+          d.ownerEmail.toLowerCase().includes(q) ||
+          (d.ownerName && d.ownerName.toLowerCase().includes(q)),
+      );
+    }
+    if (runningOnly) list = list.filter((d) => d.status === 'RUNNING');
+    return list;
+  }, [deployments, botSearch, runningOnly]);
+
+  const { paged, page, setPage, total, totalPages } = usePagination(filtered);
+
+  // Reset page on filter change
+  const [prevFilterKey, setPrevFilterKey] = useState('');
+  const filterKey = `${botSearch}|${runningOnly}`;
+  if (filterKey !== prevFilterKey) {
+    setPrevFilterKey(filterKey);
+    setPage(0);
+  }
+
   return (
     <>
-      <div className="mb-4 flex items-center gap-3">
-        <h2 className="text-xl font-bold tracking-tight">All Bots</h2>
+      <div className="mb-6 flex items-center gap-3">
+        <h2 className="text-lg font-semibold tracking-tight">All Bots</h2>
         {deployments && deployments.length > 0 && (
-          <span className="rounded-full bg-muted px-2.5 py-0.5 text-sm font-medium text-muted-foreground">
-            {deployments.length}
-          </span>
+          <Badge variant="secondary" className="tabular-nums">
+            {filtered.length !== deployments.length
+              ? `${filtered.length}/${deployments.length}`
+              : deployments.length}
+          </Badge>
         )}
         <div className="ml-auto">
           <Button
@@ -206,38 +231,57 @@ function BotsTab() {
         </div>
       </div>
 
+      <div className="mb-4 flex items-center gap-3">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            placeholder="Search by name, owner..."
+            value={botSearch}
+            onChange={(e) => setBotSearch(e.target.value)}
+            className="pl-9"
+          />
+        </div>
+        <Button
+          variant={runningOnly ? 'default' : 'outline'}
+          size="sm"
+          onClick={() => setRunningOnly((v) => !v)}
+          className="shrink-0"
+        >
+          Running
+        </Button>
+      </div>
+
       {isLoading ? (
-        <div className="flex items-center justify-center py-12">
+        <div className="flex items-center justify-center py-16">
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
       ) : !deployments || deployments.length === 0 ? (
-        <p className="py-12 text-center text-muted-foreground">No deployments found.</p>
+        <p className="py-16 text-center text-muted-foreground">No deployments found.</p>
       ) : (
-        <div className="rounded-md border overflow-x-auto">
-          <Table>
+        <div className="rounded-lg border">
+          <Table className="text-[13px]">
             <TableHeader>
-              <TableRow>
-                <TableHead>Bot Name</TableHead>
-                <TableHead>Container</TableHead>
-                <TableHead>Owner</TableHead>
-                <TableHead>Platform</TableHead>
-                <TableHead>Model</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Created</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="px-3">Bot</TableHead>
+                <TableHead className="px-3">Owner</TableHead>
+                <TableHead className="px-3">Platform</TableHead>
+                <TableHead className="px-3">Model</TableHead>
+                <TableHead className="px-3">Status</TableHead>
+                <TableHead className="px-3">Usage</TableHead>
+                <TableHead className="px-3">Active</TableHead>
+                <TableHead className="px-3 text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {paged.map((d) => (
                 <TableRow key={d.id}>
-                  <TableCell className="font-medium">{d.botName}</TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-1">
-                      <code className="text-xs text-muted-foreground">bot_{d.id.slice(0, 8)}</code>
+                  <TableCell className="px-3">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-medium">{d.botName}</span>
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-6 w-6"
+                        className="h-5 w-5 opacity-0 group-hover:opacity-100"
                         onClick={() => {
                           const name = `bot_${d.id}`;
                           void navigator.clipboard.writeText(name).then(() => {
@@ -245,7 +289,7 @@ function BotsTab() {
                             setTimeout(() => setCopiedId(null), 2000);
                           });
                         }}
-                        title="Copy full container name"
+                        title="Copy container name"
                       >
                         {copiedId === d.id ? (
                           <Check className="h-3 w-3 text-green-500" />
@@ -255,40 +299,42 @@ function BotsTab() {
                       </Button>
                     </div>
                   </TableCell>
-                  <TableCell>
-                    <div className="flex flex-col">
-                      <span className="text-sm">{d.ownerEmail}</span>
-                      {d.ownerName && (
-                        <span className="text-xs text-muted-foreground">{d.ownerName}</span>
-                      )}
-                    </div>
+                  <TableCell className="px-3 text-muted-foreground">
+                    {d.ownerName || d.ownerEmail.split('@')[0]}
                   </TableCell>
-                  <TableCell>
-                    <Badge variant="secondary">{d.platform}</Badge>
+                  <TableCell className="px-3">
+                    <Badge variant="secondary" className="text-[11px]">
+                      {d.platform}
+                    </Badge>
                   </TableCell>
-                  <TableCell>{d.model}</TableCell>
-                  <TableCell>
-                    <Badge variant={STATUS_VARIANT[d.status] ?? 'outline'}>{d.status}</Badge>
+                  <TableCell className="px-3 text-muted-foreground">{d.model}</TableCell>
+                  <TableCell className="px-3">
+                    <Badge variant={STATUS_VARIANT[d.status] ?? 'outline'} className="text-[11px]">
+                      {d.status}
+                    </Badge>
                   </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {new Date(d.createdAt).toLocaleDateString()}
+                  <TableCell className="px-3">
+                    <BotUsageCell deploymentId={d.id} />
                   </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex items-center justify-end gap-1">
+                  <TableCell className="px-3 text-muted-foreground">
+                    {formatRelativeTime(d.updatedAt)}
+                  </TableCell>
+                  <TableCell className="px-3 text-right">
+                    <div className="flex items-center justify-end gap-0.5">
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-8 w-8"
+                        className="h-7 w-7"
                         disabled={d.status === 'DEPLOYING' || restartMutation.isPending}
                         onClick={() => restartMutation.mutate(d.id)}
                         title="Restart"
                       >
-                        <RotateCw className="h-4 w-4" />
+                        <RotateCw className="h-3.5 w-3.5" />
                       </Button>
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-8 w-8"
+                        className="h-7 w-7"
                         disabled={
                           d.status === 'STOPPED' ||
                           d.status === 'FAILED' ||
@@ -298,17 +344,17 @@ function BotsTab() {
                         onClick={() => stopMutation.mutate(d.id)}
                         title="Stop"
                       >
-                        <Square className="h-4 w-4" />
+                        <Square className="h-3.5 w-3.5" />
                       </Button>
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-8 w-8 text-destructive hover:text-destructive"
+                        className="h-7 w-7 text-destructive hover:text-destructive"
                         disabled={deleteMutation.isPending}
                         onClick={() => setDeleteTarget({ id: d.id, name: d.botName })}
                         title="Delete"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash2 className="h-3.5 w-3.5" />
                       </Button>
                     </div>
                   </TableCell>
@@ -349,12 +395,94 @@ function BotsTab() {
   );
 }
 
+function BotUsageCell({ deploymentId }: { deploymentId: string }) {
+  const { data: usage } = useDeploymentUsage(deploymentId);
+
+  if (!usage) return <span className="text-muted-foreground">—</span>;
+
+  const { estimatedCostUsd, limitUsd, usagePercent } = usage;
+
+  if (limitUsd === 0) {
+    return (
+      <span className="tabular-nums text-sm text-muted-foreground">
+        ${estimatedCostUsd.toFixed(2)}
+      </span>
+    );
+  }
+
+  const colorClass =
+    usagePercent > 80 ? 'text-red-500' : usagePercent >= 50 ? 'text-yellow-500' : 'text-green-500';
+
+  return (
+    <div className="flex flex-col gap-0.5">
+      <span className="tabular-nums text-sm">
+        ${estimatedCostUsd.toFixed(2)} <span className="text-muted-foreground">/ ${limitUsd}</span>
+      </span>
+      <div className="flex items-center gap-1.5">
+        <div className="h-1.5 w-16 rounded-full bg-muted overflow-hidden">
+          <div
+            className={`h-full rounded-full ${
+              usagePercent > 80
+                ? 'bg-red-500'
+                : usagePercent >= 50
+                  ? 'bg-yellow-500'
+                  : 'bg-green-500'
+            }`}
+            style={{ width: `${Math.min(usagePercent, 100)}%` }}
+          />
+        </div>
+        <span className={`tabular-nums text-xs ${colorClass}`}>{usagePercent.toFixed(0)}%</span>
+      </div>
+    </div>
+  );
+}
+
 function UsersTab() {
-  const [userPage, setUserPage] = useState(0);
-  const { data: result, isLoading } = useAdminUsers(userPage * PAGE_SIZE, PAGE_SIZE);
-  const pagedUsers = result?.data ?? [];
+  const [searchQuery, setSearchQuery] = useState('');
+  const [botsOnly, setBotsOnly] = useState(false);
+  const { data: result, isLoading } = useAdminUsers(0, 10000);
+  const allUsers = result?.data ?? [];
   const userTotal = result?.pagination.total ?? 0;
-  const userTotalPages = Math.max(1, Math.ceil(userTotal / PAGE_SIZE));
+
+  const filteredAndSorted = useMemo(() => {
+    let users = allUsers;
+
+    // Filter: only users with bots
+    if (botsOnly) {
+      users = users.filter((u) => u.deployments.length > 0);
+    }
+
+    // Filter by search query (case-insensitive match on email or name)
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      users = users.filter(
+        (u) => u.email.toLowerCase().includes(q) || (u.name && u.name.toLowerCase().includes(q)),
+      );
+    }
+
+    // Sort: users with bots first, then users without bots
+    return [...users].sort((a, b) => {
+      const aHasBots = a.deployments.length > 0 ? 0 : 1;
+      const bHasBots = b.deployments.length > 0 ? 0 : 1;
+      return aHasBots - bHasBots;
+    });
+  }, [allUsers, searchQuery, botsOnly]);
+
+  const {
+    paged: pagedUsers,
+    page: userPage,
+    setPage: setUserPage,
+    total: filteredTotal,
+    totalPages: userTotalPages,
+  } = usePagination(filteredAndSorted);
+
+  // Reset to page 0 when search query changes
+  const [prevQuery, setPrevQuery] = useState(searchQuery);
+  if (searchQuery !== prevQuery) {
+    setPrevQuery(searchQuery);
+    setUserPage(0);
+  }
+
   const bonusMutation = useAdminSetBonusCredits();
   const [copiedEmail, setCopiedEmail] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<{
@@ -372,8 +500,8 @@ function UsersTab() {
   }
 
   function handleCopyAllEmails() {
-    if (!pagedUsers.length) return;
-    const emails = pagedUsers.map((u) => u.email).join('\n');
+    if (!filteredAndSorted.length) return;
+    const emails = filteredAndSorted.map((u) => u.email).join('\n');
     void navigator.clipboard.writeText(emails).then(() => {
       setCopiedEmail('__all__');
       setTimeout(() => setCopiedEmail(null), 2000);
@@ -397,12 +525,12 @@ function UsersTab() {
 
   return (
     <>
-      <div className="mb-4 flex items-center gap-3">
-        <h2 className="text-xl font-bold tracking-tight">All Users</h2>
+      <div className="mb-6 flex items-center gap-3">
+        <h2 className="text-lg font-semibold tracking-tight">All Users</h2>
         {userTotal > 0 && (
-          <span className="rounded-full bg-muted px-2.5 py-0.5 text-sm font-medium text-muted-foreground">
+          <Badge variant="secondary" className="tabular-nums">
             {userTotal}
-          </span>
+          </Badge>
         )}
         <div className="ml-auto">
           <Button variant="outline" size="sm" onClick={handleCopyAllEmails}>
@@ -416,22 +544,44 @@ function UsersTab() {
         </div>
       </div>
 
+      <div className="mb-4 flex items-center gap-3">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            placeholder="Search by email or name..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="pl-9"
+          />
+        </div>
+        <Button
+          variant={botsOnly ? 'default' : 'outline'}
+          size="sm"
+          onClick={() => setBotsOnly((v) => !v)}
+          className="shrink-0"
+        >
+          With bots
+        </Button>
+      </div>
+
       {isLoading ? (
-        <div className="flex items-center justify-center py-12">
+        <div className="flex items-center justify-center py-16">
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
       ) : pagedUsers.length === 0 ? (
-        <p className="py-12 text-center text-muted-foreground">No users found.</p>
+        <p className="py-16 text-center text-muted-foreground">
+          {searchQuery.trim() ? 'No users match your search.' : 'No users found.'}
+        </p>
       ) : (
-        <div className="rounded-md border overflow-x-auto">
+        <div className="rounded-lg border">
           <Table>
             <TableHeader>
-              <TableRow>
-                <TableHead>Email</TableHead>
-                <TableHead>Name</TableHead>
-                <TableHead>Registered</TableHead>
-                <TableHead>Bots</TableHead>
-                <TableHead>Bonus Credits</TableHead>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="px-4">Email</TableHead>
+                <TableHead className="px-4">Name</TableHead>
+                <TableHead className="px-4">Registered</TableHead>
+                <TableHead className="px-4">Bots</TableHead>
+                <TableHead className="px-4">Bonus Credits</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -449,7 +599,7 @@ function UsersTab() {
           <PaginationBar
             page={userPage}
             totalPages={userTotalPages}
-            total={userTotal}
+            total={filteredTotal}
             setPage={setUserPage}
           />
         </div>
@@ -510,8 +660,8 @@ function UserRow({
 }) {
   return (
     <TableRow>
-      <TableCell>
-        <div className="flex items-center gap-1">
+      <TableCell className="px-4">
+        <div className="flex items-center gap-1.5">
           <span className="text-sm">{user.email}</span>
           <Button
             variant="ghost"
@@ -527,13 +677,13 @@ function UserRow({
           </Button>
         </div>
       </TableCell>
-      <TableCell className="text-sm">{user.name ?? '—'}</TableCell>
-      <TableCell className="text-sm text-muted-foreground">
+      <TableCell className="px-4 text-sm">{user.name ?? '—'}</TableCell>
+      <TableCell className="px-4 text-sm tabular-nums text-muted-foreground">
         {new Date(user.createdAt).toLocaleDateString()}
       </TableCell>
-      <TableCell>
+      <TableCell className="px-4">
         {user.botCount > 0 ? (
-          <div className="space-y-0.5">
+          <div className="space-y-1">
             {user.deployments.map((d) => (
               <div key={d.id} className="flex items-center gap-1.5">
                 <Badge variant={STATUS_VARIANT[d.status] ?? 'outline'} className="text-[10px]">
@@ -547,12 +697,12 @@ function UserRow({
           <span className="text-xs text-muted-foreground">No bots</span>
         )}
       </TableCell>
-      <TableCell>
+      <TableCell className="px-4">
         {user.deployments.length > 0 ? (
-          <div className="space-y-0.5">
+          <div className="space-y-1">
             {user.deployments.map((d) => (
               <div key={d.id} className="flex items-center gap-1">
-                <span className="text-sm">${d.bonusLimitUsd}</span>
+                <span className="text-sm tabular-nums">${d.bonusLimitUsd}</span>
                 <Button
                   variant="ghost"
                   size="icon"
@@ -587,54 +737,64 @@ function SiteApisTab() {
 
   return (
     <>
-      <div className="mb-4">
-        <h2 className="text-xl font-bold tracking-tight">
-          Site API Registry ({apis.length} entries)
-        </h2>
-        <p className="text-sm text-muted-foreground">
+      <div className="mb-6">
+        <div className="flex items-center gap-3">
+          <h2 className="text-lg font-semibold tracking-tight">Site API Registry</h2>
+          {apis.length > 0 && (
+            <Badge variant="secondary" className="tabular-nums">
+              {apis.length}
+            </Badge>
+          )}
+        </div>
+        <p className="mt-1 text-sm text-muted-foreground">
           APIs that bypass Playwright — sidecar routes matching domains to these APIs automatically.
         </p>
       </div>
 
       {isLoading ? (
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          Loading...
+        <div className="flex items-center justify-center py-16">
+          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
       ) : (
-        <>
+        <div className="rounded-lg border">
           <Table>
             <TableHeader>
-              <TableRow>
-                <TableHead>Domain</TableHead>
-                <TableHead>Match</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Notes</TableHead>
-                <TableHead className="w-[60px]" />
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="px-4">Domain</TableHead>
+                <TableHead className="px-4">Match</TableHead>
+                <TableHead className="px-4">Type</TableHead>
+                <TableHead className="px-4">Notes</TableHead>
+                <TableHead className="w-[60px] px-4" />
               </TableRow>
             </TableHeader>
             <TableBody>
               {pagedApis.map((api, i) => (
                 <TableRow key={i}>
-                  <TableCell className="font-mono text-xs">{String(api.domain ?? '')}</TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
+                  <TableCell className="px-4">
+                    <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
+                      {String(api.domain ?? '')}
+                    </code>
+                  </TableCell>
+                  <TableCell className="px-4 text-xs text-muted-foreground">
                     {String(api.match ?? '')}
                   </TableCell>
-                  <TableCell className="text-xs">
-                    {api.rewrite ? 'rewrite' : api.rewrite_rules ? 'rules' : 'base'}
+                  <TableCell className="px-4">
+                    <Badge variant="outline" className="text-xs font-normal">
+                      {api.rewrite ? 'rewrite' : api.rewrite_rules ? 'rules' : 'base'}
+                    </Badge>
                   </TableCell>
-                  <TableCell className="text-xs text-muted-foreground max-w-[300px] truncate">
+                  <TableCell className="max-w-[300px] truncate px-4 text-xs text-muted-foreground">
                     {String(api.notes ?? '')}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="px-4">
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-6 w-6 text-destructive"
+                      className="h-7 w-7 text-destructive hover:text-destructive"
                       onClick={() => deleteMutation.mutate(String(api.domain))}
                       disabled={deleteMutation.isPending}
                     >
-                      <Trash2 className="h-3 w-3" />
+                      <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   </TableCell>
                 </TableRow>
@@ -647,7 +807,7 @@ function SiteApisTab() {
             total={apiTotal}
             setPage={setApiPage}
           />
-        </>
+        </div>
       )}
     </>
   );

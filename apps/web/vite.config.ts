@@ -14,6 +14,10 @@ export default defineConfig({
     port: 3001,
     allowedHosts: true,
     proxy: {
+      '/api/playground/ws': {
+        target: 'ws://localhost:3000',
+        ws: true,
+      },
       '/api': {
         target: 'http://localhost:3000',
         changeOrigin: true,

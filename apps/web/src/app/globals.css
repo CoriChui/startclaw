@@ -10,7 +10,6 @@
     -ms-overflow-style: none;
     scrollbar-width: none;
   }
-  /* Scrollbar-gutter to prevent layout shift on scrollable containers */
   .scrollbar-hide {
     -ms-overflow-style: none;
     scrollbar-width: none;
@@ -23,6 +22,8 @@
 html {
   scroll-behavior: smooth;
   scroll-padding-top: 4rem;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 @layer base {
@@ -50,24 +51,24 @@ html {
   }
 
   .dark {
-    --background: 200 14% 6%;
-    --foreground: 180 5% 92%;
-    --card: 200 12% 8.5%;
-    --card-foreground: 180 5% 92%;
-    --popover: 200 12% 8.5%;
-    --popover-foreground: 180 5% 92%;
+    --background: 220 16% 5.5%;
+    --foreground: 210 20% 92%;
+    --card: 220 14% 7.5%;
+    --card-foreground: 210 20% 92%;
+    --popover: 220 14% 7.5%;
+    --popover-foreground: 210 20% 92%;
     --primary: 217 91% 60%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 200 10% 13%;
-    --secondary-foreground: 180 5% 92%;
-    --muted: 200 10% 13%;
-    --muted-foreground: 200 8% 52%;
-    --accent: 200 10% 13%;
-    --accent-foreground: 180 5% 92%;
+    --secondary: 220 12% 11%;
+    --secondary-foreground: 210 20% 92%;
+    --muted: 220 12% 11%;
+    --muted-foreground: 215 12% 48%;
+    --accent: 220 12% 11%;
+    --accent-foreground: 210 20% 92%;
     --destructive: 0 62% 40%;
     --destructive-foreground: 0 0% 98%;
-    --border: 200 10% 14%;
-    --input: 200 10% 14%;
+    --border: 220 12% 12%;
+    --input: 220 12% 12%;
     --ring: 217 91% 60%;
   }
 }
@@ -79,5 +80,7 @@ html {
 
   body {
     @apply bg-background text-foreground;
+    font-feature-settings: 'cv11', 'ss01';
+    letter-spacing: -0.011em;
   }
 }
