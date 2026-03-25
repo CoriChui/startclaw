@@ -43,13 +43,14 @@ export const ApiEnvSchema = z.object({
   // Brave Search (optional)
   BRAVE_API_KEY: z.string().optional(),
 
-  // CAPTCHA Solving (optional — CapSolver for Turnstile/reCAPTCHA/hCaptcha)
+  // CAPTCHA Solving (optional — legacy, replaced by Bright Data)
   CAPSOLVER_API_KEY: z.string().optional(),
 
-  // Bright Data Web Unlocker (optional — final fallback for anti-bot protected sites)
+  // Bright Data (optional — anti-bot fallback)
   BRIGHT_DATA_API_KEY: z.string().optional(),
+  BRIGHT_DATA_SCRAPER_KEY: z.string().optional(),
 
-  // Residential Proxy (optional — Decodo proxy for blocked sites)
+  // Residential Proxy (optional — legacy, replaced by Bright Data)
   RESIDENTIAL_PROXY_URL: z.string().optional(),
 
   // Jina Reader (optional — markdown extraction fallback)
