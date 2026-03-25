@@ -26,3 +26,13 @@ declare function fbq(
 
 // Google Ads / GA4 (loaded in index.html)
 declare function gtag(command: string, ...args: unknown[]): void;
+
+// View Transitions API (Chromium 111+)
+interface ViewTransition {
+  finished: Promise<void>;
+  ready: Promise<void>;
+  updateCallbackDone: Promise<void>;
+}
+interface Document {
+  startViewTransition?(callback: () => Promise<void> | void): ViewTransition;
+}

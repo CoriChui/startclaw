@@ -102,15 +102,13 @@ export default function OnboardPage() {
           {/* Try playground */}
           <Link
             to="/playground"
-            className="flex items-center justify-between mb-6 px-4 py-3 rounded-lg border border-border/50 bg-card hover:bg-card/80 hover:border-border transition-all duration-150 group"
+            className="flex items-center justify-between mb-6 px-4 py-3.5 rounded-xl border border-primary/30 bg-primary/[0.05] hover:bg-primary/[0.08] hover:border-primary/40 shadow-[0_0_20px_-5px_rgba(99,102,241,0.2)] transition-all duration-150 group"
           >
             <div className="flex items-center gap-3">
-              <div className="h-2 w-2 rounded-full bg-emerald-500" />
-              <span className="text-[13px] text-muted-foreground group-hover:text-foreground transition-colors">
-                Try the playground first
-              </span>
+              <div className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="text-[14px] font-medium text-foreground/90">Try now in the web</span>
             </div>
-            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/40 group-hover:text-foreground/60 group-hover:translate-x-0.5 transition-all" />
+            <ArrowRight className="h-4 w-4 text-primary/60 group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
           </Link>
 
           {/* Form */}

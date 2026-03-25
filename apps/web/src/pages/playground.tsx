@@ -50,7 +50,7 @@ export default function PlaygroundPage() {
             {isResponding ? 'Working' : 'Ready'}
           </span>
         </div>
-        <Link to="/signup">
+        <Link to="/onboard" viewTransition>
           <Button size="sm" className="gap-1.5 text-[13px]">
             Deploy your own bot
             <ArrowRight className="h-3.5 w-3.5" />
@@ -78,7 +78,7 @@ export default function PlaygroundPage() {
               <div className="w-full max-w-lg space-y-4">
                 <div className="space-y-1.5">
                   <p className="text-[11px] font-medium uppercase tracking-widest text-muted-foreground/50 px-1">
-                    Try it now
+                    Try now in the web
                   </p>
                   <div className="grid grid-cols-2 gap-2 text-[13px]">
                     {[
@@ -98,13 +98,13 @@ export default function PlaygroundPage() {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-primary/20 bg-primary/[0.03] p-4 space-y-3">
+                <div className="relative rounded-xl border border-primary/30 bg-primary/[0.04] p-4 space-y-3 shadow-[0_0_30px_-5px_rgba(99,102,241,0.25)]">
                   <div className="flex items-center justify-between">
-                    <p className="text-[11px] font-medium uppercase tracking-widest text-primary/60">
-                      With a deployed bot
+                    <p className="text-[11px] font-medium uppercase tracking-widest text-primary/70">
+                      Deploy your own bot
                     </p>
                     <Link
-                      to="/signup"
+                      to="/onboard"
                       className="text-[12px] text-primary hover:text-primary/80 font-medium flex items-center gap-1 transition-colors"
                     >
                       Get started <ArrowRight className="h-3 w-3" />
@@ -155,7 +155,7 @@ export default function PlaygroundPage() {
                   Deploy your own bot for unlimited conversations.
                 </p>
               </div>
-              <Link to="/signup" className="shrink-0">
+              <Link to="/onboard" viewTransition className="shrink-0">
                 <Button className="gap-1.5">
                   Get started
                   <ArrowRight className="h-3.5 w-3.5" />

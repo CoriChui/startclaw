@@ -1,6 +1,7 @@
 import { Link, useLocation } from 'react-router-dom';
 import { Bot, BookOpen, Shield, LogOut } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
+import { authApi } from '@/lib/api-client';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
@@ -15,15 +16,15 @@ const baseNavItems = [
 
 export function SidebarMobile() {
   const { pathname } = useLocation();
-  const { user, isAdmin, logout } = useAuth();
+  const { user, isAdmin } = useAuth();
 
   const navItems = isAdmin
     ? [...baseNavItems, { icon: Shield, label: 'Admin', href: '/dashboard/admin' }]
     : baseNavItems;
   const { isOpen, close } = useSidebar();
 
-  async function handleSignOut() {
-    await logout();
+  function handleSignOut() {
+    void authApi.logout().catch(() => {});
     window.location.href = '/login';
   }
 
