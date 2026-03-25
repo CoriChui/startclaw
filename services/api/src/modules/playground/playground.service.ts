@@ -112,14 +112,7 @@ export class PlaygroundService implements OnModuleInit {
     let upstreamReady = false;
 
     clientWs.on('message', (data: Buffer) => {
-      if (this.isRateLimited(ip)) {
-        clientWs.send(
-          JSON.stringify({ type: 'error', message: 'Too many messages. Please slow down.' }),
-        );
-        return;
-      }
-      this.recordMessage(ip);
-
+      // Check limits BEFORE recording — prevents counter drift on rejected messages
       if (this.isDailyLimitReached(ip)) {
         clientWs.send(
           JSON.stringify({
@@ -130,7 +123,14 @@ export class PlaygroundService implements OnModuleInit {
         );
         return;
       }
+      if (this.isRateLimited(ip)) {
+        clientWs.send(
+          JSON.stringify({ type: 'error', message: 'Too many messages. Please slow down.' }),
+        );
+        return;
+      }
       this.recordDailyMessage(ip);
+      this.recordMessage(ip);
 
       messageCount++;
       if (messageCount > MAX_MESSAGES_PER_SESSION) {
@@ -293,9 +293,9 @@ export class PlaygroundService implements OnModuleInit {
         runtime_trace_mode: process.env.NODE_ENV === 'production' ? 'none' : 'rolling',
         runtime_trace_max_entries: 500,
       },
-      agent: { max_tool_iterations: 15, max_history_messages: 40, compact_context: true },
+      agent: { max_tool_iterations: 15, max_history_messages: 20, compact_context: true },
       skills: { open_skills_enabled: false, prompt_injection_mode: 'full' },
-      http_request: { enabled: true, allowed_domains: ['playwright'], timeout_secs: 120 },
+      http_request: { enabled: true, allowed_domains: ['playwright'], timeout_secs: 60 },
       autonomy: {
         level: 'full',
         workspace_only: false,
