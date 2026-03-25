@@ -517,6 +517,10 @@ const BLOCKED_MARKERS = [
   'px-captcha',
   'blocked',
   'Attention Required',
+  'continue shopping',
+  'click the button below',
+  'unusual traffic',
+  'automated access',
 ];
 
 /**
