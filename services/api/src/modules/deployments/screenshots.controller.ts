@@ -1,4 +1,4 @@
-import { Controller, Get, Param, StreamableFile, NotFoundException } from '@nestjs/common';
+import { Controller, Get, Header, Param, StreamableFile, NotFoundException } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 import { resolve, join } from 'node:path';
@@ -16,6 +16,7 @@ export class ScreenshotsController {
   }
 
   @Get(':filename')
+  @Header('Cross-Origin-Resource-Policy', 'cross-origin')
   @ApiOperation({ summary: 'Serve a bot screenshot by filename' })
   @ApiResponse({ status: 200 })
   @ApiResponse({ status: 404 })
