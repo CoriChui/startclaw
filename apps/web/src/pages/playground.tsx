@@ -4,8 +4,8 @@ import {
   ArrowRight,
   Globe,
   Mic,
-  HardDrive,
   BrainCircuit,
+  Video,
   Link2,
   UserPen,
   MessageCircle,
@@ -91,7 +91,7 @@ export default function PlaygroundPage() {
                       { icon: Zap, label: 'Live prices, weather, news' },
                       { icon: MousePointerClick, label: 'Fill forms, click buttons' },
                       { icon: Image, label: 'Generate images from text' },
-                      { icon: FileText, label: 'Read PDF, Word, Excel files' },
+                      { icon: Video, label: 'Summarize videos & audio' },
                     ].map(({ icon: Icon, label }) => (
                       <div
                         key={label}
@@ -124,7 +124,7 @@ export default function PlaygroundPage() {
                       { icon: Link2, label: 'Gmail, Slack, Calendar' },
                       { icon: Puzzle, label: '5,000+ community skills' },
                       { icon: UserPen, label: 'Custom persona' },
-                      { icon: HardDrive, label: 'File storage' },
+                      { icon: FileText, label: 'Read PDF, Word, Excel files' },
                       { icon: MessageCircle, label: 'Telegram, Discord, WhatsApp' },
                     ].map(({ icon: Icon, label }) => (
                       <div key={label} className="flex items-center gap-2.5 px-3 py-2">
