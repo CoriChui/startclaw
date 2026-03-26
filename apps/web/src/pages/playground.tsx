@@ -12,6 +12,10 @@ import {
   Search,
   Zap,
   MousePointerClick,
+  Image,
+  FileText,
+  Clock,
+  Puzzle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePlayground } from '@/lib/hooks/use-playground';
@@ -86,6 +90,8 @@ export default function PlaygroundPage() {
                       { icon: Search, label: 'Search the web' },
                       { icon: Zap, label: 'Live prices, weather, news' },
                       { icon: MousePointerClick, label: 'Fill forms, click buttons' },
+                      { icon: Image, label: 'Generate images from text' },
+                      { icon: FileText, label: 'Read PDF, Word, Excel files' },
                     ].map(({ icon: Icon, label }) => (
                       <div
                         key={label}
@@ -113,10 +119,12 @@ export default function PlaygroundPage() {
                   <div className="grid grid-cols-2 gap-2 text-[13px]">
                     {[
                       { icon: BrainCircuit, label: 'Persistent memory' },
-                      { icon: Mic, label: 'Voice messages' },
-                      { icon: HardDrive, label: 'File storage' },
+                      { icon: Mic, label: 'Voice transcription' },
+                      { icon: Clock, label: 'Scheduled tasks (cron)' },
                       { icon: Link2, label: 'Gmail, Slack, Calendar' },
+                      { icon: Puzzle, label: '5,000+ community skills' },
                       { icon: UserPen, label: 'Custom persona' },
+                      { icon: HardDrive, label: 'File storage' },
                       { icon: MessageCircle, label: 'Telegram, Discord, WhatsApp' },
                     ].map(({ icon: Icon, label }) => (
                       <div key={label} className="flex items-center gap-2.5 px-3 py-2">

@@ -1,10 +1,10 @@
 import { ArrowUpRight } from 'lucide-react';
 
 const SUGGESTIONS = [
+  'Generate an image of a futuristic city at sunset',
+  'Search for the latest AI news today',
   'What is Bitcoin trading at right now?',
-  'Search for the latest AI news',
   'Find the weather in Tokyo',
-  'What can you do?',
 ];
 
 interface SuggestionChipsProps {
