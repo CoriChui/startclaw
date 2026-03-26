@@ -191,9 +191,8 @@ export function SkillsMarketplace({ deploymentId, installedSkills }: SkillsMarke
             </Badge>
           ))}
         </div>
+        {installError && <p className="text-sm text-destructive">{installError}</p>}
       </div>
-
-      {installError && <p className="text-sm text-destructive mt-3">{installError}</p>}
 
       {/* Skills grid */}
       <div className="pt-4">

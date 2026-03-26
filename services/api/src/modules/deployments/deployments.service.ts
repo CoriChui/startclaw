@@ -1205,12 +1205,75 @@ export class DeploymentsService {
    *    → https://raw.githubusercontent.com/zeroclaw/skills/main/skills/author/name/SKILL.md
    */
   private toRawSkillUrl(source: string): string | null {
-    const match = source.match(
+    // GitHub tree URL → raw.githubusercontent.com
+    const ghMatch = source.match(
       /^https:\/\/github\.com\/([^/]+\/[^/]+)\/tree\/([^/]+)\/(.+?)(?:\/SKILL\.md)?$/,
     );
-    if (!match) return null;
-    const [, repo, branch, path] = match;
-    return `https://raw.githubusercontent.com/${repo}/${branch}/${path}/SKILL.md`;
+    if (ghMatch) {
+      const [, repo, branch, path] = ghMatch;
+      return `https://raw.githubusercontent.com/${repo}/${branch}/${path}/SKILL.md`;
+    }
+
+    // clawskills.sh URLs are not parseable by slug alone (author/name split is ambiguous).
+    // Handled separately in installSkill() via resolveClawSkillsUrl().
+    return null;
+  }
+
+  /** Resolve a clawskills.sh URL to a raw GitHub SKILL.md URL and skill name. */
+  private async resolveClawSkillsUrl(
+    source: string,
+  ): Promise<{ rawUrl: string; name: string } | null> {
+    if (!source.startsWith('https://clawskills.sh/skills/')) return null;
+
+    try {
+      const res = await fetch(source);
+      if (!res.ok) return null;
+      const html = await res.text();
+
+      // Extract GitHub path from the page HTML: openclaw/skills/tree/main/skills/{author}/{name}
+      const ghMatch = html.match(
+        /github\.com\/openclaw\/skills\/tree\/main\/skills\/([^/"]+)\/([^/"]+)/,
+      );
+      if (!ghMatch) return null;
+
+      const [, author, name] = ghMatch;
+      return {
+        rawUrl: `https://raw.githubusercontent.com/openclaw/skills/main/skills/${author}/${name}/SKILL.md`,
+        name,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /** Download an entire GitHub directory recursively to a local path. */
+  private async downloadGitHubDirectory(
+    repo: string,
+    branch: string,
+    dirPath: string,
+    localDir: string,
+  ): Promise<void> {
+    const apiUrl = `https://api.github.com/repos/${repo}/contents/${dirPath}?ref=${branch}`;
+    const headers: Record<string, string> = { Accept: 'application/vnd.github.v3+json' };
+    const ghToken = this.configService.get('githubToken', { infer: true });
+    if (ghToken) headers.Authorization = `token ${ghToken}`;
+
+    const res = await fetch(apiUrl, { headers });
+    if (!res.ok) throw new Error(`GitHub API ${res.status} for ${apiUrl}`);
+
+    const items = (await res.json()) as Array<{ name: string; type: string; download_url: string }>;
+    for (const item of items) {
+      if (item.type === 'file' && item.download_url) {
+        const fileRes = await fetch(item.download_url);
+        if (fileRes.ok) {
+          writeFileSync(join(localDir, item.name), await fileRes.text(), 'utf-8');
+        }
+      } else if (item.type === 'dir') {
+        const subDir = join(localDir, item.name);
+        mkdirSync(subDir, { recursive: true });
+        await this.downloadGitHubDirectory(repo, branch, `${dirPath}/${item.name}`, subDir);
+      }
+    }
   }
 
   /** Extract skill name from a GitHub catalog URL (e.g. .../tree/main/skills/author/skillname/SKILL.md). */
@@ -1223,27 +1286,42 @@ export class DeploymentsService {
   async installSkill(userId: string, deploymentId: string, source: string): Promise<SkillInfo[]> {
     const { containerId } = await this.requireRunningContainer(userId, deploymentId);
 
-    const rawUrl = this.toRawSkillUrl(source);
-    if (rawUrl) {
-      // GitHub catalog skill — download SKILL.md directly to the volume
-      const skillName = this.extractSkillName(source);
-      if (!skillName) {
-        throw new BadRequestException({
-          errors: [{ code: ErrorCodes.DEPLOY.SKILL_EXEC_FAILED, message: 'Invalid skill URL' }],
-        });
+    // Resolve source URL to a raw SKILL.md URL and skill name
+    let rawUrl = this.toRawSkillUrl(source);
+    let skillName = rawUrl ? this.extractSkillName(source) : null;
+
+    // Try clawskills.sh resolution if GitHub URL didn't match
+    if (!rawUrl) {
+      const resolved = await this.resolveClawSkillsUrl(source);
+      if (resolved) {
+        rawUrl = resolved.rawUrl;
+        skillName = resolved.name;
       }
+    }
 
+    if (rawUrl && skillName) {
+      // Download the entire skill directory (SKILL.md + referenced files) to the volume.
+      // ZeroClaw's security audit rejects skills with dangling markdown links,
+      // so we must download all files, not just SKILL.md.
       try {
-        const res = await fetch(rawUrl);
-        if (!res.ok) {
-          throw new Error(`Failed to fetch SKILL.md: ${res.status}`);
-        }
-        const content = await res.text();
-
         const volumePath = this.ensureVolumePath(deploymentId);
         const skillDir = join(volumePath, 'workspace', 'skills', skillName);
         mkdirSync(skillDir, { recursive: true });
-        writeFileSync(join(skillDir, 'SKILL.md'), content, 'utf-8');
+
+        // Derive the GitHub API path from the raw URL
+        // raw.githubusercontent.com/{repo}/{branch}/{path}/SKILL.md → repos/{repo}/contents/{path}
+        const rawMatch = rawUrl.match(
+          /raw\.githubusercontent\.com\/([^/]+\/[^/]+)\/([^/]+)\/(.+)\/SKILL\.md$/,
+        );
+        if (rawMatch) {
+          const [, repo, branch, dirPath] = rawMatch;
+          await this.downloadGitHubDirectory(repo, branch, dirPath, skillDir);
+        } else {
+          // Fallback: just download SKILL.md
+          const res = await fetch(rawUrl);
+          if (!res.ok) throw new Error(`Failed to fetch SKILL.md: ${res.status}`);
+          writeFileSync(join(skillDir, 'SKILL.md'), await res.text(), 'utf-8');
+        }
       } catch (error) {
         this.logger.error(
           `Failed to install skill "${source}" for ${deploymentId}: ${error instanceof Error ? error.message : String(error)}`,
@@ -1279,13 +1357,32 @@ export class DeploymentsService {
     // Restart container so the daemon picks up the new skill
     await this.dockerService.restartContainer(containerId);
 
-    // Return updated list
+    // Return updated list — verify the skill was actually loaded
     const output = await this.dockerService.execInContainer(containerId, [
       'zeroclaw',
       'skills',
       'list',
     ]);
-    return this.parseSkillsList(output);
+    const skills = this.parseSkillsList(output);
+
+    // If the skill we just installed isn't in the list, it was rejected by ZeroClaw's security audit.
+    // Clean up the broken skill directory so it doesn't linger on disk.
+    if (skillName && !skills.some((s) => s.name === skillName)) {
+      const volumePath = this.ensureVolumePath(deploymentId);
+      const skillDir = join(volumePath, 'workspace', 'skills', skillName);
+      rmSync(skillDir, { recursive: true, force: true });
+
+      throw new BadRequestException({
+        errors: [
+          {
+            code: ErrorCodes.DEPLOY.SKILL_EXEC_FAILED,
+            message: `Skill "${skillName}" has broken file references and cannot be loaded. This is a bug in the skill.`,
+          },
+        ],
+      });
+    }
+
+    return skills;
   }
 
   /** Remove a skill from a running bot container. */

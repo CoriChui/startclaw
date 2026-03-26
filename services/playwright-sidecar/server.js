@@ -6,7 +6,7 @@
  *
  * Endpoints (stateless):
  *   POST /navigate   — navigate to URL, return text content (ariaSnapshot)
- *   POST /read       — fetch clean markdown via Jina Reader (fallback: Playwright + Turndown)
+ *   POST /read       — fetch clean markdown via Playwright + Readability.js + Turndown
  *   POST /search     — web search via Brave Search API (returns top 5 results with snippets)
  *   POST /screenshot — navigate to URL, return PNG screenshot
  *   POST /proxy      — proxy HTTP request with response compaction
@@ -48,19 +48,33 @@ import { gfm } from 'turndown-plugin-gfm';
 const turndown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced' });
 turndown.use(gfm);
 
+/** Strip markdown images, empty links, SSR garbage, and other token waste from extracted markdown. */
+function cleanMarkdown(md) {
+  return md
+    .replace(/!\[[^\]]*\]\([^)]+\)\n*/g, '')       // ![alt](url) — images waste tokens
+    .replace(/\[\s*\]\([^)]+\)\n*/g, '')            // [](url) — empty links
+    .replace(/\[!\[[^\]]*\]\([^)]+\)\]\([^)]+\)/g, '') // [![alt](img)](link) — linked images
+    .replace(/<img[^>]*>/gi, '')                     // residual <img> tags
+    .replace(/\(window\[Symbol\.for\(.*?\)\].*?\)\s*/gs, '') // Apollo SSR transport data
+    .replace(/\{"rehydrate":\{.*?"Dangling reference.*?\}\}/gs, '') // broken Apollo cache entries
+    .replace(/_{2,}\w+_{2,}/g, '')                   // Apollo cache keys like __R_9ivb_
+    .replace(/\n{3,}/g, '\n\n')                      // collapse blank lines left behind
+    .trim();
+}
+
 /** Convert HTML to clean markdown using Readability (strip nav/ads/scripts) + Turndown. */
 function htmlToMarkdown(html, url) {
   try {
     const doc = new JSDOM(html, { url });
     const article = new Readability(doc.window.document).parse();
     if (article?.content && article.content.length > 100) {
-      const md = turndown.turndown(article.content);
+      const md = cleanMarkdown(turndown.turndown(article.content));
       if (md.length > 100) return { md, title: article.title || '' };
     }
   } catch {
     // Readability failed — fall through to raw Turndown
   }
-  return { md: turndown.turndown(html), title: '' };
+  return { md: cleanMarkdown(turndown.turndown(html)), title: '' };
 }
 
 // ─── Site API Registry (lazy API-first routing) ─────────────────────────────
@@ -222,7 +236,6 @@ let browser;
 let proxyBrowser; // Lazy-initialized browser routed through residential proxy
 let activeSessions = 0;
 const BRIGHT_DATA_API_KEY = process.env.BRIGHT_DATA_API_KEY || '';
-const BRIGHT_DATA_SCRAPER_KEY = process.env.BRIGHT_DATA_SCRAPER_KEY || BRIGHT_DATA_API_KEY;
 
 /**
  * Bright Data Web Unlocker — second tier for blocked pages (direct browser fails → Bright Data).
@@ -353,6 +366,7 @@ async function fetchViaBrightData(url) {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ zone: 'web_unlocker', url, format: 'raw' }),
+      signal: AbortSignal.timeout(30000),
     });
 
     if (!resp.ok) {
@@ -747,16 +761,17 @@ const URL_FETCH_LOG_TTL_MS = 120_000; // 2 minutes
 
 function logUrlFetch(url, endpoint, result) {
   const key = url.replace(/\/$/, '');
+  // Only log successful fetches with real content — never log errors/blocks.
+  // Logging errors causes the bot to be permanently blocked from retrying a URL
+  // that failed due to transient issues (sidecar crash, timeout, temporary block).
+  const hasContent = (result.content?.length || result.contentSize || 0) >= 100;
+  if (!hasContent) return;
+
   const existing = urlFetchLog.get(key);
-  // Store blocked results too — prevents other endpoints from retrying a known-blocked URL
-  const isBlockedResult = !!result.error || !!result.blocked;
   const newSize = result.content?.length || result.contentSize || 0;
   const existingSize = existing?.result?.content?.length || existing?.result?.contentSize || 0;
-  const existingBlocked = !!existing?.result?.error || !!existing?.result?.blocked;
-  // Upgrade: blocked → content wins; content → bigger content wins; blocked → blocked keeps first
-  if (!existing || (existingBlocked && !isBlockedResult) || (!existingBlocked && !isBlockedResult && newSize > existingSize)) {
-    urlFetchLog.set(key, { result, endpoint, timestamp: Date.now() });
-  } else if (!existing && isBlockedResult) {
+  // Upgrade: bigger content wins
+  if (!existing || newSize > existingSize) {
     urlFetchLog.set(key, { result, endpoint, timestamp: Date.now() });
   }
   // Evict old entries
@@ -1599,10 +1614,6 @@ async function resilientGoto(page, url, waitUntil = 'domcontentloaded') {
 async function handleSessionNavigate(body) {
   const { sessionId = 's1', url, waitUntil = 'domcontentloaded', selector } = body;
   if (!url) throw new Error('Missing required field: url');
-
-  // BD Dataset scraper — if domain matches, return structured data instead of browsing
-  const scrapeResult = await tryBdScraper(url);
-  if (scrapeResult) return scrapeResult;
 
   // No cross-endpoint dedup for sessions — the bot needs interactive access to the page,
   // not just cached content. Dedup would skip session creation and break subsequent
@@ -2480,13 +2491,6 @@ async function handleNavigate(body) {
   const { url, waitUntil = 'domcontentloaded', selector, format = 'auto', mode = 'content' } = body;
   if (!url) throw new Error('Missing required field: url');
 
-  // BD Dataset scraper — if domain matches a supported scraper, get structured data
-  const scrapeResult = await tryBdScraper(url);
-  if (scrapeResult) {
-    logUrlFetch(url, '/navigate', scrapeResult);
-    return scrapeResult;
-  }
-
   // Site API shortcut — if domain has a known public API, use it instead of Playwright
   const apiMatch = matchSiteApi(url);
   if (apiMatch) {
@@ -2670,7 +2674,27 @@ async function handleNavigate(body) {
         || document.querySelectorAll('article').length > 0;
     });
     if ((content.length > NAVIGATE_SUMMARY_THRESHOLD || hasDataContent) && contentFormat === 'accessibility_tree') {
-      const extracted = await extractMarkdown(page, url, MAX_READ_CONTENT);
+      // Try Readability.js first (better main-content detection than CSS selector heuristics)
+      let extracted;
+      try {
+        const fullHtml = await page.content();
+        const { md, title: readabilityTitle } = htmlToMarkdown(fullHtml, pageUrl);
+        if (md.length >= 500) {
+          const truncated = md.length > MAX_READ_CONTENT;
+          extracted = {
+            title: readabilityTitle || title,
+            content: md.slice(0, MAX_READ_CONTENT),
+            originalSize: md.length,
+            contentSize: Math.min(md.length, MAX_READ_CONTENT),
+            truncated,
+          };
+        }
+      } catch { /* Readability failed — fall through */ }
+
+      // Fallback to browser-side extraction + Turndown
+      if (!extracted) {
+        extracted = await extractMarkdown(page, url, MAX_READ_CONTENT);
+      }
       if (extracted && extracted.contentSize >= 500) {
         const result = {
           title: extracted.title || title,
@@ -2740,6 +2764,18 @@ async function handleNavigate(body) {
       }
     }
 
+    // SSR data extraction — for thin-content pages, try extracting structured data
+    // from SSR hydration scripts (__NEXT_DATA__, __NUXT__, __remixContext, __APOLLO_STATE__)
+    let ssrData;
+    if (content.length < 2000) {
+      const rawHtml = await page.content();
+      const ssrContent = extractSSRData(rawHtml);
+      if (ssrContent && ssrContent.length > 200) {
+        ssrData = ssrContent.slice(0, MAX_TEXT_CONTENT);
+        console.log(`[ssr] /navigate extracted ${ssrData.length} chars of SSR data for ${url}`);
+      }
+    }
+
     // Extract structured items + links using shared helpers
     const items = await extractPageItems(page, pageUrl);
     const links = await extractPageLinks(page, pageUrl);
@@ -2771,11 +2807,14 @@ async function handleNavigate(body) {
       ...(links.length > 0 ? { links } : {}),
       ...(items.length > 0 ? { items: items } : {}),
       ...(apiData ? { apiData } : {}),
+      ...(ssrData ? { ssrData } : {}),
       hint: apiData
         ? 'Page is JS-heavy but API responses were captured with structured data. Use the `apiData` field for prices, ratings, and other dynamic content.'
-        : items.length > 0
-          ? 'Content extracted. Use item URLs directly with /proxy or /navigate. Do NOT re-open this page in a session.'
-          : 'Content extracted. Do NOT re-fetch this URL via /session/navigate or /read. Check `meta` for structured data.',
+        : ssrData
+          ? 'Page content was thin but structured SSR data was extracted. Use the `ssrData` field — it contains the raw page data from server-side rendering.'
+          : items.length > 0
+            ? 'Content extracted. Use item URLs directly with /proxy or /navigate. Do NOT re-open this page in a session.'
+            : 'Content extracted. Do NOT re-fetch this URL via /session/navigate or /read. Check `meta` for structured data.',
       ...(emptySuggestion ? { suggestion: emptySuggestion } : {}),
       meta: extractContentMeta(content),
     };
@@ -2974,8 +3013,8 @@ async function handleSearch(body) {
           content: preview.content,
           contentSize: preview.contentSize,
         };
-        // Log so dedup prevents re-fetching this URL
-        logUrlFetch(topUrl, '/search', { content: preview.content, title: preview.title });
+        // NOTE: Do NOT log in dedup cache — auto-read is a 6K preview.
+        // The bot may need the full 12K page via /read or /navigate.
       }
     } catch (err) {
       console.error(`[handleSearch] Auto-read top result failed: ${err.message}`);
@@ -3063,7 +3102,7 @@ async function extractMarkdown(page, url, maxChars = MAX_READ_CONTENT, selector 
     return cloned.innerHTML;
   }, { mainSelectors: MAIN_CONTENT_SELECTORS, stripSelectors: STRIP_SELECTORS, targetSelector: selector });
 
-  let content = turndown.turndown(mainHtml || '').replace(/\n{3,}/g, '\n\n').trim();
+  let content = cleanMarkdown(turndown.turndown(mainHtml || ''));
   const originalSize = content.length;
   let truncated = false;
   if (content.length > maxChars) { content = content.slice(0, maxChars); truncated = true; }
@@ -3075,12 +3114,12 @@ async function extractMarkdown(page, url, maxChars = MAX_READ_CONTENT, selector 
  * Used by /proxy HTML fallback and /batch extract helper.
  */
 function extractMarkdownFromHtml(html, maxChars = MAX_READ_CONTENT) {
-  let content = turndown.turndown(html || '').replace(/\n{3,}/g, '\n\n').trim();
+  const { md, title } = htmlToMarkdown(html, '');
+  let content = md;
   const originalSize = content.length;
   let truncated = false;
   if (content.length > maxChars) { content = content.slice(0, maxChars); truncated = true; }
-  const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
-  return { title: titleMatch ? titleMatch[1].trim() : '', content, originalSize, contentSize: content.length, truncated };
+  return { title, content, originalSize, contentSize: content.length, truncated };
 }
 
 /**
@@ -3255,31 +3294,7 @@ async function handleRead(body) {
     return { ...cached, hint: 'Cached result — you already fetched this URL. Use this data to answer. Do NOT fetch it again.' };
   }
 
-  // Primary: Jina Reader (high quality selector-based extraction)
-  const jinaOptions = {};
-  if (waitForSelector) jinaOptions.waitForSelector = waitForSelector;
-  if (cookies) jinaOptions.cookies = cookies;
-  if (selector || targetSelector) jinaOptions.targetSelector = selector || targetSelector;
-  const jina = await fetchJina(url, MAX_READ_CONTENT, jinaOptions);
-  if (jina && jina.contentSize >= 500) {
-    const result = {
-      title: jina.title,
-      url,
-      content: jina.content,
-      format: 'markdown',
-      originalSize: jina.originalSize,
-      contentSize: jina.contentSize,
-      ...(jina.truncated ? { truncated: true } : {}),
-      hint: 'Content extracted. Do NOT re-fetch this URL via /navigate or /session/navigate — you already have the content. Check `meta` for structured data (years, links, sections).',
-      meta: extractContentMeta(jina.content),
-    };
-    setCachedNavigate(cacheKey, result);
-    logUrlFetch(url, '/read', result);
-    return result;
-  }
-
-  // Fallback: Playwright + Turndown (local, handles JS-rendered pages)
-  console.log(`[/read] Jina failed for ${url}, falling back to Playwright + Turndown`);
+  // Primary: Playwright + Readability.js + Turndown (local, no external API dependency)
   const extractOptions = {};
   if (waitForSelector) extractOptions.waitForSelector = waitForSelector;
   if (selector) extractOptions.selector = selector;
@@ -3809,205 +3824,9 @@ async function handleBatch(body) {
   }
 }
 
-// ─── Bright Data Dataset Scraper ─────────────────────────────────────────────
-// Known dataset IDs for supported sites. The bot sends a site name,
-// we map it to the BD dataset_id and expected input format.
-const BD_SCRAPERS = {
-  zillow_search: {
-    dataset_id: 'gd_m71oxpvxwr113ehqg',
-    match: 'zillow.com',
-    match_path: ['/homes/', '/austin-', '/new-york-', '/los-angeles-', '/san-francisco-'],
-    description: 'Zillow search results',
-    input_hint: 'Provide {url} — full Zillow search URL with searchQueryState params',
-  },
-  zillow_property: {
-    dataset_id: 'gd_lfqkr8wm13ixtbd8f5',
-    match: 'zillow.com',
-    match_path: ['/homedetails/'],
-    description: 'Zillow single property',
-    input_hint: 'Provide {url} — Zillow property details URL',
-  },
-  // Booking scraper disabled — async only (>4min), too slow for real-time.
-  // Booking works via Direct Playwright + BD Web Unlocker fallback instead.
-};
+// BD Dataset Scraper removed — Easy Scraper was costing $20/day.
+// Zillow/Booking now handled via Direct Playwright + BD Web Unlocker fallback.
 
-/**
- * Auto-route a URL to BD Dataset API if it matches a known scraper.
- * Extracts search params from the URL and calls BD synchronously.
- * Returns structured result or null if no match / BD not configured.
- */
-async function tryBdScraper(url) {
-  if (!BRIGHT_DATA_SCRAPER_KEY) return null;
-
-  let parsed;
-  try { parsed = new URL(url); } catch { return null; }
-
-  const entry = Object.values(BD_SCRAPERS).find(s => {
-    if (!parsed.hostname.includes(s.match)) return false;
-    if (s.match_path) return s.match_path.some(p => parsed.pathname.includes(p));
-    return true;
-  });
-  if (!entry) return null;
-
-  // Build input — pass the full URL so BD can extract params
-  const input = { url };
-  console.log(`[scrape-auto] ${parsed.hostname} matched → dataset ${entry.dataset_id}`);
-
-  try {
-    const resp = await fetch(
-      `https://api.brightdata.com/datasets/v3/scrape?dataset_id=${encodeURIComponent(entry.dataset_id)}&format=json&include_errors=true`,
-      {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${BRIGHT_DATA_SCRAPER_KEY}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify([input]),
-      },
-    );
-
-    if (resp.status === 202) {
-      console.log(`[scrape-auto] Async (>60s), falling through to browser`);
-      return null; // Too slow, let the browser handle it
-    }
-
-    if (!resp.ok) {
-      console.log(`[scrape-auto] HTTP ${resp.status}, falling through`);
-      return null;
-    }
-
-    const records = await resp.json();
-    const arr = Array.isArray(records) ? records : [records];
-    if (!arr.length || (arr.length === 1 && arr[0]?.error)) {
-      console.log(`[scrape-auto] Empty/error result, falling through`);
-      return null;
-    }
-
-    // Format records as readable markdown for the bot
-    const lines = [];
-    for (const rec of arr.slice(0, 10)) {
-      const parts = [];
-      for (const [k, v] of Object.entries(rec)) {
-        if (v == null || k === 'input' || k === 'timestamp' || k === '__v') continue;
-        const val = typeof v === 'object' ? JSON.stringify(v) : String(v);
-        if (val.length > 300) continue; // Skip huge fields
-        parts.push(`**${k}**: ${val}`);
-      }
-      lines.push(parts.join(' | '));
-    }
-
-    const content = lines.join('\n\n---\n\n');
-    console.log(`[scrape-auto] Success: ${arr.length} records, ${content.length} chars`);
-
-    return {
-      title: `${entry.description} — ${arr.length} results`,
-      url,
-      content: content.slice(0, MAX_READ_CONTENT),
-      format: 'markdown',
-      records: arr.slice(0, 10),
-      count: arr.length,
-      brightData: true,
-      scraped: true,
-      hint: `Structured data from scrape API (${arr.length} records). This is authoritative — use it directly. Do NOT re-fetch or browse this URL.`,
-    };
-  } catch (e) {
-    console.log(`[scrape-auto] Error: ${e.message}, falling through`);
-    return null;
-  }
-}
-
-/**
- * POST /scrape — Structured data extraction via Bright Data Dataset API.
- *
- * Body: { site: "zillow"|"booking", input: { location: "...", ... } }
- *   OR: { dataset_id: "gd_xxx", input: { ... } }
- *
- * Returns structured JSON records directly from BD.
- */
-async function handleScrape(body) {
-  if (!BRIGHT_DATA_API_KEY) {
-    return { error: 'Scrape API not configured (no BRIGHT_DATA_API_KEY)' };
-  }
-
-  const { site, dataset_id: customId, input } = body;
-  let datasetId = customId;
-
-  if (!datasetId && site) {
-    const scraper = BD_SCRAPERS[site.toLowerCase()];
-    if (!scraper) {
-      return {
-        error: `Unknown site "${site}". Supported: ${Object.keys(BD_SCRAPERS).join(', ')}`,
-        available: Object.entries(BD_SCRAPERS).map(([k, v]) => ({
-          site: k,
-          description: v.description,
-          input_hint: v.input_hint,
-        })),
-      };
-    }
-    datasetId = scraper.dataset_id;
-  }
-
-  if (!datasetId) {
-    return {
-      error: 'Provide "site" (zillow, booking) or "dataset_id"',
-      available: Object.entries(BD_SCRAPERS).map(([k, v]) => ({
-        site: k,
-        description: v.description,
-        input_hint: v.input_hint,
-      })),
-    };
-  }
-
-  if (!input || typeof input !== 'object') {
-    return { error: 'Provide "input" object with scraper parameters' };
-  }
-
-  console.log(`[scrape] ${site || datasetId}: ${JSON.stringify(input).slice(0, 200)}`);
-
-  try {
-    const resp = await fetch(
-      `https://api.brightdata.com/datasets/v3/scrape?dataset_id=${encodeURIComponent(datasetId)}&format=json&include_errors=true`,
-      {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${BRIGHT_DATA_SCRAPER_KEY}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify([input]),
-      },
-    );
-
-    if (resp.status === 202) {
-      // Async — BD needs more time. Return snapshot ID for polling.
-      const data = await resp.json();
-      console.log(`[scrape] Async: snapshot=${data.snapshot_id}`);
-      return {
-        status: 'processing',
-        message: 'Request is being processed. Results will be available shortly.',
-        snapshot_id: data.snapshot_id,
-        hint: 'The scrape is taking longer than 60s. Tell the user the data is being fetched and respond with what you know.',
-      };
-    }
-
-    if (!resp.ok) {
-      const text = await resp.text();
-      console.log(`[scrape] HTTP ${resp.status}: ${text.slice(0, 200)}`);
-      return { error: `Scrape API error: HTTP ${resp.status}`, details: text.slice(0, 500) };
-    }
-
-    const records = await resp.json();
-    console.log(`[scrape] Success: ${Array.isArray(records) ? records.length : 1} records`);
-
-    return {
-      records: Array.isArray(records) ? records : [records],
-      count: Array.isArray(records) ? records.length : 1,
-      hint: 'Structured data from scrape API. Use this data directly — it is authoritative and up-to-date.',
-    };
-  } catch (e) {
-    console.log(`[scrape] Error: ${e.message}`);
-    return { error: `Scrape failed: ${e.message}` };
-  }
-}
 
 /** Route handler. */
 async function handleRequest(req, res) {
@@ -4136,7 +3955,7 @@ async function handleRequest(req, res) {
         result = await handleBatch(body);
         break;
       case '/scrape':
-        result = await handleScrape(body);
+        result = { error: '/scrape has been removed. Use /navigate or /search instead for Zillow and other sites.' };
         break;
       // Interactive session endpoints
       case '/session/navigate':
@@ -4172,7 +3991,7 @@ async function handleRequest(req, res) {
       default:
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({
-          error: `Unknown endpoint "${req.url}". Available: /navigate, /read, /search, /screenshot, /proxy, /scrape, /composio, /batch, /session/*. Do NOT invent endpoints.`,
+          error: `Unknown endpoint "${req.url}". Available: /navigate, /read, /search, /screenshot, /proxy, /composio, /batch, /session/*. Do NOT invent endpoints.`,
         }));
         return;
     }
