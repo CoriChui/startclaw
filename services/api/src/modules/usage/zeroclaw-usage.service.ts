@@ -2,7 +2,6 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { join } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
-import { execSync } from 'node:child_process';
 import type { AppConfig } from '../../config/configuration.js';
 
 export interface SessionTokenUsage {
@@ -133,21 +132,32 @@ export class ZeroClawUsageService {
    * poison future attempts. This runs alongside usage collection to keep
    * the memory database clean without requiring ZeroClaw code changes.
    */
-  purgeStaleMemories(deploymentId: string, maxAgeHours = 24): number {
+  async purgeStaleMemories(deploymentId: string, maxAgeHours = 24): Promise<number> {
     const dataDir = this.configService.get('zeroclaw.dataDir', { infer: true });
     const dbPath = join(dataDir, deploymentId, 'workspace', 'memory', 'brain.db');
 
     if (!existsSync(dbPath)) return 0;
 
     try {
-      const cutoff = new Date(Date.now() - maxAgeHours * 60 * 60 * 1000).toISOString();
-      const sql = `PRAGMA trusted_schema=ON; DELETE FROM memories WHERE category IN ('daily', 'conversation') AND created_at < '${cutoff}'; SELECT changes();`;
-      const result = execSync(`sqlite3 "${dbPath}" "${sql}"`, { encoding: 'utf-8' }).trim();
-      const purged = parseInt(result, 10) || 0;
-      if (purged > 0) {
-        this.logger.log(`Purged ${purged} stale memories for deployment ${deploymentId}`);
+      // Use better-sqlite3 directly instead of shelling out to sqlite3 CLI
+      // (sqlite3 binary is not installed in the API container)
+      const { default: Database } = await import('better-sqlite3');
+      const db = new Database(dbPath);
+      try {
+        const cutoff = new Date(Date.now() - maxAgeHours * 60 * 60 * 1000).toISOString();
+        const result = db
+          .prepare(
+            `DELETE FROM memories WHERE category IN ('daily', 'conversation') AND created_at < ?`,
+          )
+          .run(cutoff);
+        const purged = result.changes;
+        if (purged > 0) {
+          this.logger.log(`Purged ${purged} stale memories for deployment ${deploymentId}`);
+        }
+        return purged;
+      } finally {
+        db.close();
       }
-      return purged;
     } catch (error) {
       this.logger.warn(
         `Failed to purge memories for ${deploymentId}: ${error instanceof Error ? error.message : String(error)}`,
