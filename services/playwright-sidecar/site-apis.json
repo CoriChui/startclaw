@@ -562,6 +562,16 @@
       "method": "GET",
       "transform": "rss",
       "notes": "TechCrunch RSS feed. Returns XML with article titles, excerpts, authors, dates."
+    },
+    {
+      "domain": "maps.google.com",
+      "match": "google.com/maps",
+      "hint": "Google Maps cannot be browsed. Use the Places API instead: POST /proxy with url=https://maps.googleapis.com/maps/api/place/textsearch/json?query={query}&key={GOOGLE_MAPS_API_KEY} or use /search to find place details from review sites."
+    },
+    {
+      "domain": "instagram.com",
+      "match": "instagram.com",
+      "hint": "Instagram blocks automated access. Use /search to find Instagram profiles — search results include @handles, bio, and follower counts. Do NOT navigate to instagram.com directly."
     }
   ]
 }

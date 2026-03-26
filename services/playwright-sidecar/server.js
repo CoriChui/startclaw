@@ -3535,6 +3535,26 @@ async function handleProxy(body) {
 
 const COMPOSIO_BASE = 'https://backend.composio.dev';
 
+// Composio rate limiter — max 3 execute calls per 10 seconds per entity
+const composioRateLimit = new Map(); // entityId → { count, resetAt }
+const COMPOSIO_RATE_LIMIT = 3;
+const COMPOSIO_RATE_WINDOW_MS = 10_000;
+
+function checkComposioRateLimit(entityId) {
+  const now = Date.now();
+  const entry = composioRateLimit.get(entityId);
+  if (!entry || now > entry.resetAt) {
+    composioRateLimit.set(entityId, { count: 1, resetAt: now + COMPOSIO_RATE_WINDOW_MS });
+    return true;
+  }
+  if (entry.count >= COMPOSIO_RATE_LIMIT) {
+    const waitMs = entry.resetAt - now;
+    return waitMs; // return ms to wait
+  }
+  entry.count++;
+  return true;
+}
+
 async function composioFetch(path, method = 'GET', data = undefined) {
   const apiKey = process.env.COMPOSIO_API_KEY;
   if (!apiKey) throw new Error('COMPOSIO_API_KEY not set');
@@ -3633,6 +3653,16 @@ async function handleComposio(body) {
 
     case 'execute': {
       if (!name) throw new Error('Missing required field: name (action name from discover)');
+
+      // Rate limit execute calls to prevent Gmail-style bulk spam (85 parallel calls)
+      const rateCheck = checkComposioRateLimit(entityId);
+      if (rateCheck !== true) {
+        return {
+          error: `Rate limited — too many actions in a short period. Wait ${Math.ceil(rateCheck / 1000)}s and try again.`,
+          hint: 'Send actions one at a time with pauses between them. Do NOT fire multiple execute calls in parallel.',
+        };
+      }
+
       const resp = await composioFetch(`/api/v2/actions/${name}/execute`, 'POST', {
         entityId,
         appName: app,
