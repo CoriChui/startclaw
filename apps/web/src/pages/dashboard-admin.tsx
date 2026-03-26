@@ -223,10 +223,10 @@ function BotsTab() {
               <RefreshCcw className="mr-2 h-4 w-4" />
             )}
             {refreshAllMutation.isPending
-              ? `Refreshing...`
+              ? `Restarting...`
               : refreshAllMutation.isSuccess
-                ? `Refreshed ${refreshAllMutation.data?.refreshed ?? 0} bots`
-                : 'Refresh All Configs'}
+                ? `Restarted ${refreshAllMutation.data?.refreshed ?? 0} bots`
+                : 'Restart All Bots'}
           </Button>
         </div>
       </div>
