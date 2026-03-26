@@ -20,8 +20,8 @@ export class ScreenshotsController {
   @ApiResponse({ status: 200 })
   @ApiResponse({ status: 404 })
   serveScreenshot(@Param('filename') filename: string): StreamableFile {
-    // Only allow safe filenames: screenshot_<hex>.png
-    if (!/^screenshot_[a-f0-9]+\.png$/.test(filename)) {
+    // Only allow safe filenames: screenshot_<hex>.png or generated_<hex>.png
+    if (!/^(screenshot|generated)_[a-f0-9]+\.png$/.test(filename)) {
       throw new NotFoundException();
     }
 
