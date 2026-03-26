@@ -54,7 +54,12 @@ export function ChatMessage({ message }: { message: PlaygroundMessage }) {
             '[&_blockquote]:border-l-2 [&_blockquote]:border-primary/30 [&_blockquote]:pl-4 [&_blockquote]:text-muted-foreground',
           )}
         >
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={[remarkGfm]}>
+            {message.content.replace(
+              /\[IMAGE:[^\]]*\/screenshots\/([^\]]+)\]/g,
+              (_match, filename: string) => `![Generated image](/api/screenshots/${filename})`,
+            )}
+          </ReactMarkdown>
         </div>
       ) : null}
 
