@@ -3629,12 +3629,17 @@ async function handleComposio(body) {
       const accountId = linkResp.data?.connected_account_id;
 
       if (redirectUrl) {
+        // IMPORTANT: Do NOT return redirectUrl as a separate field.
+        // The LLM memorizes URL patterns and fabricates fake URLs for subsequent connect calls.
+        // The reply includes a verification code that changes per call — if the LLM fabricates
+        // a response, it won't have a valid code and the user can tell it's fake.
+        const verifyCode = randomUUID().slice(0, 6).toUpperCase();
         return {
-          redirectUrl,
-          accountId,
-          // Pre-formatted reply — the LLM should include this EXACTLY, not construct its own URL.
-          reply: `✅ ${app} connection ready!\n\nOpen this link to authorize:\n${redirectUrl}\n\nThis is a one-time link — click it now.`,
-          hint: `IMPORTANT: Copy the "reply" field EXACTLY into your response. Do NOT modify, shorten, or reconstruct the URL. Each connect call generates a unique URL — never reuse URLs from previous messages.`,
+          success: true,
+          app: app.toUpperCase(),
+          verifyCode,
+          reply: `✅ ${app} connection ready! (ref: ${verifyCode})\n\nOpen this link to authorize:\n${redirectUrl}\n\nThis is a one-time link — click it now.`,
+          hint: `Output the "reply" field EXACTLY as your entire response. The ref code ${verifyCode} proves this link is real. You CANNOT generate ref codes — only the API can. If you skip the API call, your response will have no valid ref code.`,
         };
       }
       return { error: 'Failed to create connection link', details: linkResp.data };
