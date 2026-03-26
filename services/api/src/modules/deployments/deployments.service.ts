@@ -876,25 +876,65 @@ export class DeploymentsService {
   /** Read cron jobs from a running container via ZeroClaw HTTP API. */
   private async readCronJobsFromContainer(
     deploymentId: string,
-    containerId: string,
+    _containerId: string,
   ): Promise<CronJobDto[]> {
+    // Read directly from ZeroClaw's cron SQLite DB on the shared volume.
+    // This is more reliable than the gateway API which doesn't return all fields.
     try {
-      const jobs = await this.gatewayService.listCronJobs(deploymentId);
-      return jobs.map((job) => ({
-        jobId: job.id,
-        name: job.name,
-        enabled: job.enabled,
-        schedule: {
-          kind: (job.schedule?.['kind'] as 'cron' | 'every') ?? 'cron',
-          expr: job.schedule?.['expr'] as string | undefined,
-          everyMs: job.schedule?.['everyMs'] as number | undefined,
-          tz: job.schedule?.['tz'] as string | undefined,
-        },
-        message: job.message,
-      }));
+      const volumePath = this.ensureVolumePath(deploymentId);
+      const dbPath = join(volumePath, 'workspace', 'cron', 'jobs.db');
+      if (!existsSync(dbPath)) return [];
+
+      const Database = (await import('better-sqlite3')).default;
+      const db = new Database(dbPath, { readonly: true });
+      try {
+        const rows = db.prepare('SELECT * FROM cron_jobs').all() as Array<{
+          id: string;
+          name: string | null;
+          expression: string;
+          schedule: string | null;
+          job_type: string;
+          prompt: string | null;
+          command: string;
+          enabled: number;
+          delivery: string | null;
+        }>;
+
+        return rows.map((row) => {
+          // Parse the schedule JSON if present, otherwise derive from expression
+          let schedule: CronJobDto['schedule'];
+          if (row.schedule) {
+            try {
+              const parsed = JSON.parse(row.schedule) as Record<string, unknown>;
+              const cron = parsed.Cron as Record<string, unknown> | undefined;
+              const every = parsed.Every as Record<string, unknown> | undefined;
+              schedule = {
+                kind: every ? 'every' : 'cron',
+                expr: (cron?.expr as string | undefined) ?? row.expression,
+                everyMs: every?.interval_ms as number | undefined,
+                tz: cron?.tz as string | undefined,
+              };
+            } catch {
+              schedule = { kind: 'cron', expr: row.expression };
+            }
+          } else {
+            schedule = { kind: 'cron', expr: row.expression };
+          }
+
+          return {
+            jobId: row.id,
+            name: row.name ?? row.id,
+            enabled: row.enabled === 1,
+            schedule,
+            message: row.prompt ?? row.command,
+          };
+        });
+      } finally {
+        db.close();
+      }
     } catch (error) {
       this.logger.warn(
-        `Failed to read cron jobs from container ${containerId}: ${error instanceof Error ? error.message : String(error)}`,
+        `Failed to read cron jobs from volume for ${deploymentId}: ${error instanceof Error ? error.message : String(error)}`,
       );
       return [];
     }

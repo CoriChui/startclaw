@@ -116,7 +116,7 @@ export class ZeroClawConfigService {
       api_key: apiKey,
       default_provider: provider,
       default_model: model,
-      default_temperature: isMoonshotModel ? 0.6 : 0.5,
+      default_temperature: isMoonshotModel ? 0.6 : 0.3,
       gateway: {
         host: '0.0.0.0',
         port: 42617,
@@ -139,17 +139,15 @@ export class ZeroClawConfigService {
     // Composio: no native tool — bot uses sidecar /proxy to call Composio API
     // (truncation prevents 500KB+ payloads from blowing up context)
 
-    // Optional: Brave web search
-    const braveApiKey = this.configService.get('zeroclaw.braveApiKey', { infer: true });
-    if (braveApiKey) {
-      config['web_search'] = { enabled: true, provider: 'brave', brave_api_key: braveApiKey };
-    }
+    // Web search disabled — bot uses sidecar /search endpoint (SearXNG → Brave fallback).
+    // Having both enabled causes double API calls with the same key → rate limits.
+    config['web_search'] = { enabled: false };
 
     // Agent settings: control iteration and context limits.
     // System prompt ~1.7K tokens. Session interactions ~150-250 tokens per tool result
     // (summary-first + diff mode). Stateless /navigate still up to 3K tokens.
     // Budget: 1.7K sys + 20 history × ~800 avg + 15 iters × 3K = ~63K << 200K.
-    config['agent'] = { max_tool_iterations: 20, max_history_messages: 20, compact_context: true };
+    config['agent'] = { max_tool_iterations: 15, max_history_messages: 20, compact_context: true };
 
     // Skills: "full" inlines skill instructions in system prompt so the model doesn't
     // waste iterations discovering skills. open_skills require git — disabled.
@@ -176,20 +174,29 @@ export class ZeroClawConfigService {
       max_actions_per_hour: 100,
       max_cost_per_day_cents: 1000,
       non_cli_excluded_tools: [
-        'model_routing_config', // self-config tool for power users (1.1K tokens)
-        'proxy_config', // HTTP proxy settings, not needed on managed infra (514 tokens)
+        // Dev/power-user tools — not needed on managed platform
+        'model_routing_config', // self-config for model routing rules (1.1K tokens)
+        'model_switch', // runtime model switching — platform controls the model (200 tokens)
+        'proxy_config', // HTTP proxy settings, managed infra (514 tokens)
         'git_operations', // no git repo in bot container (491 tokens)
         'content_search', // no codebase to search (532 tokens)
         'glob_search', // no codebase to search (80 tokens)
         'file_edit', // file_write covers it (207 tokens)
-        'browser', // replaced by http_request → sidecar (1.2K tokens)
-        'browser_open', // replaced by http_request → sidecar (105 tokens)
-        'screenshot', // desktop screenshot useless in headless container (155 tokens)
-        'image_info', // niche, not needed (149 tokens)
+        'backup', // platform manages bot data lifecycle (200 tokens)
+        // Browser tools — replaced by http_request → sidecar
+        'browser', // (1.2K tokens)
+        'browser_open', // (105 tokens)
+        'screenshot', // desktop screenshot, headless container (155 tokens)
+        'image_info', // image metadata, niche (149 tokens)
+        // Redundant/unnecessary
+        'schedule', // duplicates cron_* with no channel delivery (350 tokens)
+        'calculator', // Haiku does math inline; 25-function enum bloats schema (500 tokens)
+        'canvas', // no web canvas in Telegram/Discord (250 tokens)
+        'llm_task', // spawns extra LLM calls, unnecessary cost (250 tokens)
         'pushover', // push notifications, handled by channel messaging (244 tokens)
-        'web_search', // replaced by http_request → sidecar /proxy for real-time data (310 tokens)
-        'web_search_tool', // alias for web_search — some models see this name instead
-        // 'composio' and 'shell' are intentionally ALLOWED — users need Composio for Gmail, Slack, etc.
+        // web_search and web_search_tool disabled via [web_search] enabled=false
+        // All searches go through sidecar /search endpoint
+        // 'composio' and 'shell' are intentionally ALLOWED — users need Composio for integrations
         // and shell for workspace scripts. The sidecar handles browsing via http_request.
       ],
     };
@@ -202,7 +209,7 @@ export class ZeroClawConfigService {
         default_provider: 'groq',
         api_key: groqApiKey,
         model: 'whisper-large-v3-turbo',
-        max_duration_secs: 120,
+        max_duration_secs: 86400, // 24h — effectively no limit (Groq caps at 25MB file size)
       };
     }
 
@@ -385,6 +392,7 @@ Response: JSON data. Respond immediately.
 \`POST /navigate\` — \`{"url": "...", "mode": "content"}\` JS-rendered page.
 \`POST /proxy\` — \`{"url": "...", "method": "GET"}\` API/JSON calls.
 \`POST /screenshot\` — \`{"url": "..."}\` PNG screenshot. Only when user asks.
+\`POST /image-generate\` — \`{"prompt": "..."}\` Generate an image from text. Optional: \`{"aspectRatio": "16:9"}\`. Returns file path — include it as \`[IMAGE:/zeroclaw-data/workspace/screenshots/<filename>]\` in your reply.
 
 **Session (interactive):** All need \`{"sessionId": "s1", ...}\`
 \`/session/navigate\` — open URL, get content + clickable \`[eN]\` refs
@@ -461,13 +469,15 @@ ${screenshotInstructions}
           '',
           'Workflow — ALWAYS follow this order:',
           '1. `accounts` — list connected apps: `POST .../accounts`',
-          '2. `connect` — connect new app: `POST .../connect/{app}` → share the `redirectUrl` with the user',
+          '2. `connect` — connect new app: `POST .../connect/{app}` → **share the `redirectUrl` as a clickable link in your reply**. NEVER curl/fetch/open the URL yourself — the user must click it in their browser. The link is one-time use and expires in minutes.',
           '3. `discover` — list available actions for an app: `POST .../discover/{app}` → returns action names',
           '4. `execute` — run an action: `POST .../execute/{app}` with `{"name": "ACTION_NAME_FROM_DISCOVER", "input": {...}}`',
           '',
           'CRITICAL: NEVER guess action names. ALWAYS call `discover` first to get the exact action names, then use those names in `execute`. Action names look like `GMAIL_CREATE_EMAIL_DRAFT`, not `send_email`.',
           '',
           'When user says "connect to [app]": call `accounts` first to check if already connected (status=ACTIVE). If active, say "Already connected!" and skip. Only call `connect` if no active connection exists.',
+          '',
+          'CRITICAL: NEVER guess or construct `connect.composio.dev` URLs. Each URL contains a unique token that only the API can generate. Always call the API endpoint — fabricated URLs will be blocked.',
         ].join('\n'),
       );
     }
@@ -495,7 +505,7 @@ ${screenshotInstructions}
         'Brief intro on first message or after /new: "Hey! I can browse the web, connect your apps, schedule tasks, and answer questions. What do you need?"',
         '',
         '## Web Browsing',
-        'Browse via the playwright-browser skill. Each tool call ~7s. Budget: 3-8 calls. Hard limit: 10.',
+        'Browse via the playwright-browser skill. Each tool call ~7s. Budget: 3-5 calls. Hard limit: 8.',
         '',
         '### Endpoint Priority (ALWAYS follow this order)',
         '1. Public API → `/proxy` (fastest, 1-2 calls) — use for any site with a known API',
@@ -507,6 +517,8 @@ ${screenshotInstructions}
         '**CRITICAL: For sites you have NOT successfully accessed before, ALWAYS start with `/search`. NEVER go to `/navigate` or `/session` first.** Search gives you working URLs and often the answer itself.',
         '',
         'Key rules:',
+        '- **Respond with what you have after 3-5 tool calls.** If you have data for 3+ items from search snippets, compile and respond. Do NOT navigate individual product/listing pages to get "perfect" data — search snippets usually have prices, ratings, and descriptions already.',
+        '- **Never navigate e-commerce sites** (Amazon, Etsy, eBay, Walmart) — they block bots and return garbage. Use `/search` snippets instead.',
         '- Once you have the data, respond immediately. Partial data > exhausting iterations.',
         '- Use URLs from `items`/`links` directly. No sessions needed for clicking links.',
         '- Read the `hint` field in every response. Follow its instructions.',
@@ -522,8 +534,12 @@ ${screenshotInstructions}
         '3. If all browsing fails, give the user a direct pre-filled URL they can open themselves.',
         'NEVER retry the same blocked approach — escalate to the next option immediately.',
         '',
-        '## CRITICAL: Live Data — ALWAYS search or fetch before answering',
-        'Your training data is STALE. For ANY factual question — company info, people, events, products, prices, weather, trending content, latest versions, live scores, exchange rates, news, or anything that could have a definitive source — you MUST use `/search` or `/proxy` to fetch live data. NEVER answer factual questions from memory alone. If the user asks "find info about X" or "tell me about X", SEARCH FIRST, then answer with citations.',
+        '## Important: Search before answering factual questions',
+        'Your training data may be outdated or incomplete. For questions about real-world facts — companies, people, places, restaurants, salaries, prices, products, reviews, courses, news, events, weather — always use `/search` or `/proxy` first to get current information.',
+        '',
+        'You can answer without searching for: greetings, follow-ups on data already fetched, math, translations, code, creative writing, and questions about your capabilities.',
+        '',
+        'When in doubt, search first — accurate data is always better than a guess.',
         '',
         'Call format: `http_request` with `POST http://playwright:3100/proxy` and body `{"url": "<api-url>", "method": "GET"}`',
         '',

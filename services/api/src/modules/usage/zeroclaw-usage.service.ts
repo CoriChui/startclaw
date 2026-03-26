@@ -9,7 +9,9 @@ export interface SessionTokenUsage {
   inputTokens: number;
   outputTokens: number;
   cachedInputTokens: number;
+  cacheWriteTokens: number;
   webRequests: number;
+  imageGenerations: number;
 }
 
 interface TraceEntry {
@@ -19,6 +21,7 @@ interface TraceEntry {
     input_tokens?: number;
     output_tokens?: number;
     cached_input_tokens?: number;
+    cache_write_tokens?: number;
     tool?: string;
     arguments?: string;
   };
@@ -57,7 +60,9 @@ export class ZeroClawUsageService {
       let inputTokens = 0;
       let outputTokens = 0;
       let cachedInputTokens = 0;
+      let cacheWriteTokens = 0;
       let webRequests = 0;
+      let imageGenerations = 0;
       let latestTimestamp: string | null = null;
 
       for (const line of lines) {
@@ -75,12 +80,15 @@ export class ZeroClawUsageService {
           inputTokens += entry.payload.input_tokens ?? 0;
           outputTokens += entry.payload.output_tokens ?? 0;
           cachedInputTokens += entry.payload.cached_input_tokens ?? 0;
+          cacheWriteTokens += entry.payload.cache_write_tokens ?? 0;
         }
 
-        // Count web requests (http_request calls to Jina/playwright for web reading)
+        // Count web requests and image generations from http_request tool calls
         if (entry.event_type === 'tool_call_start' && entry.payload?.tool === 'http_request') {
           const args = entry.payload.arguments ?? '';
-          if (args.includes('playwright') || args.includes('jina') || args.includes('/read')) {
+          if (args.includes('/image-generate')) {
+            imageGenerations++;
+          } else if (args.includes('playwright') || args.includes('/read')) {
             webRequests++;
           }
         }
@@ -99,9 +107,17 @@ export class ZeroClawUsageService {
       // Advance the watermark without returning a delta to prevent double-billing.
       if (isFirstRead) return null;
 
-      if (inputTokens === 0 && outputTokens === 0 && webRequests === 0) return null;
+      if (inputTokens === 0 && outputTokens === 0 && webRequests === 0 && imageGenerations === 0)
+        return null;
 
-      return { inputTokens, outputTokens, cachedInputTokens, webRequests };
+      return {
+        inputTokens,
+        outputTokens,
+        cachedInputTokens,
+        cacheWriteTokens,
+        webRequests,
+        imageGenerations,
+      };
     } catch (error) {
       this.logger.warn(
         `Failed to read usage from ${tracePath}: ${error instanceof Error ? error.message : String(error)}`,

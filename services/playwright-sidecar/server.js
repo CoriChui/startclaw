@@ -241,7 +241,7 @@ const BRIGHT_DATA_API_KEY = process.env.BRIGHT_DATA_API_KEY || '';
  * Bright Data Web Unlocker — second tier for blocked pages (direct browser fails → Bright Data).
  * Handles Cloudflare Managed Challenges, PerimeterX, DataDome, and other advanced anti-bot systems.
  * Requests markdown format first (BD renders + extracts), falls back to raw HTML + Turndown.
- * Pay-per-success ($3/1K requests).
+ * Pay-per-success ($1.50/1K requests).
  */
 /**
  * Extract structured data from SSR hydration scripts.
@@ -1136,7 +1136,6 @@ const MAX_TEXT_CONTENT = 12_000;
 
 /** Max content size for /read endpoint. */
 const MAX_READ_CONTENT = 12_000;
-const JINA_TIMEOUT_MS = 10_000;
 /**
  * Clean extracted text: decode HTML entities, strip residual tags,
  * collapse whitespace, remove common boilerplate patterns.
@@ -2987,18 +2986,29 @@ async function handleSearch(body) {
 
   let searchResult = null;
 
-  // Try Brave Search first
-  try {
-    const braveResult = await searchWithBrave(query, num);
-    if (braveResult && braveResult.count > 0) {
-      searchResult = braveResult;
+  // Try SearXNG first (free, self-hosted, no rate limits)
+  if (SEARXNG_URL) {
+    try {
+      searchResult = await searchWithSearXNG(query, num);
+    } catch (err) {
+      console.error(`[handleSearch] SearXNG failed for "${query}": ${err.message}`);
     }
-  } catch (err) {
-    console.error(`[handleSearch] Brave failed for "${query}": ${err.message}`);
+  }
+
+  // Fallback to Brave Search
+  if (!searchResult) {
+    try {
+      const braveResult = await searchWithBrave(query, num);
+      if (braveResult && braveResult.count > 0) {
+        searchResult = braveResult;
+      }
+    } catch (err) {
+      console.error(`[handleSearch] Brave failed for "${query}": ${err.message}`);
+    }
   }
 
   if (!searchResult) {
-    return { error: 'Search failed. Ensure BRAVE_API_KEY is set.', query };
+    return { error: 'Search failed. Ensure SEARXNG_URL or BRAVE_API_KEY is set.', query };
   }
 
   // Auto-read the top result so the bot doesn't need a second call
@@ -3143,58 +3153,6 @@ function extractContentMeta(content) {
 }
 
 /**
- * Fetch clean markdown from a URL via Jina Reader API.
- * Returns { title, content, originalSize, contentSize, truncated } or null on failure.
- */
-async function fetchJina(url, maxChars = MAX_READ_CONTENT, options = {}) {
-  const jinaUrl = `https://r.jina.ai/${url}`;
-  const jinaHeaders = {
-    'Accept': 'application/json',
-    'User-Agent': DEFAULT_USER_AGENT,
-    'X-Return-Format': 'markdown',
-    'X-Target-Selector': 'main,article,[role="main"],#content,#main-content',
-    'X-Remove-Selector': 'nav,.sidebar,.toc,.ad,.ads,.advertisement,.social-share,.cookie-banner,footer,header,[role="navigation"],[role="banner"],[role="complementary"]',
-    'X-Retain-Images': 'none',
-    'X-Retain-Links': 'text',
-  };
-  if (options.waitForSelector) jinaHeaders['X-Wait-For-Selector'] = options.waitForSelector;
-  if (options.cookies) jinaHeaders['X-Set-Cookie'] = options.cookies;
-  if (options.targetSelector) jinaHeaders['X-Target-Selector'] = options.targetSelector;
-  const apiKey = process.env.JINA_API_KEY;
-  if (apiKey) jinaHeaders['Authorization'] = `Bearer ${apiKey}`;
-
-  try {
-    const response = await new Promise((resolve, reject) => {
-      const req = https.request(jinaUrl, { method: 'GET', headers: jinaHeaders, timeout: JINA_TIMEOUT_MS }, (res) => {
-        const chunks = [];
-        res.on('data', (chunk) => chunks.push(chunk));
-        res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf-8') }));
-      });
-      req.on('error', reject);
-      req.on('timeout', () => { req.destroy(); reject(new Error('Jina Reader request timeout (10s)')); });
-      req.end();
-    });
-    if (response.status !== 200) return null;
-
-    let rawContent, title;
-    try {
-      const parsed = JSON.parse(response.body);
-      rawContent = parsed.data?.content || '';
-      title = parsed.data?.title || url;
-    } catch { rawContent = response.body; title = url; }
-
-    const originalSize = rawContent.length;
-    let content = rawContent.replace(/\n{3,}/g, '\n\n').trim();
-    const truncated = content.length > maxChars;
-    if (truncated) content = content.slice(0, maxChars);
-    return { title, content, originalSize, contentSize: content.length, truncated };
-  } catch (err) {
-    console.error(`[fetchJina] ${url}: ${err.message}`);
-    return null;
-  }
-}
-
-/**
  * Fetch a URL with Playwright, then extract clean markdown with Turndown.
  * Optional `selector` targets a specific CSS selector instead of auto-detecting main content.
  */
@@ -3221,6 +3179,29 @@ async function fetchAndExtract(url, maxChars = MAX_READ_CONTENT, options = {}) {
  * Web search via Brave Search API.
  * Returns { query, results: [{ rank, title, url, snippet }], count }.
  */
+const SEARXNG_URL = process.env.SEARXNG_URL || ''; // e.g. http://searxng:8888
+
+async function searchWithSearXNG(query, num = 5) {
+  if (!SEARXNG_URL) return null;
+
+  const searchUrl = `${SEARXNG_URL}/search?q=${encodeURIComponent(query)}&format=json&categories=general&language=auto&pageno=1`;
+  const resp = await fetch(searchUrl, {
+    headers: { 'Accept': 'application/json' },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+
+  if (!resp.ok) return null;
+
+  const data = await resp.json();
+  const results = (data.results || []).slice(0, num).map((r, i) => ({
+    rank: i + 1,
+    title: r.title || '',
+    url: r.url || '',
+    snippet: (r.content || '').slice(0, 300),
+  }));
+  return { query, results, count: results.length };
+}
+
 async function searchWithBrave(query, num = 5) {
   const apiKey = process.env.BRAVE_API_KEY;
   if (!apiKey) return null;
@@ -3631,7 +3612,9 @@ async function handleComposio(body) {
         return {
           redirectUrl,
           accountId,
-          hint: `IMPORTANT: This is a UNIQUE one-time link for ${app.toUpperCase()} (not any other app). Include EXACTLY this URL in your reply: ${redirectUrl} — do NOT reuse links from previous messages. Each app gets a DIFFERENT link. Wrap in code block to prevent Telegram preview.`,
+          // Pre-formatted reply — the LLM should include this EXACTLY, not construct its own URL.
+          reply: `✅ ${app} connection ready!\n\nOpen this link to authorize:\n${redirectUrl}\n\nThis is a one-time link — click it now.`,
+          hint: `IMPORTANT: Copy the "reply" field EXACTLY into your response. Do NOT modify, shorten, or reconstruct the URL. Each connect call generates a unique URL — never reuse URLs from previous messages.`,
         };
       }
       return { error: 'Failed to create connection link', details: linkResp.data };
@@ -3828,6 +3811,91 @@ async function handleBatch(body) {
 // Zillow/Booking now handled via Direct Playwright + BD Web Unlocker fallback.
 
 
+// ─── Image Generation via Gemini / Imagen API ──────────────────────────────
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
+const IMAGE_MODEL = process.env.IMAGE_MODEL || 'imagen-4.0-generate-001';
+
+async function handleImageGenerate(body) {
+  const { prompt, aspectRatio = '1:1' } = body;
+  if (!prompt) throw new Error('Missing required field: prompt');
+  if (!GEMINI_API_KEY) {
+    return { error: 'Image generation not configured (no GEMINI_API_KEY)' };
+  }
+
+  console.log(`[image-generate] prompt="${prompt.slice(0, 80)}" model=${IMAGE_MODEL}`);
+
+  try {
+    const isImagen = IMAGE_MODEL.startsWith('imagen');
+    let imageBase64;
+
+    if (isImagen) {
+      // Imagen API — uses predict endpoint
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${IMAGE_MODEL}:predict?key=${GEMINI_API_KEY}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            instances: [{ prompt }],
+            parameters: { sampleCount: 1, aspectRatio },
+          }),
+          signal: AbortSignal.timeout(30000),
+        },
+      );
+      if (!resp.ok) {
+        const text = await resp.text();
+        console.log(`[image-generate] Imagen API error: ${resp.status} ${text.slice(0, 200)}`);
+        return { error: `Image generation failed: ${resp.status}`, details: text.slice(0, 300) };
+      }
+      const data = await resp.json();
+      imageBase64 = data.predictions?.[0]?.bytesBase64Encoded;
+    } else {
+      // Gemini native image generation — uses generateContent endpoint
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${IMAGE_MODEL}:generateContent?key=${GEMINI_API_KEY}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { responseModalities: ['IMAGE', 'TEXT'] },
+          }),
+          signal: AbortSignal.timeout(30000),
+        },
+      );
+      if (!resp.ok) {
+        const text = await resp.text();
+        console.log(`[image-generate] Gemini API error: ${resp.status} ${text.slice(0, 200)}`);
+        return { error: `Image generation failed: ${resp.status}`, details: text.slice(0, 300) };
+      }
+      const data = await resp.json();
+      const parts = data.candidates?.[0]?.content?.parts || [];
+      const imagePart = parts.find(p => p.inlineData?.mimeType?.startsWith('image/'));
+      imageBase64 = imagePart?.inlineData?.data;
+    }
+
+    if (!imageBase64) {
+      return { error: 'No image returned by the API. The prompt may have been blocked by safety filters.' };
+    }
+
+    // Save to shared screenshots volume
+    const filename = `generated_${randomUUID().slice(0, 8)}.png`;
+    const filepath = join(SCREENSHOTS_DIR, filename);
+    await writeFile(filepath, Buffer.from(imageBase64, 'base64'));
+
+    console.log(`[image-generate] Saved ${filepath} (${Math.round(imageBase64.length * 0.75 / 1024)}KB)`);
+
+    return {
+      file: `/screenshots/${filename}`,
+      prompt,
+      hint: 'Image generated. Include the file path in your reply using [IMAGE:/zeroclaw-data/workspace/screenshots/' + filename + '] so the user can see it.',
+    };
+  } catch (e) {
+    console.log(`[image-generate] Error: ${e.message}`);
+    return { error: `Image generation failed: ${e.message}` };
+  }
+}
+
 /** Route handler. */
 async function handleRequest(req, res) {
   // CORS preflight
@@ -3954,8 +4022,8 @@ async function handleRequest(req, res) {
       case '/batch':
         result = await handleBatch(body);
         break;
-      case '/scrape':
-        result = { error: '/scrape has been removed. Use /navigate or /search instead for Zillow and other sites.' };
+      case '/image-generate':
+        result = await handleImageGenerate(body);
         break;
       // Interactive session endpoints
       case '/session/navigate':
@@ -3991,7 +4059,7 @@ async function handleRequest(req, res) {
       default:
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({
-          error: `Unknown endpoint "${req.url}". Available: /navigate, /read, /search, /screenshot, /proxy, /composio, /batch, /session/*. Do NOT invent endpoints.`,
+          error: `Unknown endpoint "${req.url}". Available: /navigate, /read, /search, /screenshot, /proxy, /image-generate, /composio, /batch, /session/*. Do NOT invent endpoints.`,
         }));
         return;
     }

@@ -32,12 +32,13 @@ services:
       - CONCURRENT=${PLAYWRIGHT_CONCURRENT:-5}
       - PAGE_TIMEOUT_MS=30000
       - PLAYWRIGHT_SIDECAR_TOKEN=${PLAYWRIGHT_SIDECAR_TOKEN:-}
-      - JINA_API_KEY=${JINA_API_KEY:-}
+      - SEARXNG_URL=${SEARXNG_URL:-http://searxng:8080}
       - BRAVE_API_KEY=${BRAVE_API_KEY:-}
       - RESIDENTIAL_PROXY_URL=${RESIDENTIAL_PROXY_URL:-}
       - BRIGHT_DATA_API_KEY=${BRIGHT_DATA_API_KEY:-}
-      - BRIGHT_DATA_SCRAPER_KEY=${BRIGHT_DATA_SCRAPER_KEY:-}
       - COMPOSIO_API_KEY=${COMPOSIO_API_KEY:-}
+      - GEMINI_API_KEY=${GOOGLE_AI_API_KEY:-}
+      - IMAGE_MODEL=${IMAGE_MODEL:-imagen-4.0-generate-001}
     ports:
       - '3100:3100'
     mem_limit: 2g
@@ -53,6 +54,23 @@ services:
       timeout: 10s
       retries: 3
       start_period: 15s
+
+  # ── SearXNG (free self-hosted search engine) ──────────────────
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    environment:
+      - SEARXNG_BASE_URL=http://searxng:8080
+    ports:
+      - '8888:8080'
+    networks:
+      - zeroclaw-internal
+    healthcheck:
+      test: ['CMD', 'wget', '--spider', '-q', 'http://localhost:8080/healthz']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   # ── API (production only — run via "turbo dev" for local dev) ──
   #

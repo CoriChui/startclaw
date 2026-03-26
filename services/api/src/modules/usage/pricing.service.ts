@@ -11,13 +11,16 @@ export const WARNING_THRESHOLD = 0.8;
 /** Markup applied on top of raw token costs (e.g. 0.10 = 10%). Covers OpenRouter margin + profit. */
 export const COST_MARKUP = 0.1;
 
-/** Flat per-request cost for Jina API calls (web reading, search), estimated average. */
-export const JINA_COST_PER_REQUEST_USD = 0.001;
+/** Flat per-request cost for sidecar web requests (browsing, search), estimated average. */
+export const WEB_REQUEST_COST_USD = 0.001;
+
+/** Flat per-image cost for Imagen 4 Fast API calls. */
+export const IMAGE_COST_PER_REQUEST_USD = 0.02;
 
 /**
  * Conservative per-1M-token fallback rates used when a model has no pricing record.
- * Based on the most expensive model in our catalog (Claude Haiku 4.5: $0.80/$4.00)
- * with a 2x safety margin to prevent under-billing unknown models.
+ * Based on the most expensive model in our catalog (Claude Haiku 4.5: $1.00/$5.00)
+ * with a 1.6x safety margin to prevent under-billing unknown models.
  */
 export const FALLBACK_RATES = {
   inputPer1M: 1.6,
@@ -69,14 +72,15 @@ export class PricingService {
     return Array.from(cache.values());
   }
 
-  /** Calculate the cost in USD for a given number of tokens, including markup and Jina costs. */
+  /** Calculate the cost in USD for a given number of tokens, including markup, web request, and image costs. */
   async calculateCost(
     modelId: string,
     inputTokens: number,
     outputTokens: number,
     cacheReadTokens = 0,
     cacheWriteTokens = 0,
-    jinaRequests = 0,
+    webRequests = 0,
+    imageGenerations = 0,
   ): Promise<number> {
     const pricing = await this.getModelPricing(modelId);
 
@@ -106,8 +110,9 @@ export class PricingService {
     const cacheReadCost = (cacheReadTokens / 1_000_000) * cacheReadRate;
     const cacheWriteCost = (cacheWriteTokens / 1_000_000) * cacheWriteRate;
     const tokenCost = inputCost + outputCost + cacheReadCost + cacheWriteCost;
-    const jinaCost = jinaRequests * JINA_COST_PER_REQUEST_USD;
-    return (tokenCost + jinaCost) * (1 + COST_MARKUP);
+    const webCost = webRequests * WEB_REQUEST_COST_USD;
+    const imageCost = imageGenerations * IMAGE_COST_PER_REQUEST_USD;
+    return (tokenCost + webCost + imageCost) * (1 + COST_MARKUP);
   }
 
   /**

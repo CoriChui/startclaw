@@ -72,9 +72,14 @@ export class UsageService {
     // fall back to provider mean ratio estimates otherwise.
     let effectiveInputTokens: number;
     let cacheReadTokens: number;
-    if (delta.cachedInputTokens > 0) {
+    let cacheWriteTokens: number;
+    if (delta.cachedInputTokens > 0 || delta.cacheWriteTokens > 0) {
       cacheReadTokens = delta.cachedInputTokens;
-      effectiveInputTokens = Math.max(0, delta.inputTokens - delta.cachedInputTokens);
+      cacheWriteTokens = delta.cacheWriteTokens;
+      effectiveInputTokens = Math.max(
+        0,
+        delta.inputTokens - delta.cachedInputTokens - delta.cacheWriteTokens,
+      );
     } else {
       const estimated = await this.pricingService.estimateCacheTokens(
         deployment.model,
@@ -82,7 +87,12 @@ export class UsageService {
       );
       effectiveInputTokens = estimated.effectiveInputTokens;
       cacheReadTokens = estimated.estimatedCacheReadTokens;
+      cacheWriteTokens = 0;
     }
+
+    // Sanity check: cached tokens can never exceed total input tokens.
+    // Prevents phantom cache accumulation from estimation errors.
+    cacheReadTokens = Math.min(cacheReadTokens, delta.inputTokens);
 
     // Get last recorded cumulative totals so we can store updated cumulative values
     const lastRecord = await this.prisma.usageRecord.findFirst({
@@ -99,8 +109,9 @@ export class UsageService {
       effectiveInputTokens,
       delta.outputTokens,
       cacheReadTokens,
-      0,
+      cacheWriteTokens,
       delta.webRequests,
+      delta.imageGenerations,
     );
 
     await this.prisma.usageRecord.create({
