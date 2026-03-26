@@ -127,6 +127,8 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       # Bind mount for bot data — must match the host path used by bot containers
       - /var/lib/startclaw/bots:/var/lib/startclaw/bots
+      # Shared screenshots volume — sidecar writes, API serves via /api/screenshots
+      - /var/lib/startclaw/screenshots:/var/lib/startclaw/screenshots:ro
     networks:
       - startclaw-internal
       - zeroclaw-internal # required to reach bot containers (bot_<id>:42617) for cron, health, chat
