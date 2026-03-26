@@ -27,7 +27,7 @@ import { Button } from '@/components/ui/button';
 import { useModels, useTemplates, useCreateCheckoutSession } from '@/lib/hooks/use-deployments';
 import { ApiClientError, deploymentsApi, whatsappApi } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
-import { CONVERSION_LABELS } from '@/lib/tracking';
+import { CONVERSION_LABELS, trackOnboardingFunnel } from '@/lib/tracking';
 
 /* ─── env / constants ─── */
 
@@ -221,7 +221,7 @@ export function DeployForm({
   } = useForm<DeployFormValues>({
     resolver: zodResolver(deployFormSchema),
     defaultValues: {
-      botName: defaultValuesProp?.botName ?? '',
+      botName: defaultValuesProp?.botName ?? 'Johnny',
       platform: defaultValuesProp?.platform ?? 'telegram',
       platformToken: defaultValuesProp?.platformToken ?? '',
       slackAppToken: '',
@@ -256,6 +256,40 @@ export function DeployForm({
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   }, [step]);
+
+  /* ── Funnel tracking refs (stable references for effects) ── */
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const platformRef = useRef(selectedPlatform);
+  platformRef.current = selectedPlatform;
+
+  /* ── Funnel tracking: step viewed ── */
+  useEffect(() => {
+    trackOnboardingFunnel('step_viewed', step, {
+      mode: modeRef.current,
+      ...(step === 0 ? { platform: platformRef.current } : {}),
+    });
+  }, [step]);
+
+  /* ── Funnel tracking: step abandoned on unmount / page leave ── */
+  useEffect(() => {
+    function handleBeforeUnload() {
+      if (!submittingRef.current && stepRef.current < totalSteps) {
+        trackOnboardingFunnel('step_abandoned', stepRef.current, {
+          mode: modeRef.current,
+          platform: platformRef.current,
+        });
+      }
+    }
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      if (!submittingRef.current) {
+        trackOnboardingFunnel('step_abandoned', stepRef.current, { mode: modeRef.current });
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!EMBEDDED_SIGNUP_ENABLED) return;
@@ -353,6 +387,8 @@ export function DeployForm({
     setSubmitError(null);
     setIsSubmitting(true);
 
+    trackOnboardingFunnel('step_completed', 2, { mode, platform: payload.platform });
+
     if (mode === 'onboarding' && onOnboardingSubmit) {
       try {
         await onOnboardingSubmit(payload);
@@ -404,6 +440,7 @@ export function DeployForm({
     if (step === 0) {
       const valid = await trigger(['botName', 'platform']);
       if (!valid || !botName.trim()) return;
+      trackOnboardingFunnel('step_completed', 0, { mode, platform: selectedPlatform });
       setStep(1);
     } else if (step === 1) {
       const fields: (keyof DeployFormValues)[] = ['platformToken'];
@@ -412,6 +449,7 @@ export function DeployForm({
       if (selectedPlatform === 'telegram') fields.push('ownerChatId');
       const valid = await trigger(fields);
       if (!valid) return;
+      trackOnboardingFunnel('step_completed', 1, { mode, platform: selectedPlatform });
       setStep(2);
     }
   }

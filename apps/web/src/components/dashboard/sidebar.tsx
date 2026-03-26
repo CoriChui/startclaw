@@ -1,7 +1,6 @@
 import { Link, useLocation } from 'react-router-dom';
 import { Bot, BookOpen, Shield, LogOut } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
-import { authApi } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { ThemeToggle } from '@/components/dashboard/theme-toggle';
@@ -14,16 +13,11 @@ const baseNavItems = [
 
 export function Sidebar() {
   const { pathname } = useLocation();
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, logout } = useAuth();
 
   const navItems = isAdmin
     ? [...baseNavItems, { icon: Shield, label: 'Admin', href: '/dashboard/admin' }]
     : baseNavItems;
-
-  function handleSignOut() {
-    void authApi.logout().catch(() => {});
-    window.location.href = '/login';
-  }
 
   function isActive(href: string) {
     if (href === '/dashboard')
@@ -67,7 +61,7 @@ export function Sidebar() {
             <p className="truncate text-xs text-muted-foreground">{user?.email}</p>
           </div>
           <ThemeToggle />
-          <Button variant="ghost" size="icon" className="shrink-0" onClick={handleSignOut}>
+          <Button variant="ghost" size="icon" className="shrink-0" onClick={logout}>
             <LogOut className="h-4 w-4" />
             <span className="sr-only">Sign out</span>
           </Button>

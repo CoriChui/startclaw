@@ -61,6 +61,44 @@ export function identifyUser(email: string, userId: string, name?: string | null
   }
 }
 
+/* ─── Onboarding funnel tracking ─── */
+
+/** Step names for the deploy/onboarding funnel. */
+export const ONBOARDING_STEPS = ['platform_and_name', 'connect_token', 'instructions'] as const;
+export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
+
+/**
+ * Fire a GA4 event when the user views, completes, or abandons an onboarding step.
+ * Also fires a Meta Pixel custom event for funnel analysis.
+ */
+export function trackOnboardingFunnel(
+  action: 'step_viewed' | 'step_completed' | 'step_abandoned',
+  stepIndex: number,
+  metadata?: Record<string, string | number | boolean>,
+): void {
+  if (!analyticsEnabled) return;
+
+  const stepName = ONBOARDING_STEPS[stepIndex] ?? `step_${stepIndex}`;
+  const params = {
+    send_to: GA4_ID,
+    step_index: stepIndex,
+    step_name: stepName,
+    ...metadata,
+  };
+
+  if (typeof gtag === 'function') {
+    gtag('event', `onboarding_${action}`, params);
+  }
+
+  if (typeof fbq === 'function') {
+    fbq('trackCustom', `Onboarding_${action}`, {
+      step_index: stepIndex,
+      step_name: stepName,
+      ...metadata,
+    });
+  }
+}
+
 /** Clear tracking identity on logout. */
 export function clearUserData(): void {
   if (!analyticsEnabled) return;

@@ -76,6 +76,7 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     setUser(null);
     clearUserData();
+    queryClient.clear();
     await authApi.logout().catch(() => {});
   }, []);
 
