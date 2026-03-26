@@ -62,7 +62,7 @@ export class UsageService {
 
     // Purge stale daily/conversation memories (older than 24h) to prevent
     // "site X is blocked" memories from poisoning future tool call decisions.
-    this.zeroClawUsageService.purgeStaleMemories(deployment.id);
+    await this.zeroClawUsageService.purgeStaleMemories(deployment.id);
 
     // Read only NEW token usage since last collection (delta-based, not cumulative)
     const delta = this.zeroClawUsageService.readUsageDelta(deployment.id);
