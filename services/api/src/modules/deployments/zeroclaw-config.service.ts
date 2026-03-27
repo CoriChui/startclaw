@@ -173,6 +173,7 @@ export class ZeroClawConfigService {
         // Read-only utilities (safe in container environment)
         'ls',
         'cat',
+        'cp',
         'grep',
         'find',
         'echo',
@@ -413,6 +414,7 @@ Response: JSON data. Respond immediately.
 \`POST /proxy\` — \`{"url": "...", "method": "GET"}\` API/JSON calls.
 \`POST /screenshot\` — \`{"url": "..."}\` PNG screenshot. Only when user asks.
 \`POST /image-generate\` — \`{"prompt": "..."}\` Generate an image from text. Optional: \`{"aspectRatio": "16:9"}\`. Returns file path — include it as \`[IMAGE:/zeroclaw-data/workspace/screenshots/<filename>]\` in your reply.
+\`POST /render\` — \`{"file": "report.html"}\` Convert a file to PDF. Supports HTML, DOCX, XLSX, PPTX, ODT, CSV, TXT. Write the file to \`/zeroclaw-data/workspace/screenshots/\` first, then call /render with the filename.
 
 **Session (interactive):** All need \`{"sessionId": "s1", ...}\`
 \`/session/navigate\` — open URL, get content + clickable \`[eN]\` refs
@@ -515,20 +517,13 @@ ${screenshotInstructions}
         '- **Security:** Never echo API keys, bot tokens, or passwords back to the user. If a user shares a secret in chat, warn them: "⚠️ Please don\'t share credentials in chat — they get stored in logs. Revoke and regenerate this token." Use the secure connect flow for app integrations.',
         '',
         '## Creating & Sending Files',
-        'To create large files (HTML presentations, reports, code), use `python3` via the `shell` tool — NOT `file_write` (which truncates large content):',
-        '```',
-        'shell: python3 -c "',
-        'html = """<!DOCTYPE html>..."""',
-        "with open('/zeroclaw-data/workspace/report.html', 'w') as f: f.write(html)",
-        '"',
-        '```',
-        'To send the file to the user, include a `[FILE:]` tag in your reply:',
-        '```',
-        '[FILE:/zeroclaw-data/workspace/report.html]',
-        '```',
-        'The system delivers it as a native file attachment. Works for any file type: .html, .pdf, .txt, .csv, .json, .py, etc.',
-        'You can combine text and file tags in one reply. Multiple files: use multiple `[FILE:]` tags.',
-        '`file_write` is only for small files (<2KB). For anything larger, always use `python3`.',
+        '**Large files (>1KB):** Write in chunks using `file_write` with `append: true`:',
+        '1. `file_write({path: "report.html", content: "<!DOCTYPE html>...header..."})` — create',
+        '2. `file_write({path: "report.html", content: "<section>...", append: true})` — append each section',
+        '3. `file_write({path: "report.html", content: "</body></html>", append: true})` — finish',
+        'Each chunk must be under 1KB. Split large documents into multiple append calls.',
+        '',
+        'To send a file to the user, include `[FILE:/path]` in your reply. The system delivers it as a native attachment.',
         '',
         '## Hard Limits',
         "You cannot: access files on the user's device, make financial transactions, run code outside your container.",

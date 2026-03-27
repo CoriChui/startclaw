@@ -34,8 +34,9 @@ import { chromium } from 'patchright';
 import { FingerprintGenerator } from 'fingerprint-generator';
 import { FingerprintInjector } from 'fingerprint-injector';
 import { writeFile, readFile, mkdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { join, basename } from 'node:path';
 import vm from 'node:vm';
 import https from 'node:https';
 import TurndownService from 'turndown';
@@ -3873,6 +3874,107 @@ async function handleBatch(body) {
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
 const IMAGE_MODEL = process.env.IMAGE_MODEL || 'imagen-4.0-generate-001';
 
+// ─── Render: convert any document to PDF via Gotenberg ──────────────────────
+// Supports: HTML, DOCX, XLSX, PPTX, ODT, ODS, CSV, RTF, TXT → PDF
+// Bot writes file to shared /screenshots volume, then calls this endpoint.
+// Gotenberg uses Chromium for HTML and LibreOffice for Office formats.
+
+const GOTENBERG_URL = process.env.GOTENBERG_URL || 'http://gotenberg:3000';
+
+async function handleRender(body) {
+  const { file, format = 'pdf' } = body;
+  if (!file) throw new Error('Missing required field: file (filename in /screenshots/)');
+
+  const inputPath = join('/screenshots', basename(file));
+  if (!existsSync(inputPath)) {
+    throw new Error(`File not found: ${basename(file)}. Write it to /zeroclaw-data/workspace/screenshots/ first.`);
+  }
+
+  const ext = basename(file).split('.').pop()?.toLowerCase() || '';
+  const isHtml = ['html', 'htm'].includes(ext);
+  const outName = `generated_${randomUUID().replace(/-/g, '').slice(0, 12)}.pdf`;
+  const outPath = join('/screenshots', outName);
+
+  console.log(`[render] ${basename(file)} → ${outName} (${ext} → pdf via Gotenberg)`);
+
+  // Build multipart form for Gotenberg API
+  let fileBytes = require('fs').readFileSync(inputPath);
+  const boundary = `----FormBoundary${randomUUID().replace(/-/g, '')}`;
+
+  // Gotenberg routes: /forms/chromium/convert/html for HTML, /forms/libreoffice/convert for Office
+  const route = isHtml
+    ? '/forms/chromium/convert/html'
+    : '/forms/libreoffice/convert';
+
+  // For HTML: inject print styles directly into the HTML to force all slides/sections visible.
+  // Sending a separate CSS file doesn't work — Gotenberg doesn't auto-link it.
+  if (isHtml) {
+    let html = fileBytes.toString('utf-8');
+    const printStyles = `<style>
+      @media print, screen {
+        .slide, [class*="slide"], section, .page, [class*="section"] {
+          display: block !important; visibility: visible !important; opacity: 1 !important;
+          position: relative !important; transform: none !important;
+          page-break-inside: avoid; page-break-after: always;
+        }
+        .controls, .slide-number, nav, button, [class*="control"] { display: none !important; }
+        body, html { overflow: visible !important; height: auto !important; }
+      }
+    </style>`;
+    // Inject before </head> or at start of <body>
+    if (html.includes('</head>')) {
+      html = html.replace('</head>', `${printStyles}</head>`);
+    } else {
+      html = printStyles + html;
+    }
+    fileBytes = Buffer.from(html, 'utf-8');
+  }
+
+  // Gotenberg Chromium route requires filename "index.html"
+  const uploadFilename = isHtml ? 'index.html' : basename(file);
+
+  // Build multipart body
+  const parts = [];
+  parts.push(`--${boundary}\r\nContent-Disposition: form-data; name="files"; filename="${uploadFilename}"\r\nContent-Type: application/octet-stream\r\n\r\n`);
+  const bodyParts = [Buffer.from(parts[0]), fileBytes, Buffer.from('\r\n')];
+
+  if (isHtml) {
+    // Chromium-specific options
+    const marginPart = `--${boundary}\r\nContent-Disposition: form-data; name="marginTop"\r\n\r\n0.5\r\n`;
+    const marginBPart = `--${boundary}\r\nContent-Disposition: form-data; name="marginBottom"\r\n\r\n0.5\r\n`;
+    const bgPart = `--${boundary}\r\nContent-Disposition: form-data; name="printBackground"\r\n\r\ntrue\r\n`;
+    bodyParts.push(Buffer.from(marginPart + marginBPart + bgPart));
+  }
+
+  bodyParts.push(Buffer.from(`--${boundary}--\r\n`));
+  const multipartBody = Buffer.concat(bodyParts);
+
+  const resp = await fetch(`${GOTENBERG_URL}${route}`, {
+    method: 'POST',
+    headers: { 'Content-Type': `multipart/form-data; boundary=${boundary}` },
+    body: multipartBody,
+    signal: AbortSignal.timeout(60000),
+  });
+
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => '');
+    console.log(`[render] Gotenberg error: ${resp.status} ${errText.slice(0, 200)}`);
+    throw new Error(`Document conversion failed (${resp.status}): ${errText.slice(0, 200)}`);
+  }
+
+  const pdfBuffer = Buffer.from(await resp.arrayBuffer());
+  require('fs').writeFileSync(outPath, pdfBuffer);
+
+  console.log(`[render] OK: ${outName} (${pdfBuffer.length} bytes)`);
+
+  return {
+    file: `/screenshots/${outName}`,
+    format: 'pdf',
+    size: pdfBuffer.length,
+    hint: `Converted to PDF. Send to user with:\n[FILE:/zeroclaw-data/workspace/screenshots/${outName}]`,
+  };
+}
+
 async function handleImageGenerate(body) {
   const { prompt, aspectRatio = '1:1' } = body;
   if (!prompt) throw new Error('Missing required field: prompt');
@@ -4094,6 +4196,9 @@ async function handleRequest(req, res) {
         break;
       case '/image-generate':
         result = await handleImageGenerate(body);
+        break;
+      case '/render':
+        result = await handleRender(body);
         break;
       // Interactive session endpoints
       case '/session/navigate':

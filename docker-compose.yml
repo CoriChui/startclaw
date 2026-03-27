@@ -72,14 +72,25 @@ services:
       retries: 3
       start_period: 10s
 
-  # ── API (production only — run via "turbo dev" for local dev) ──
-  #
-  # Usage:
-  #   docker compose --profile production up -d
-  #
-  # Migrations must be run separately before first start:
-  #   docker compose --profile production run --rm api \
-  #     node_modules/.bin/prisma migrate deploy --schema services/api/prisma/schema.prisma
+  # ── Gotenberg (document conversion: HTML/DOCX/XLSX/PPTX → PDF) ──
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    restart: unless-stopped
+    command:
+      - 'gotenberg'
+      - '--api-timeout=60s'
+      - '--libreoffice-restart-after=10'
+    mem_limit: 1g
+    cpus: 0.5
+    networks:
+      - zeroclaw-internal
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://localhost:3000/health']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
   # ── Portainer (production only) ──────────────────────────────
   #
   # Usage:

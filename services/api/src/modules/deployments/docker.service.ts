@@ -36,8 +36,9 @@ export class DockerService {
 
     const bindPath = `${resolve(options.dataDir, options.deploymentId)}:/zeroclaw-data`;
     const screenshotsDir = resolve(options.dataDir, '..', 'screenshots');
-    // Mount inside workspace so channel adapters' workspace-path validation allows attachments
-    const screenshotsBind = `${screenshotsDir}:/zeroclaw-data/workspace/screenshots:ro`;
+    // Mount inside workspace so channel adapters' workspace-path validation allows attachments.
+    // Read-write so bots can write HTML files for /render (sidecar HTML→PDF conversion).
+    const screenshotsBind = `${screenshotsDir}:/zeroclaw-data/workspace/screenshots`;
 
     // Docker only allows one network at creation time; connect additional networks after start.
     const container = await this.docker.createContainer({
