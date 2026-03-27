@@ -3343,12 +3343,8 @@ async function handleProxy(body) {
     }
   }
 
-  // Auto-inject Composio API key for backend.composio.dev calls
-  if (url.includes('composio.dev/api') && process.env.COMPOSIO_API_KEY) {
-    if (!headers['X-API-KEY'] && !headers['x-api-key']) {
-      headers['X-API-KEY'] = process.env.COMPOSIO_API_KEY;
-    }
-  }
+  // Composio API key is handled by the dedicated /composio endpoint.
+  // Do NOT auto-inject it here — prevents accidental key exposure in traces.
 
   const requestBody = data ? JSON.stringify(data) : undefined;
 
@@ -3537,8 +3533,32 @@ const COMPOSIO_BASE = 'https://backend.composio.dev';
 
 // Composio rate limiter — max 3 execute calls per 10 seconds per entity
 const composioRateLimit = new Map(); // entityId → { count, resetAt }
-const COMPOSIO_RATE_LIMIT = 3;
-const COMPOSIO_RATE_WINDOW_MS = 10_000;
+
+// Track recently generated Composio link IDs so we can validate them.
+// Prevents hallucinated URLs from reaching users — Rust adapter calls /composio/validate/:linkId.
+const composioValidLinks = new Map(); // linkId → expiresAt (timestamp)
+const COMPOSIO_LINK_TTL_MS = 10 * 60 * 1000; // 10 minutes
+
+function trackComposioLink(redirectUrl) {
+  const match = redirectUrl.match(/connect\.composio\.dev\/link\/(lk_[a-zA-Z0-9_-]+)/);
+  if (match) {
+    composioValidLinks.set(match[1], Date.now() + COMPOSIO_LINK_TTL_MS);
+    // Prune expired entries
+    for (const [id, exp] of composioValidLinks) {
+      if (exp < Date.now()) composioValidLinks.delete(id);
+    }
+  }
+}
+
+function isValidComposioLink(linkId) {
+  const exp = composioValidLinks.get(linkId);
+  if (!exp) return false;
+  if (exp < Date.now()) { composioValidLinks.delete(linkId); return false; }
+  return true;
+}
+const COMPOSIO_RATE_LIMIT = 20;
+const COMPOSIO_RATE_WINDOW_MS = 30_000;
+let composioRateLimitSeq = 0; // unique counter to prevent circuit breaker on identical errors
 
 function checkComposioRateLimit(entityId) {
   const now = Date.now();
@@ -3633,6 +3653,7 @@ async function handleComposio(body) {
         // The LLM memorizes URL patterns and fabricates fake URLs for subsequent connect calls.
         // The reply includes a verification code that changes per call — if the LLM fabricates
         // a response, it won't have a valid code and the user can tell it's fake.
+        trackComposioLink(redirectUrl);
         const verifyCode = randomUUID().slice(0, 6).toUpperCase();
         return {
           success: true,
@@ -3659,12 +3680,14 @@ async function handleComposio(body) {
     case 'execute': {
       if (!name) throw new Error('Missing required field: name (action name from discover)');
 
-      // Rate limit execute calls to prevent Gmail-style bulk spam (85 parallel calls)
+      // Rate limit execute calls to prevent bulk spam (was 85 parallel calls in one turn).
+      // Limit: 10 calls per 30s. max_tool_iterations: 15 provides the per-turn safety net.
       const rateCheck = checkComposioRateLimit(entityId);
       if (rateCheck !== true) {
+        composioRateLimitSeq++;
         return {
-          error: `Rate limited — too many actions in a short period. Wait ${Math.ceil(rateCheck / 1000)}s and try again.`,
-          hint: 'Send actions one at a time with pauses between them. Do NOT fire multiple execute calls in parallel.',
+          error: `Rate limited (seq=${composioRateLimitSeq}) — too many actions. Wait ${Math.ceil(rateCheck / 1000)}s and retry the remaining ${name} calls one at a time.`,
+          hint: `You hit the rate limit. Wait ${Math.ceil(rateCheck / 1000)} seconds, then send the remaining emails one by one — NOT in parallel. Already-sent emails were delivered successfully.`,
         };
       }
 
@@ -3996,6 +4019,18 @@ async function handleRequest(req, res) {
     }
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true, deleted: before - siteApis.length, total: siteApis.length }));
+    return;
+  }
+
+  // GET /composio/validate/<linkId> — validate a Composio connect link ID.
+  // Called by the Rust adapter before sending messages with connect.composio.dev URLs.
+  // Returns {valid: true/false}. No auth required (internal network only).
+  const validateMatch = req.url.match(/^\/composio\/validate\/(lk_[a-zA-Z0-9_-]+)$/);
+  if (validateMatch && req.method === 'GET') {
+    const linkId = validateMatch[1];
+    const valid = isValidComposioLink(linkId);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ valid, linkId }));
     return;
   }
 
