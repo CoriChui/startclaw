@@ -8,7 +8,7 @@ import { DeploymentsService } from '../deployments/deployments.service.js';
 import { UsageService } from './usage.service.js';
 import { UsageResponseDto, UsageHistoryItemDto } from './dto/usage-response.dto.js';
 import { ConversationStatsDto } from './dto/conversation-stats.dto.js';
-import { parseConversationStats } from './session-parser.js';
+import { PrismaService } from '../../prisma/prisma.service.js';
 
 @ApiTags('usage')
 @ApiBearerAuth()
@@ -18,6 +18,7 @@ export class UsageController {
   constructor(
     private readonly usageService: UsageService,
     private readonly deploymentsService: DeploymentsService,
+    private readonly prisma: PrismaService,
   ) {}
 
   @Get(':id/usage')
@@ -48,20 +49,37 @@ export class UsageController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: User,
   ): Promise<ApiResponseDto<ConversationStatsDto>> {
-    const deployment = await this.deploymentsService.findOneByUser(user.id, id);
+    await this.deploymentsService.findOneByUser(user.id, id);
 
-    const stats = deployment.volumePath ? parseConversationStats(deployment.volumePath) : null;
+    // Query persistent session_turns table (survives container restarts)
+    const [totalTurns, uniqueUsers, lastTurn] = await Promise.all([
+      this.prisma.sessionTurn.count({ where: { deploymentId: id } }),
+      this.prisma.sessionTurn
+        .groupBy({ by: ['sender'], where: { deploymentId: id } })
+        .then((groups) => groups.length),
+      this.prisma.sessionTurn.findFirst({
+        where: { deploymentId: id },
+        orderBy: { timestamp: 'desc' },
+        select: { timestamp: true },
+      }),
+    ]);
 
-    return ApiResponseDto.ok(
-      stats ?? {
-        totalMessages: 0,
-        userMessages: 0,
-        assistantMessages: 0,
-        uniqueUsers: 0,
-        sessions: 0,
-        lastActiveAt: null,
-      },
-    );
+    // Count distinct calendar days as sessions
+    const sessionRows = await this.prisma.$queryRaw<{ cnt: bigint }[]>`
+      SELECT COUNT(DISTINCT DATE(timestamp)) AS cnt
+      FROM session_turns
+      WHERE deployment_id = ${id}
+    `;
+    const sessions = Number(sessionRows[0]?.cnt ?? 0);
+
+    return ApiResponseDto.ok({
+      totalMessages: totalTurns * 2, // each turn = user message + assistant response
+      userMessages: totalTurns,
+      assistantMessages: totalTurns,
+      uniqueUsers: Math.max(uniqueUsers, totalTurns > 0 ? 1 : 0),
+      sessions,
+      lastActiveAt: lastTurn?.timestamp?.toISOString() ?? null,
+    });
   }
 
   @Get(':id/usage/history')

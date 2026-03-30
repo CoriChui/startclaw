@@ -54,6 +54,9 @@ export interface AppConfig {
     openrouterApiKey: string;
     anthropicApiKey: string;
     moonshotApiKey: string;
+    minimaxApiKey: string;
+    openaiApiKey: string;
+    googleAiApiKey: string;
     playwrightSidecarToken: string;
     playwrightSidecarUrl: string;
     groqApiKey: string;
@@ -130,6 +133,9 @@ export const configuration = (): AppConfig => {
       openrouterApiKey: env.OPENROUTER_API_KEY ?? '',
       anthropicApiKey: env.ANTHROPIC_API_KEY ?? '',
       moonshotApiKey: env.MOONSHOT_API_KEY ?? '',
+      minimaxApiKey: env.MINIMAX_API_KEY ?? '',
+      openaiApiKey: env.OPENAI_API_KEY ?? '',
+      googleAiApiKey: env.GOOGLE_AI_API_KEY ?? '',
       playwrightSidecarToken: env.PLAYWRIGHT_SIDECAR_TOKEN ?? '',
       playwrightSidecarUrl: env.PLAYWRIGHT_SIDECAR_URL ?? 'http://playwright:3100',
       groqApiKey: env.GROQ_API_KEY ?? '',

@@ -24,6 +24,9 @@ export const ApiEnvSchema = z.object({
   OPENROUTER_API_KEY: z.string().optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
   MOONSHOT_API_KEY: z.string().optional(),
+  MINIMAX_API_KEY: z.string().optional(),
+  OPENAI_API_KEY: z.string().optional(),
+  GOOGLE_AI_API_KEY: z.string().optional(),
   GROQ_API_KEY: z.string().optional(),
   PLAYGROUND_ENABLED: z.string().optional(),
 
