@@ -364,10 +364,10 @@ export const whatsappApi = {
 };
 
 export const adminApi = {
-  listDeployments(offset = 0, limit = 50): Promise<AdminDeploymentResponse[]> {
-    return apiClient<AdminDeploymentResponse[]>(
-      `/admin/deployments?offset=${offset}&limit=${limit}`,
-    );
+  listDeployments(offset = 0, limit = 50, search = ''): Promise<AdminDeploymentResponse[]> {
+    const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+    if (search.trim()) params.set('search', search.trim());
+    return apiClient<AdminDeploymentResponse[]>(`/admin/deployments?${params}`);
   },
   restartDeployment(id: string): Promise<void> {
     return apiClient<void>(`/admin/deployments/${id}/restart`, { method: 'POST' });
@@ -383,8 +383,10 @@ export const adminApi = {
       method: 'POST',
     });
   },
-  listUsers(offset = 0, limit = 20): Promise<PaginatedResponse<AdminUserResponse[]>> {
-    return apiClientPaginated<AdminUserResponse[]>(`/admin/users?offset=${offset}&limit=${limit}`);
+  listUsers(offset = 0, limit = 20, search = ''): Promise<PaginatedResponse<AdminUserResponse[]>> {
+    const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+    if (search.trim()) params.set('search', search.trim());
+    return apiClientPaginated<AdminUserResponse[]>(`/admin/users?${params}`);
   },
   setBonusCredits(deploymentId: string, bonusLimitUsd: number): Promise<{ bonusLimitUsd: number }> {
     return apiClient<{ bonusLimitUsd: number }>(

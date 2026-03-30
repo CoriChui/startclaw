@@ -13,7 +13,7 @@ import {
   ChevronRight,
   Search,
 } from 'lucide-react';
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useDeferredValue } from 'react';
 import type { AdminUserResponse } from '@startclaw/shared';
 import { DashboardHeader } from '@/components/dashboard/dashboard-header';
 import { useAuth } from '@/lib/auth-context';
@@ -162,7 +162,10 @@ export default function AdminPage() {
 }
 
 function BotsTab() {
-  const { data: deployments, isLoading } = useAdminDeployments();
+  const [botSearch, setBotSearch] = useState('');
+  const [runningOnly, setRunningOnly] = useState(false);
+  const deferredBotSearch = useDeferredValue(botSearch);
+  const { data: deployments, isLoading } = useAdminDeployments(deferredBotSearch);
   const restartMutation = useAdminRestartDeployment();
   const stopMutation = useAdminStopDeployment();
   const deleteMutation = useAdminDeleteDeployment();
@@ -170,24 +173,12 @@ function BotsTab() {
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const [botSearch, setBotSearch] = useState('');
-  const [runningOnly, setRunningOnly] = useState(false);
-
   const filtered = useMemo(() => {
     if (!deployments) return [];
     let list = deployments;
-    if (botSearch.trim()) {
-      const q = botSearch.trim().toLowerCase();
-      list = list.filter(
-        (d) =>
-          d.botName.toLowerCase().includes(q) ||
-          d.ownerEmail.toLowerCase().includes(q) ||
-          (d.ownerName && d.ownerName.toLowerCase().includes(q)),
-      );
-    }
     if (runningOnly) list = list.filter((d) => d.status === 'RUNNING');
     return list;
-  }, [deployments, botSearch, runningOnly]);
+  }, [deployments, runningOnly]);
 
   const { paged, page, setPage, total, totalPages } = usePagination(filtered);
 
@@ -440,24 +431,17 @@ function BotUsageCell({ deploymentId }: { deploymentId: string }) {
 function UsersTab() {
   const [searchQuery, setSearchQuery] = useState('');
   const [botsOnly, setBotsOnly] = useState(false);
-  const { data: result, isLoading } = useAdminUsers(0, 10000);
+  const deferredSearch = useDeferredValue(searchQuery);
+  const { data: result, isLoading } = useAdminUsers(0, 100, deferredSearch);
   const allUsers = result?.data ?? [];
   const userTotal = result?.pagination.total ?? 0;
 
   const filteredAndSorted = useMemo(() => {
     let users = allUsers;
 
-    // Filter: only users with bots
+    // Filter: only users with bots (client-side, not worth a backend param)
     if (botsOnly) {
       users = users.filter((u) => u.deployments.length > 0);
-    }
-
-    // Filter by search query (case-insensitive match on email or name)
-    if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
-      users = users.filter(
-        (u) => u.email.toLowerCase().includes(q) || (u.name && u.name.toLowerCase().includes(q)),
-      );
     }
 
     // Sort: users with bots first, then users without bots
@@ -466,7 +450,7 @@ function UsersTab() {
       const bHasBots = b.deployments.length > 0 ? 0 : 1;
       return aHasBots - bHasBots;
     });
-  }, [allUsers, searchQuery, botsOnly]);
+  }, [allUsers, botsOnly]);
 
   const {
     paged: pagedUsers,
@@ -726,7 +710,24 @@ function UserRow({
 function SiteApisTab() {
   const { data, isLoading } = useAdminSiteApis();
   const deleteMutation = useAdminDeleteSiteApi();
-  const apis = (data as { apis: Record<string, unknown>[] } | undefined)?.apis ?? [];
+  const [apiSearch, setApiSearch] = useState('');
+  const allApis = (data as { apis: Record<string, unknown>[] } | undefined)?.apis ?? [];
+  const apis = useMemo(() => {
+    if (!apiSearch.trim()) return allApis;
+    const q = apiSearch.trim().toLowerCase();
+    return allApis.filter(
+      (a) =>
+        String(a.domain ?? '')
+          .toLowerCase()
+          .includes(q) ||
+        String(a.match ?? '')
+          .toLowerCase()
+          .includes(q) ||
+        String(a.note ?? a.hint ?? '')
+          .toLowerCase()
+          .includes(q),
+    );
+  }, [allApis, apiSearch]);
   const {
     paged: pagedApis,
     page: apiPage,
@@ -749,6 +750,16 @@ function SiteApisTab() {
         <p className="mt-1 text-sm text-muted-foreground">
           APIs that bypass Playwright — sidecar routes matching domains to these APIs automatically.
         </p>
+        <div className="relative mt-3 max-w-sm">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <input
+            type="text"
+            placeholder="Search APIs..."
+            value={apiSearch}
+            onChange={(e) => setApiSearch(e.target.value)}
+            className="h-9 w-full rounded-md border bg-background pl-9 pr-3 text-sm outline-none focus:ring-1 focus:ring-ring"
+          />
+        </div>
       </div>
 
       {isLoading ? (

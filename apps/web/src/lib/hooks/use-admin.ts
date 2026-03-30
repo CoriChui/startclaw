@@ -5,11 +5,12 @@ const ADMIN_DEPLOYMENTS_KEY = ['admin', 'deployments'] as const;
 const ADMIN_USERS_KEY = ['admin', 'users'] as const;
 const POLL_INTERVAL = 15_000;
 
-export function useAdminDeployments() {
+export function useAdminDeployments(search = '') {
   return useQuery({
-    queryKey: ADMIN_DEPLOYMENTS_KEY,
-    queryFn: () => adminApi.listDeployments(),
+    queryKey: [...ADMIN_DEPLOYMENTS_KEY, search],
+    queryFn: () => adminApi.listDeployments(0, 100, search),
     refetchInterval: POLL_INTERVAL,
+    placeholderData: (prev) => prev,
   });
 }
 
@@ -43,10 +44,10 @@ export function useAdminDeleteDeployment() {
   });
 }
 
-export function useAdminUsers(offset: number, limit: number) {
+export function useAdminUsers(offset: number, limit: number, search = '') {
   return useQuery({
-    queryKey: [...ADMIN_USERS_KEY, offset, limit],
-    queryFn: () => adminApi.listUsers(offset, limit),
+    queryKey: [...ADMIN_USERS_KEY, offset, limit, search],
+    queryFn: () => adminApi.listUsers(offset, limit, search),
     refetchInterval: POLL_INTERVAL,
     placeholderData: (prev) => prev,
   });

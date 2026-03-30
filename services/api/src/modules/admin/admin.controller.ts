@@ -50,19 +50,31 @@ export class AdminController {
   async listDeployments(
     @Query('offset', new DefaultValuePipe(0), ParseIntPipe) offset: number,
     @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit: number,
+    @Query('search') search: string | undefined,
     @CurrentUser() user: User,
   ): Promise<ApiResponseDto<AdminDeploymentResponseDto[]>> {
     this.assertAdmin(user);
-    const clampedLimit = Math.min(limit, 10000);
+    const clampedLimit = Math.min(limit, 100);
+
+    const where = search?.trim()
+      ? {
+          OR: [
+            { botName: { contains: search.trim(), mode: 'insensitive' as const } },
+            { user: { email: { contains: search.trim(), mode: 'insensitive' as const } } },
+            { user: { name: { contains: search.trim(), mode: 'insensitive' as const } } },
+          ],
+        }
+      : undefined;
 
     const [deployments, total] = await Promise.all([
       this.prisma.deployment.findMany({
+        where,
         include: { user: true },
         skip: offset,
         take: clampedLimit,
         orderBy: { createdAt: 'desc' },
       }),
-      this.prisma.deployment.count(),
+      this.prisma.deployment.count({ where }),
     ]);
 
     const mapped = deployments.map(AdminDeploymentResponseDto.fromEntity);
@@ -146,13 +158,24 @@ export class AdminController {
   async listUsers(
     @Query('offset', new DefaultValuePipe(0), ParseIntPipe) offset: number,
     @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit: number,
+    @Query('search') search: string | undefined,
     @CurrentUser() user: User,
   ) {
     this.assertAdmin(user);
-    const clampedLimit = Math.min(limit, 10000);
+    const clampedLimit = Math.min(limit, 100);
+
+    const where = search?.trim()
+      ? {
+          OR: [
+            { email: { contains: search.trim(), mode: 'insensitive' as const } },
+            { name: { contains: search.trim(), mode: 'insensitive' as const } },
+          ],
+        }
+      : undefined;
 
     const [users, total] = await Promise.all([
       this.prisma.user.findMany({
+        where,
         skip: offset,
         take: clampedLimit,
         orderBy: { createdAt: 'desc' },
@@ -167,7 +190,7 @@ export class AdminController {
           },
         },
       }),
-      this.prisma.user.count(),
+      this.prisma.user.count({ where }),
     ]);
 
     const mapped = users.map((u) => ({
