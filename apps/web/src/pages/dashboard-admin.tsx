@@ -431,20 +431,21 @@ function BotUsageCell({ deploymentId }: { deploymentId: string }) {
 function UsersTab() {
   const [searchQuery, setSearchQuery] = useState('');
   const [botsOnly, setBotsOnly] = useState(false);
+  const [userPage, setUserPage] = useState(0);
   const deferredSearch = useDeferredValue(searchQuery);
-  const { data: result, isLoading } = useAdminUsers(0, 100, deferredSearch);
+  const { data: result, isLoading } = useAdminUsers(
+    userPage * PAGE_SIZE,
+    PAGE_SIZE,
+    deferredSearch,
+  );
   const allUsers = result?.data ?? [];
   const userTotal = result?.pagination.total ?? 0;
 
   const filteredAndSorted = useMemo(() => {
     let users = allUsers;
-
-    // Filter: only users with bots (client-side, not worth a backend param)
     if (botsOnly) {
       users = users.filter((u) => u.deployments.length > 0);
     }
-
-    // Sort: users with bots first, then users without bots
     return [...users].sort((a, b) => {
       const aHasBots = a.deployments.length > 0 ? 0 : 1;
       const bHasBots = b.deployments.length > 0 ? 0 : 1;
@@ -452,13 +453,8 @@ function UsersTab() {
     });
   }, [allUsers, botsOnly]);
 
-  const {
-    paged: pagedUsers,
-    page: userPage,
-    setPage: setUserPage,
-    total: filteredTotal,
-    totalPages: userTotalPages,
-  } = usePagination(filteredAndSorted);
+  const userTotalPages = Math.max(1, Math.ceil(userTotal / PAGE_SIZE));
+  const pagedUsers = filteredAndSorted;
 
   // Reset to page 0 when search query changes
   const [prevQuery, setPrevQuery] = useState(searchQuery);
@@ -583,7 +579,7 @@ function UsersTab() {
           <PaginationBar
             page={userPage}
             totalPages={userTotalPages}
-            total={filteredTotal}
+            total={userTotal}
             setPage={setUserPage}
           />
         </div>
