@@ -53,7 +53,7 @@ export class AdminController {
     @CurrentUser() user: User,
   ): Promise<ApiResponseDto<AdminDeploymentResponseDto[]>> {
     this.assertAdmin(user);
-    const clampedLimit = Math.min(limit, 100);
+    const clampedLimit = Math.min(limit, 10000);
 
     const [deployments, total] = await Promise.all([
       this.prisma.deployment.findMany({
@@ -149,7 +149,7 @@ export class AdminController {
     @CurrentUser() user: User,
   ) {
     this.assertAdmin(user);
-    const clampedLimit = Math.min(limit, 100);
+    const clampedLimit = Math.min(limit, 10000);
 
     const [users, total] = await Promise.all([
       this.prisma.user.findMany({
