@@ -13,6 +13,7 @@ import type { MetaContextDto } from '../modules/meta/dto/meta-context.dto.js';
 import { GA4Service } from '../modules/ga4/ga4.service.js';
 import { GoogleAdsService } from '../modules/google-ads/google-ads.service.js';
 import { BotPoolService } from '../modules/bot-pool/bot-pool.service.js';
+import { encrypt } from '../common/crypto.js';
 
 @Injectable()
 export class BillingService {
@@ -214,6 +215,10 @@ export class BillingService {
           const checkoutUserId = session.metadata?.userId ?? undefined;
           let deploymentId = session.metadata?.deploymentId ?? undefined;
 
+          this.logger.log(
+            `Pool check: type=${session.metadata?.type}, userId=${checkoutUserId}, deploymentId=${deploymentId}`,
+          );
+
           // Pool bot flow: reserve a bot and create deployment
           if (session.metadata?.type === 'pool' && checkoutUserId && !deploymentId) {
             const poolBot = await this.botPoolService.reserveBot(checkoutUserId);
@@ -224,15 +229,31 @@ export class BillingService {
                   userId: checkoutUserId,
                   botName: 'Johnny',
                   platform: 'TELEGRAM',
-                  platformToken: poolBot.token,
+                  platformToken: encrypt(
+                    poolBot.token,
+                    this.configService.get('encryptionKey', { infer: true }),
+                  ),
                   model: 'claude',
                   status: 'PENDING_PAYMENT', // Will change to RUNNING after /start claim
                 },
               });
               deploymentId = deployment.id;
 
+              // Link pool bot to deployment
+              await this.prisma.botPoolEntry.update({
+                where: { id: poolBot.id },
+                data: { deploymentId: deployment.id },
+              });
+
               // Set up Telegram webhook for the pool bot to receive /start
-              await this.botPoolService.setupWebhook(poolBot.id, poolBot.token);
+              // Uses the configured telegramWebhookBaseUrl (production URL)
+              try {
+                await this.botPoolService.setupWebhook(poolBot.id, poolBot.token);
+              } catch (e) {
+                this.logger.warn(
+                  `Webhook setup failed (non-blocking): ${e instanceof Error ? e.message : String(e)}`,
+                );
+              }
 
               this.logger.log(
                 `Pool bot ${poolBot.username} reserved for user ${checkoutUserId}, deployment ${deploymentId}`,

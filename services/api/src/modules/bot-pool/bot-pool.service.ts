@@ -232,7 +232,7 @@ export class BotPoolService {
       this.prisma.deployment.update({
         where: { id: deploymentId },
         data: {
-          platformToken: plainToken,
+          platformToken: this.encryptToken(plainToken),
           status: 'RUNNING',
           ownerChatId: chatId,
         },
