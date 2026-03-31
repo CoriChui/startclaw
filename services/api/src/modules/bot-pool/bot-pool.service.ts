@@ -241,33 +241,34 @@ export class BotPoolService {
 
     this.logger.log(`Bot ${bot.username} claimed for deployment ${deploymentId}`);
 
-    // Remove the pool webhook so ZeroClaw can take over with long polling
-    await this.removeWebhook(plainToken);
-
-    // Start the ZeroClaw container
+    // Start the ZeroClaw container FIRST, then remove webhook
     const deployment = await this.prisma.deployment.findUnique({
       where: { id: deploymentId },
     });
+    let containerStarted = false;
     if (deployment) {
       try {
         await this.deploymentsService.restart(deployment.userId, deploymentId);
+        containerStarted = true;
         this.logger.log(`Container started for pool bot ${bot.username}`);
+
+        // Only remove webhook AFTER container starts successfully
+        // ZeroClaw will take over Telegram polling
+        await this.removeWebhook(plainToken);
       } catch (e) {
         this.logger.error(
           `Failed to start container for ${deploymentId}: ${e instanceof Error ? e.message : String(e)}`,
         );
-        // Still send welcome — user can retry from dashboard
+        // Keep webhook alive so user can retry — don't remove it on failure
       }
     }
 
-    // Send welcome message (after container start so bot is ready)
-    // Small delay to let ZeroClaw initialize
+    // Send welcome message
+    const welcomeMsg = containerStarted
+      ? "🚀 You're all set!\n\nI'm your personal AI assistant. Here's what I can do:\n\n🌐 Browse the web & research anything\n📧 Connect your apps (Gmail, Slack, etc.)\n🎨 Generate images\n📄 Create documents & presentations\n⏰ Schedule tasks\n\nJust type anything to get started!"
+      : '⏳ Almost there! Your bot is warming up.\n\nTry sending a message in a few seconds.';
     setTimeout(() => {
-      void this.sendTelegramMessage(
-        plainToken,
-        chatId,
-        '✅ Your AI bot is activated! Send me any message to start chatting.',
-      );
+      void this.sendTelegramMessage(plainToken, chatId, welcomeMsg);
     }, 3000);
   }
 
