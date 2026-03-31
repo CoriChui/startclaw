@@ -3,12 +3,12 @@ CREATE TYPE "BotPoolStatus" AS ENUM ('AVAILABLE', 'RESERVED', 'CLAIMED', 'RETIRE
 
 -- CreateTable
 CREATE TABLE "bot_pool" (
-    "id" UUID NOT NULL DEFAULT gen_random_uuid(),
+    "id" TEXT NOT NULL DEFAULT gen_random_uuid(),
     "username" TEXT NOT NULL,
     "token" TEXT NOT NULL,
     "status" "BotPoolStatus" NOT NULL DEFAULT 'AVAILABLE',
-    "deployment_id" UUID,
-    "reserved_for" UUID,
+    "deployment_id" TEXT,
+    "reserved_for" TEXT,
     "reserved_at" TIMESTAMPTZ,
     "claimed_at" TIMESTAMPTZ,
     "created_at" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
