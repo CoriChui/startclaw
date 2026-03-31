@@ -50,13 +50,15 @@ export default function BotsPage() {
     }
   }, [searchParams, setSearchParams, queryClient]);
 
-  // Once deployments load, if the user has bots it was a standard checkout --
-  // dismiss pool success screen. Pool bots are not in the deployments list.
+  // A user "has bots" only if they have active/running deployments (not PENDING_PAYMENT pool bots)
+  const activeBots = deployments?.filter((d) => d.status !== 'PENDING_PAYMENT') ?? [];
+
+  // Once the bot is claimed and running, dismiss pool success screen
   useEffect(() => {
-    if (poolCheckoutReturned && !isDeploymentsLoading && deployments && deployments.length > 0) {
+    if (poolCheckoutReturned && !isDeploymentsLoading && activeBots.length > 0) {
       setPoolCheckoutReturned(false);
     }
-  }, [poolCheckoutReturned, isDeploymentsLoading, deployments]);
+  }, [poolCheckoutReturned, isDeploymentsLoading, activeBots.length]);
 
   const dashboardViewFired = useRef(false);
   useEffect(() => {
@@ -65,10 +67,10 @@ export default function BotsPage() {
       gtag('event', 'dashboard_view', { send_to: GA4_ID });
     }
   }, []);
-
-  const hasNoBots = !isDeploymentsLoading && Array.isArray(deployments) && deployments.length === 0;
-  const showPoolSuccess = poolCheckoutReturned && hasNoBots;
-  const showActivation = hasNoBots && !isAdmin && !poolCheckoutReturned;
+  const hasNoBots = !isDeploymentsLoading && activeBots.length === 0;
+  const hasPendingPoolBot = deployments?.some((d) => d.status === 'PENDING_PAYMENT') ?? false;
+  const showPoolSuccess = (poolCheckoutReturned || hasPendingPoolBot) && hasNoBots;
+  const showActivation = hasNoBots && !isAdmin && !poolCheckoutReturned && !hasPendingPoolBot;
 
   // Pool checkout success screen
   if (showPoolSuccess) {

@@ -4,6 +4,7 @@ import { BotPoolStatus } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import type { AppConfig } from '../../config/configuration.js';
 import { DeploymentsService } from '../deployments/deployments.service.js';
+import { encrypt, decrypt } from '../../common/crypto.js';
 
 /** Time-to-live for reserved bots (user has 10 minutes to press Start). */
 const RESERVATION_TTL_MS = 10 * 60 * 1000;
@@ -18,6 +19,23 @@ export class BotPoolService {
     @Inject(forwardRef(() => DeploymentsService))
     private readonly deploymentsService: DeploymentsService,
   ) {}
+
+  private get encryptionKey(): string {
+    return this.configService.get('encryptionKey', { infer: true });
+  }
+
+  private encryptToken(token: string): string {
+    return encrypt(token, this.encryptionKey);
+  }
+
+  private decryptToken(encrypted: string): string {
+    try {
+      return decrypt(encrypted, this.encryptionKey);
+    } catch {
+      // Fallback: token might not be encrypted (legacy entries)
+      return encrypted;
+    }
+  }
 
   /** Get pool statistics. */
   async getStats(): Promise<{
@@ -74,7 +92,7 @@ export class BotPoolService {
     });
 
     this.logger.log(`Reserved bot ${bot.username} for user ${userId}`);
-    return { id: bot.id, username: bot.username, token: bot.token };
+    return { id: bot.id, username: bot.username, token: this.decryptToken(bot.token) };
   }
 
   /**
@@ -169,7 +187,7 @@ export class BotPoolService {
    */
   async addBot(username: string, token: string): Promise<{ id: string }> {
     const entry = await this.prisma.botPoolEntry.create({
-      data: { username, token },
+      data: { username, token: this.encryptToken(token) },
     });
     this.logger.log(`Added bot ${username} to pool`);
     return { id: entry.id };
@@ -188,14 +206,16 @@ export class BotPoolService {
       this.logger.warn(
         `Claim failed: bot ${poolBotId} not in RESERVED state (status: ${bot?.status})`,
       );
-      // Send message to user
+      const plainToken = bot ? this.decryptToken(bot.token) : '';
       await this.sendTelegramMessage(
-        bot?.token ?? '',
+        plainToken,
         chatId,
         '⚠️ This bot link has expired. Please go back to the dashboard and try again.',
       );
       return;
     }
+
+    const plainToken = this.decryptToken(bot.token);
 
     // Claim the bot and link to deployment
     await this.prisma.$transaction([
@@ -207,11 +227,11 @@ export class BotPoolService {
           claimedAt: new Date(),
         },
       }),
-      // Update deployment with the bot token so ZeroClaw can use it
+      // Update deployment with the DECRYPTED bot token so ZeroClaw can use it
       this.prisma.deployment.update({
         where: { id: deploymentId },
         data: {
-          platformToken: bot.token,
+          platformToken: plainToken,
           status: 'RUNNING',
           ownerChatId: chatId,
         },
@@ -221,7 +241,7 @@ export class BotPoolService {
     this.logger.log(`Bot ${bot.username} claimed for deployment ${deploymentId}`);
 
     // Remove the pool webhook so ZeroClaw can take over with long polling
-    await this.removeWebhook(bot.token);
+    await this.removeWebhook(plainToken);
 
     // Start the ZeroClaw container
     const deployment = await this.prisma.deployment.findUnique({
@@ -243,7 +263,7 @@ export class BotPoolService {
     // Small delay to let ZeroClaw initialize
     setTimeout(() => {
       void this.sendTelegramMessage(
-        bot.token,
+        plainToken,
         chatId,
         '✅ Your AI bot is activated! Send me any message to start chatting.',
       );
@@ -334,7 +354,7 @@ export class BotPoolService {
   /** Bulk add bots to the pool (admin operation). */
   async addBots(bots: Array<{ username: string; token: string }>): Promise<number> {
     const result = await this.prisma.botPoolEntry.createMany({
-      data: bots.map((b) => ({ username: b.username, token: b.token })),
+      data: bots.map((b) => ({ username: b.username, token: this.encryptToken(b.token) })),
       skipDuplicates: true,
     });
     this.logger.log(`Added ${result.count} bots to pool`);
