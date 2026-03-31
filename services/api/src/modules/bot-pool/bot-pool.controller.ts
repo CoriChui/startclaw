@@ -84,7 +84,7 @@ export class BotPoolController {
     }
     return ApiResponseDto.ok({
       username: bot.username,
-      deepLink: `https://t.me/${bot.username}?start=claim_${bot.id}`,
+      deepLink: `https://t.me/${bot.username}?start=claim_${bot.deploymentId}`,
     });
   }
 

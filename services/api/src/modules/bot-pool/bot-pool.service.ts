@@ -143,13 +143,14 @@ export class BotPoolService {
   async findReservedForUser(userId: string): Promise<{
     id: string;
     username: string;
+    deploymentId: string | null;
   } | null> {
     return this.prisma.botPoolEntry.findFirst({
       where: {
         reservedFor: userId,
         status: { in: [BotPoolStatus.RESERVED, BotPoolStatus.CLAIMED] },
       },
-      select: { id: true, username: true },
+      select: { id: true, username: true, deploymentId: true },
     });
   }
 
