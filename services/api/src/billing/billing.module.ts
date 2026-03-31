@@ -6,6 +6,7 @@ import { AdminBotModule } from '../modules/admin-bot/admin-bot.module.js';
 import { MetaConversionsModule } from '../modules/meta/meta-conversions.module.js';
 import { GA4Module } from '../modules/ga4/ga4.module.js';
 import { GoogleAdsModule } from '../modules/google-ads/google-ads.module.js';
+import { BotPoolModule } from '../modules/bot-pool/bot-pool.module.js';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { GoogleAdsModule } from '../modules/google-ads/google-ads.module.js';
     MetaConversionsModule,
     GA4Module,
     GoogleAdsModule,
+    BotPoolModule,
   ],
   providers: [BillingService],
   controllers: [BillingController],

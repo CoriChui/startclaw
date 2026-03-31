@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsOptional, IsString, IsUUID } from 'class-validator';
+import { IsIn, IsNotEmpty, IsOptional, IsString, IsUUID } from 'class-validator';
 
 export class CreateCheckoutDto {
   @ApiProperty()
@@ -66,4 +66,9 @@ export class CreateCheckoutDto {
   @IsString()
   @IsOptional()
   gclid?: string;
+
+  @ApiPropertyOptional({ enum: ['pool', 'standard'] })
+  @IsOptional()
+  @IsIn(['pool', 'standard'])
+  type?: 'pool' | 'standard';
 }

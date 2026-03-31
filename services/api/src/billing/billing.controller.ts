@@ -53,6 +53,7 @@ export class BillingController {
         utm_term: dto.utm_term,
         utm_content: dto.utm_content,
       },
+      dto.type === 'pool' ? 'pool' : undefined,
     );
     return ApiResponseDto.ok(CheckoutResponseDto.fromUrl(url));
   }

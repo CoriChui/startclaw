@@ -12,6 +12,7 @@ import { MetaConversionsService } from '../modules/meta/meta-conversions.service
 import type { MetaContextDto } from '../modules/meta/dto/meta-context.dto.js';
 import { GA4Service } from '../modules/ga4/ga4.service.js';
 import { GoogleAdsService } from '../modules/google-ads/google-ads.service.js';
+import { BotPoolService } from '../modules/bot-pool/bot-pool.service.js';
 
 @Injectable()
 export class BillingService {
@@ -27,6 +28,7 @@ export class BillingService {
     private readonly metaConversions: MetaConversionsService,
     private readonly ga4Service: GA4Service,
     private readonly googleAdsService: GoogleAdsService,
+    private readonly botPoolService: BotPoolService,
   ) {
     const secretKey = this.configService.get('stripe.secretKey', {
       infer: true,
@@ -84,6 +86,7 @@ export class BillingService {
     deploymentId?: string,
     meta?: MetaContextDto,
     utmParams?: Record<string, string | undefined>,
+    type?: 'pool' | 'standard',
   ): Promise<string> {
     this.validatePriceId(priceId);
 
@@ -99,6 +102,9 @@ export class BillingService {
     const metadata: Record<string, string> = { userId };
     if (deploymentId) {
       metadata.deploymentId = deploymentId;
+    }
+    if (type) {
+      metadata.type = type;
     }
     metadata.planName = this.getPlanName(priceId);
     if (meta?.fbp) metadata.fbp = meta.fbp;
@@ -205,8 +211,37 @@ export class BillingService {
           const subscriptionId =
             typeof subscriptionRef === 'string' ? subscriptionRef : subscriptionRef.id;
           const subscription = await this.getStripe().subscriptions.retrieve(subscriptionId);
-          const deploymentId = session.metadata?.deploymentId ?? undefined;
           const checkoutUserId = session.metadata?.userId ?? undefined;
+          let deploymentId = session.metadata?.deploymentId ?? undefined;
+
+          // Pool bot flow: reserve a bot and create deployment
+          if (session.metadata?.type === 'pool' && checkoutUserId && !deploymentId) {
+            const poolBot = await this.botPoolService.reserveBot(checkoutUserId);
+            if (poolBot) {
+              // Create deployment with pool bot token
+              const deployment = await this.prisma.deployment.create({
+                data: {
+                  userId: checkoutUserId,
+                  botName: 'Johnny',
+                  platform: 'TELEGRAM',
+                  platformToken: poolBot.token,
+                  model: 'claude',
+                  status: 'PENDING_PAYMENT', // Will change to RUNNING after /start claim
+                },
+              });
+              deploymentId = deployment.id;
+
+              // Set up Telegram webhook for the pool bot to receive /start
+              await this.botPoolService.setupWebhook(poolBot.id, poolBot.token);
+
+              this.logger.log(
+                `Pool bot ${poolBot.username} reserved for user ${checkoutUserId}, deployment ${deploymentId}`,
+              );
+            } else {
+              this.logger.error('Bot pool exhausted — no available bots for new subscriber');
+            }
+          }
+
           await this.upsertSubscription(subscription, deploymentId, checkoutUserId);
 
           // Copy tracking metadata to subscription so Zapier can read it
@@ -280,7 +315,8 @@ export class BillingService {
           }
 
           // Auto-start container for new deployments after successful checkout
-          if (deploymentId) {
+          // Skip for pool bots — they start after user presses /start in Telegram
+          if (deploymentId && session.metadata?.type !== 'pool') {
             const deployment = await this.prisma.deployment.findUnique({
               where: { id: deploymentId },
             });
