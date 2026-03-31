@@ -72,6 +72,14 @@ export default function BotsPage() {
   const showPoolSuccess = (poolCheckoutReturned || hasPendingPoolBot) && hasNoBots;
   const showActivation = hasNoBots && !isAdmin && !poolCheckoutReturned && !hasPendingPoolBot;
 
+  // Redirect new users (no bots, no pending pool) to activation page
+  // Must be before any conditional returns to satisfy React hooks rules
+  useEffect(() => {
+    if (showActivation) {
+      navigate('/activate', { replace: true });
+    }
+  }, [showActivation, navigate]);
+
   // Pool checkout success screen
   if (showPoolSuccess) {
     return (
@@ -81,13 +89,6 @@ export default function BotsPage() {
       </>
     );
   }
-
-  // Redirect new users (no bots, no pending pool) to activation page
-  useEffect(() => {
-    if (showActivation) {
-      navigate('/activate', { replace: true });
-    }
-  }, [showActivation, navigate]);
 
   // Normal dashboard with bot list
   return (
