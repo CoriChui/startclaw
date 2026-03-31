@@ -118,7 +118,7 @@ export function PoolActivation({ onAdvancedSetup }: PoolActivationProps) {
                 </>
               ) : (
                 <>
-                  Activate &mdash; $9/mo
+                  Activate &mdash; $15/mo
                   <ArrowRight className="ml-2 h-4 w-4" />
                 </>
               )}

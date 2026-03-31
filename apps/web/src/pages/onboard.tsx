@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { LogOut, Loader2, ArrowRight } from 'lucide-react';
+import { LogOut, Loader2, ArrowRight, ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DeployForm } from '@/components/dashboard/deploy-form';
 import { useAuth } from '@/lib/auth-context';
@@ -87,6 +87,15 @@ export default function OnboardPage() {
       {/* Main */}
       <div className="flex-1 flex items-start sm:items-center justify-center px-4 pb-12 pt-8 sm:pt-0">
         <div className="w-full max-w-[480px]">
+          {/* Back to quick setup */}
+          <button
+            onClick={() => navigate('/dashboard')}
+            className="flex items-center text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors"
+          >
+            <ArrowLeft className="mr-1 h-3.5 w-3.5" />
+            Back to quick setup
+          </button>
+
           {/* Welcome */}
           <div className="mb-8">
             <h1 className="text-[24px] sm:text-[28px] font-semibold tracking-tight leading-tight">
