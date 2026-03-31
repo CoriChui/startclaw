@@ -505,11 +505,30 @@ export class BillingService {
         },
       });
 
-      // Subscription canceled → remove only the linked deployment
+      // Subscription canceled → release pool bot + remove deployment
       if (stripeSubscription.status === 'canceled' || stripeSubscription.status === 'unpaid') {
         this.logger.log(
           `Subscription canceled for deployment ${existingSub.deploymentId} — removing deployment`,
         );
+
+        // Release pool bot back to AVAILABLE if this deployment had one
+        try {
+          await this.prisma.botPoolEntry.updateMany({
+            where: { deploymentId: existingSub.deploymentId },
+            data: {
+              status: 'AVAILABLE',
+              deploymentId: null,
+              reservedFor: null,
+              reservedAt: null,
+              claimedAt: null,
+            },
+          });
+        } catch (e) {
+          this.logger.warn(
+            `Failed to release pool bot for deployment ${existingSub.deploymentId}: ${e instanceof Error ? e.message : String(e)}`,
+          );
+        }
+
         try {
           await this.deploymentsService.remove(user.id, existingSub.deploymentId);
         } catch {
