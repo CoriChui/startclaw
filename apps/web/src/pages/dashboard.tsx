@@ -5,7 +5,7 @@ import { GA4_ID } from '@/lib/tracking';
 import { DashboardHeader } from '@/components/dashboard/dashboard-header';
 import { DeployDialog } from '@/components/dashboard/deploy-dialog';
 import DeploymentList from '@/components/dashboard/deployment-list';
-import { PoolActivation, PoolCheckoutSuccess } from '@/components/dashboard/pool-activation';
+import { PoolCheckoutSuccess } from '@/components/dashboard/pool-activation';
 import { useDeployments, DEPLOYMENTS_KEY } from '@/lib/hooks/use-deployments';
 import { useAuth } from '@/lib/auth-context';
 import { deploymentsApi } from '@/lib/api-client';
@@ -82,15 +82,12 @@ export default function BotsPage() {
     );
   }
 
-  // Activation screen for new users with no bots
-  if (showActivation) {
-    return (
-      <>
-        <DashboardHeader title="Bots" />
-        <PoolActivation onAdvancedSetup={() => navigate('/onboard?advanced')} />
-      </>
-    );
-  }
+  // Redirect new users (no bots, no pending pool) to activation page
+  useEffect(() => {
+    if (showActivation) {
+      navigate('/activate', { replace: true });
+    }
+  }, [showActivation, navigate]);
 
   // Normal dashboard with bot list
   return (
