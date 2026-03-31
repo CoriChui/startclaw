@@ -87,7 +87,7 @@ export default function BotsPage() {
     return (
       <>
         <DashboardHeader title="Bots" />
-        <PoolActivation onAdvancedSetup={() => navigate('/onboard')} />
+        <PoolActivation onAdvancedSetup={() => navigate('/onboard?advanced')} />
       </>
     );
   }

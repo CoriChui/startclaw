@@ -26,11 +26,13 @@ export default function OnboardPage() {
     }
   }, [isAuthLoading, isAuthenticated, navigate]);
 
+  // Allow access via "Advanced setup" link even if user has a pending pool bot
+  const isAdvancedSetup = new URLSearchParams(window.location.search).has('advanced');
   useEffect(() => {
-    if (!isLoading && !showOnboarding) {
+    if (!isLoading && !showOnboarding && !isAdvancedSetup) {
       navigate('/dashboard', { replace: true });
     }
-  }, [isLoading, showOnboarding, navigate]);
+  }, [isLoading, showOnboarding, isAdvancedSetup, navigate]);
 
   async function handleSubmit(values: DeployFormValues) {
     const deployment = await deploymentsApi.register(values);
