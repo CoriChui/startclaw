@@ -1,9 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Inject, Logger, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { BotPoolStatus } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import type { AppConfig } from '../../config/configuration.js';
-// DeploymentsService will be injected via event-based integration to avoid circular deps
+import { DeploymentsService } from '../deployments/deployments.service.js';
 
 /** Time-to-live for reserved bots (user has 10 minutes to press Start). */
 const RESERVATION_TTL_MS = 10 * 60 * 1000;
@@ -15,6 +15,8 @@ export class BotPoolService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService<AppConfig, true>,
+    @Inject(forwardRef(() => DeploymentsService))
+    private readonly deploymentsService: DeploymentsService,
   ) {}
 
   /** Get pool statistics. */
@@ -218,16 +220,34 @@ export class BotPoolService {
 
     this.logger.log(`Bot ${bot.username} claimed for deployment ${deploymentId}`);
 
-    // Send welcome message
-    await this.sendTelegramMessage(
-      bot.token,
-      chatId,
-      '✅ Your AI bot is activated! Send me any message to start chatting.',
-    );
+    // Remove the pool webhook so ZeroClaw can take over with long polling
+    await this.removeWebhook(bot.token);
 
-    // TODO: Start ZeroClaw container via DeploymentsService
-    // This requires injecting DeploymentsService which creates a circular dependency.
-    // Solution: emit an event that DeploymentsService listens to, or use forwardRef.
+    // Start the ZeroClaw container
+    const deployment = await this.prisma.deployment.findUnique({
+      where: { id: deploymentId },
+    });
+    if (deployment) {
+      try {
+        await this.deploymentsService.restart(deployment.userId, deploymentId);
+        this.logger.log(`Container started for pool bot ${bot.username}`);
+      } catch (e) {
+        this.logger.error(
+          `Failed to start container for ${deploymentId}: ${e instanceof Error ? e.message : String(e)}`,
+        );
+        // Still send welcome — user can retry from dashboard
+      }
+    }
+
+    // Send welcome message (after container start so bot is ready)
+    // Small delay to let ZeroClaw initialize
+    setTimeout(() => {
+      void this.sendTelegramMessage(
+        bot.token,
+        chatId,
+        '✅ Your AI bot is activated! Send me any message to start chatting.',
+      );
+    }, 3000);
   }
 
   /**

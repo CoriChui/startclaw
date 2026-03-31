@@ -1,26 +1,26 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { GA4_ID } from '@/lib/tracking';
 import { DashboardHeader } from '@/components/dashboard/dashboard-header';
 import { DeployDialog } from '@/components/dashboard/deploy-dialog';
 import DeploymentList from '@/components/dashboard/deployment-list';
-import { useOnboarding } from '@/lib/hooks/use-onboarding';
+import { PoolActivation, PoolCheckoutSuccess } from '@/components/dashboard/pool-activation';
 import { useDeployments, DEPLOYMENTS_KEY } from '@/lib/hooks/use-deployments';
+import { useAuth } from '@/lib/auth-context';
 import { deploymentsApi } from '@/lib/api-client';
 
 export default function BotsPage() {
   const navigate = useNavigate();
-  const { showOnboarding, isLoading } = useOnboarding();
+  const { isAdmin } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  const { data: deployments, isLoading: isDeploymentsLoading } = useDeployments();
 
-  // Redirect new users to full-page onboarding
-  useEffect(() => {
-    if (!isLoading && showOnboarding) {
-      navigate('/onboard', { replace: true });
-    }
-  }, [isLoading, showOnboarding, navigate]);
+  // Track whether we came back from a successful pool checkout.
+  // Only shown when checkout=success AND user has no deployments (pool flow).
+  // Standard deploy flow always creates a deployment before checkout, so deployments.length > 0.
+  const [poolCheckoutReturned, setPoolCheckoutReturned] = useState(false);
 
   useEffect(() => {
     const checkout = searchParams.get('checkout');
@@ -30,6 +30,7 @@ export default function BotsPage() {
       // Here we just clean up params and refetch data.
       if (checkout === 'success') {
         void queryClient.invalidateQueries({ queryKey: DEPLOYMENTS_KEY });
+        setPoolCheckoutReturned(true);
       }
 
       searchParams.delete('checkout');
@@ -47,7 +48,15 @@ export default function BotsPage() {
       searchParams.delete('deploymentId');
       setSearchParams(searchParams, { replace: true });
     }
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams, queryClient]);
+
+  // Once deployments load, if the user has bots it was a standard checkout --
+  // dismiss pool success screen. Pool bots are not in the deployments list.
+  useEffect(() => {
+    if (poolCheckoutReturned && !isDeploymentsLoading && deployments && deployments.length > 0) {
+      setPoolCheckoutReturned(false);
+    }
+  }, [poolCheckoutReturned, isDeploymentsLoading, deployments]);
 
   const dashboardViewFired = useRef(false);
   useEffect(() => {
@@ -57,8 +66,31 @@ export default function BotsPage() {
     }
   }, []);
 
-  const { data: deployments } = useDeployments();
+  const hasNoBots = !isDeploymentsLoading && Array.isArray(deployments) && deployments.length === 0;
+  const showPoolSuccess = poolCheckoutReturned && hasNoBots;
+  const showActivation = hasNoBots && !isAdmin && !poolCheckoutReturned;
 
+  // Pool checkout success screen
+  if (showPoolSuccess) {
+    return (
+      <>
+        <DashboardHeader title="Bots" />
+        <PoolCheckoutSuccess />
+      </>
+    );
+  }
+
+  // Activation screen for new users with no bots
+  if (showActivation) {
+    return (
+      <>
+        <DashboardHeader title="Bots" />
+        <PoolActivation onAdvancedSetup={() => navigate('/onboard')} />
+      </>
+    );
+  }
+
+  // Normal dashboard with bot list
   return (
     <>
       <DashboardHeader title="Bots" />

@@ -313,12 +313,17 @@ export const modelsApi = {
 };
 
 export const billingApi = {
-  createCheckoutSession(priceId: string, deploymentId?: string): Promise<{ url: string }> {
+  createCheckoutSession(
+    priceId: string,
+    deploymentId?: string,
+    type?: 'pool' | 'standard',
+  ): Promise<{ url: string }> {
     return apiClient<{ url: string }>('/billing/checkout', {
       method: 'POST',
       body: {
         priceId,
         ...(deploymentId ? { deploymentId } : {}),
+        ...(type ? { type } : {}),
         ...getMetaCookies(),
         ...getUtmParams(),
         eventSourceUrl: window.location.href,
@@ -374,6 +379,12 @@ export const whatsappApi = {
       method: 'POST',
       body: { code },
     });
+  },
+};
+
+export const poolApi = {
+  getMyBot(): Promise<{ username: string; deepLink: string } | null> {
+    return apiClient<{ username: string; deepLink: string } | null>('/bot-pool/my-bot');
   },
 };
 

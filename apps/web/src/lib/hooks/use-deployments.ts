@@ -115,8 +115,15 @@ export function useInstantTopup() {
 
 export function useCreateCheckoutSession() {
   return useMutation({
-    mutationFn: ({ priceId, deploymentId }: { priceId: string; deploymentId?: string }) =>
-      billingApi.createCheckoutSession(priceId, deploymentId),
+    mutationFn: ({
+      priceId,
+      deploymentId,
+      type,
+    }: {
+      priceId: string;
+      deploymentId?: string;
+      type?: 'pool' | 'standard';
+    }) => billingApi.createCheckoutSession(priceId, deploymentId, type),
   });
 }
 
