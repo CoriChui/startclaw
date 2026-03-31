@@ -90,6 +90,10 @@ export const ApiEnvSchema = z.object({
   GOOGLE_ADS_DEVELOPER_TOKEN: z.string().optional(),
   GOOGLE_ADS_REFRESH_TOKEN: z.string().optional(),
 
+  // Resend (optional — password reset emails)
+  RESEND_API_KEY: z.string().optional(),
+  RESEND_FROM_EMAIL: z.string().optional(),
+
   // Server
   PORT: z
     .string()

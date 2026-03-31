@@ -1,8 +1,15 @@
-import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { OAuth2Client } from 'google-auth-library';
 import * as bcrypt from 'bcrypt';
+import * as crypto from 'crypto';
 import type { User } from '@prisma/client';
 import type { AuthUserSubscription, JwtPayload } from '@startclaw/shared';
 import { ErrorCodes } from '@startclaw/shared';
@@ -12,6 +19,7 @@ import { UsersService } from '../users/users.service.js';
 import { AdminBotService } from '../modules/admin-bot/admin-bot.service.js';
 import { MetaConversionsService } from '../modules/meta/meta-conversions.service.js';
 import type { MetaContextDto } from '../modules/meta/dto/meta-context.dto.js';
+import { EmailService } from '../modules/email/email.service.js';
 
 interface AuthResult {
   token: string;
@@ -38,9 +46,11 @@ function splitName(name: string | null): { firstName?: string; lastName?: string
 }
 
 const BCRYPT_ROUNDS = 12;
+const RESET_TOKEN_EXPIRY_MS = 60 * 60 * 1000; // 1 hour
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
   private readonly googleClient: OAuth2Client;
 
   constructor(
@@ -50,6 +60,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly adminBotService: AdminBotService,
     private readonly metaConversionsService: MetaConversionsService,
+    private readonly emailService: EmailService,
   ) {
     this.googleClient = new OAuth2Client(
       this.configService.get('google.clientId', { infer: true }),
@@ -187,6 +198,64 @@ export class AuthService {
     }
 
     return this.buildAuthResult(user, isNewUser, meta);
+  }
+
+  /** Generate a password reset token, store it hashed, and send the reset email. */
+  async forgotPassword(email: string): Promise<void> {
+    const user = await this.usersService.findByEmail(email);
+
+    // Always return silently to prevent user enumeration
+    if (!user || !user.passwordHash) {
+      return;
+    }
+
+    // Delete any existing tokens for this user
+    await this.prisma.passwordResetToken.deleteMany({
+      where: { userId: user.id },
+    });
+
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+    await this.prisma.passwordResetToken.create({
+      data: {
+        userId: user.id,
+        tokenHash,
+        expiresAt: new Date(Date.now() + RESET_TOKEN_EXPIRY_MS),
+      },
+    });
+
+    await this.emailService.sendPasswordResetEmail(user.email, rawToken);
+  }
+
+  /** Validate a reset token, update the user password, and delete the token. */
+  async resetPassword(rawToken: string, newPassword: string): Promise<void> {
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+    const resetToken = await this.prisma.passwordResetToken.findFirst({
+      where: { tokenHash },
+    });
+
+    if (!resetToken) {
+      throw new BadRequestException(ErrorCodes.AUTH.RESET_TOKEN_INVALID);
+    }
+
+    if (resetToken.expiresAt < new Date()) {
+      await this.prisma.passwordResetToken.delete({ where: { id: resetToken.id } });
+      throw new BadRequestException(ErrorCodes.AUTH.RESET_TOKEN_EXPIRED);
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: resetToken.userId },
+        data: { passwordHash },
+      }),
+      this.prisma.passwordResetToken.deleteMany({
+        where: { userId: resetToken.userId },
+      }),
+    ]);
   }
 
   /** Validate a JWT payload by looking up the user. */

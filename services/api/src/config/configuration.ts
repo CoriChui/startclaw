@@ -82,6 +82,10 @@ export interface AppConfig {
     measurementId: string;
     apiSecret: string;
   };
+  resend: {
+    apiKey: string;
+    fromEmail: string;
+  };
   githubToken: string;
   googleAds: {
     customerId: string;
@@ -160,6 +164,10 @@ export const configuration = (): AppConfig => {
     ga4: {
       measurementId: env.GA4_MEASUREMENT_ID ?? '',
       apiSecret: env.GA4_API_SECRET ?? '',
+    },
+    resend: {
+      apiKey: env.RESEND_API_KEY ?? '',
+      fromEmail: env.RESEND_FROM_EMAIL ?? 'noreply@startclaw.ai',
     },
     githubToken: env.GITHUB_TOKEN ?? '',
     googleAds: {

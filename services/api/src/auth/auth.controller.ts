@@ -30,6 +30,8 @@ import { AuthResponseDto, AuthUserDto } from './dto/auth-response.dto.js';
 import { GoogleAuthDto } from './dto/google-auth.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
+import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
+import { ResetPasswordDto } from './dto/reset-password.dto.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 
 const COOKIE_NAME = 'startclaw_token';
@@ -165,6 +167,26 @@ export class AuthController {
       this.logger.error('Google OAuth redirect failed', error);
       res.redirect(302, `${frontendUrl}/login?error=google_auth_failed`);
     }
+  }
+
+  @Post('forgot-password')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Request a password reset email' })
+  @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 400 })
+  async forgotPassword(@Body() dto: ForgotPasswordDto): Promise<ApiResponseDto<null>> {
+    await this.authService.forgotPassword(dto.email);
+    return ApiResponseDto.ok(null);
+  }
+
+  @Post('reset-password')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Reset password using a valid token' })
+  @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 400 })
+  async resetPassword(@Body() dto: ResetPasswordDto): Promise<ApiResponseDto<null>> {
+    await this.authService.resetPassword(dto.token, dto.password);
+    return ApiResponseDto.ok(null);
   }
 
   @Post('logout')

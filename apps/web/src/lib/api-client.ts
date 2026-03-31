@@ -209,6 +209,20 @@ export const authApi = {
   async logout(): Promise<void> {
     await apiClient<null>('/auth/logout', { method: 'POST' });
   },
+
+  forgotPassword(email: string): Promise<null> {
+    return apiClient<null>('/auth/forgot-password', {
+      method: 'POST',
+      body: { email },
+    });
+  },
+
+  resetPassword(token: string, password: string): Promise<null> {
+    return apiClient<null>('/auth/reset-password', {
+      method: 'POST',
+      body: { token, password },
+    });
+  },
 };
 
 export const deploymentsApi = {

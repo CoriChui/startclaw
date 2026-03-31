@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import LoginPage from '@/pages/login';
 import SignupPage from '@/pages/signup';
+import ForgotPasswordPage from '@/pages/forgot-password';
+import ResetPasswordPage from '@/pages/reset-password';
 import AuthTestPage from '@/pages/auth-test';
 import { DashboardLayout } from '@/layouts/dashboard-layout';
 import DashboardPage from '@/pages/dashboard';
@@ -24,7 +26,13 @@ function FadeOnNavigate({ children }: { children: React.ReactNode }) {
       return;
     }
     // Skip animation for auth redirects — hard reload handles these
-    if (location.pathname === '/login' || location.pathname === '/signup') return;
+    if (
+      location.pathname === '/login' ||
+      location.pathname === '/signup' ||
+      location.pathname === '/forgot-password' ||
+      location.pathname === '/reset-password'
+    )
+      return;
 
     ref.current?.animate([{ opacity: 0 }, { opacity: 1 }], {
       duration: 200,
@@ -42,6 +50,8 @@ export function AppRoutes() {
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignupPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/auth-test" element={<AuthTestPage />} />
         <Route path="/onboard" element={<OnboardPage />} />
         <Route path="/playground" element={<PlaygroundPage />} />

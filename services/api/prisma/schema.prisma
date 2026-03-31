@@ -39,11 +39,26 @@ model User {
   createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz
 
-  deployments   Deployment[]
-  apiKeys       ApiKey[]
-  subscriptions Subscription[]
+  deployments         Deployment[]
+  apiKeys             ApiKey[]
+  subscriptions       Subscription[]
+  passwordResetTokens PasswordResetToken[]
 
   @@map("users")
+}
+
+model PasswordResetToken {
+  id        String   @id @default(uuid()) @map("id")
+  userId    String   @map("user_id")
+  tokenHash String   @map("token_hash")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tokenHash])
+  @@index([userId])
+  @@map("password_reset_tokens")
 }
 
 model Deployment {
@@ -72,6 +87,7 @@ model Deployment {
   usageRecords UsageRecord[]
   events       DeploymentEvent[]
   sessionTurns SessionTurn[]
+  poolEntry    BotPoolEntry?
 
   @@index([userId])
   @@index([status])
@@ -200,6 +216,28 @@ model ModelPrice {
   updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("model_prices")
+}
+
+enum BotPoolStatus {
+  AVAILABLE
+  RESERVED
+  CLAIMED
+  RETIRED
+}
+
+model BotPoolEntry {
+  id           String        @id @default(uuid()) @db.Uuid
+  username     String        @unique @map("username")
+  token        String        @map("token")
+  status       BotPoolStatus @default(AVAILABLE) @map("status")
+  deploymentId String?       @unique @map("deployment_id") @db.Uuid
+  deployment   Deployment?   @relation(fields: [deploymentId], references: [id])
+  reservedFor  String?       @map("reserved_for") @db.Uuid // user ID who reserved
+  reservedAt   DateTime?     @map("reserved_at") @db.Timestamptz
+  claimedAt    DateTime?     @map("claimed_at") @db.Timestamptz
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("bot_pool")
 }
 
 

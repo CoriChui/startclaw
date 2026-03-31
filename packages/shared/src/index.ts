@@ -36,12 +36,16 @@ export {
   AuthResponseSchema,
   RegisterRequestSchema,
   LoginRequestSchema,
+  ForgotPasswordRequestSchema,
+  ResetPasswordRequestSchema,
 } from './schemas/auth.js';
 export type {
   GoogleAuthRequest,
   AuthResponse,
   RegisterRequest,
   LoginRequest,
+  ForgotPasswordRequest,
+  ResetPasswordRequest,
 } from './schemas/auth.js';
 
 export type {
