@@ -55,45 +55,12 @@
     })(window,document,'script','dataLayer','GTM-P9HVW6CM');</script>
     <!-- End Google Tag Manager -->
 
-    <!-- Google Analytics 4 + Google Ads + Meta Pixel (disabled when VITE_ANALYTICS_ENABLED=false) -->
+    <!-- gtag/fbq stubs — GTM loads GA4/Google Ads/Meta Pixel; these prevent
+         ReferenceError when tracking.ts calls gtag()/fbq() before GTM injects them -->
     <script>
       window.dataLayer = window.dataLayer || [];
-
-      if ('%VITE_ANALYTICS_ENABLED%' !== 'false') {
-        // Google Ads (primary — loads conversion tracking code) + GA4
-        var _s = document.createElement('script');
-        _s.async = true;
-        _s.src = 'https://www.googletagmanager.com/gtag/js?id=AW-17984095556';
-        document.head.appendChild(_s);
-        function gtag(){dataLayer.push(arguments);}
-        window.gtag = gtag;
-        gtag('js', new Date());
-        gtag('consent', 'default', {
-          analytics_storage: 'granted',
-          ad_storage: 'granted',
-          ad_user_data: 'granted',
-          ad_personalization: 'granted'
-        });
-        gtag('config', 'AW-17984095556', { allow_enhanced_conversions: true });
-        gtag('config', 'G-CMBEFV9ZW3');
-        gtag('set', 'linker', { domains: ['startclaw.ai', 'app.startclaw.ai'], accept_incoming: true });
-
-        // Meta Pixel
-        !function(f,b,e,v,n,t,s)
-        {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
-        n.callMethod.apply(n,arguments):n.queue.push(arguments)};
-        if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
-        n.queue=[];t=b.createElement(e);t.async=!0;
-        t.src=v;s=b.getElementsByTagName(e)[0];
-        s.parentNode.insertBefore(t,s)}(window, document,'script',
-        'https://connect.facebook.net/en_US/fbevents.js');
-        fbq('init', '1644404593234503');
-        fbq('track', 'PageView');
-      } else {
-        // Stubs so direct gtag/fbq calls never throw ReferenceError when analytics is disabled
-        window.gtag = function(){};
-        window.fbq = function(){};
-      }
+      window.gtag = function(){dataLayer.push(arguments);};
+      window.fbq = window.fbq || function(){};
     </script>
   </head>
   <body class="min-h-screen bg-background text-foreground font-sans">
@@ -101,15 +68,6 @@
     <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-P9HVW6CM"
     height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <!-- End Google Tag Manager (noscript) -->
-    <noscript>
-      <img
-        height="1"
-        width="1"
-        style="display:none"
-        src="https://www.facebook.com/tr?id=1644404593234503&ev=PageView&noscript=1"
-        alt=""
-      />
-    </noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
