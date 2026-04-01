@@ -174,7 +174,7 @@ export const configuration = (): AppConfig => {
       fromEmail: env.RESEND_FROM_EMAIL ?? 'noreply@startclaw.ai',
     },
     githubToken: env.GITHUB_TOKEN ?? '',
-    redisUrl: process.env.REDIS_URL || 'redis://localhost:6379',
+    redisUrl: process.env.REDIS_URL || 'redis://localhost:6399',
     sharedBotToken: process.env.SHARED_BOT_TOKEN || '',
     sharedBotUsername: process.env.SHARED_BOT_USERNAME || '',
     sharedBotCallbackSecret: process.env.SHARED_BOT_CALLBACK_SECRET || '',
