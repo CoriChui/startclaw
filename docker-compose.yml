@@ -91,6 +91,21 @@ services:
       retries: 3
       start_period: 15s
 
+  # ── Redis (auth allowlist, pairing tokens, rate limiting) ───
+  redis:
+    image: redis:7-alpine
+    restart: always
+    command: redis-server --appendonly yes --maxmemory 64mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis-data:/data
+    networks:
+      - zeroclaw-internal
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
   # ── Portainer (production only) ──────────────────────────────
   #
   # Usage:
@@ -150,6 +165,7 @@ services:
 volumes:
   pgdata:
   portainer_data:
+  redis-data:
 
 # ── Networks ───────────────────────────────────────────────────
 # startclaw-internal: shared by postgres + api.
