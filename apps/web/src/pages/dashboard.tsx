@@ -60,8 +60,9 @@ export default function BotsPage() {
     }
   }, []);
 
-  // New users with no bots and no pairing → activate page
-  const showActivation = hasNoBots && !hasPairing && !isAdmin && !checkoutReturned;
+  // New users with no bots and no pairing → activate page (wait for both queries)
+  const showActivation =
+    hasNoBots && !isSharedBotLoading && !hasPairing && !isAdmin && !checkoutReturned;
 
   useEffect(() => {
     if (showActivation) {
