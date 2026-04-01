@@ -90,6 +90,7 @@ export const ApiEnvSchema = z.object({
   // Shared Bot (optional — single shared Telegram bot for pairing)
   SHARED_BOT_TOKEN: z.string().optional(),
   SHARED_BOT_USERNAME: z.string().optional(),
+  SHARED_BOT_CALLBACK_SECRET: z.string().optional(),
 
   // Google Ads Conversions API (optional — server-side offline conversions)
   GOOGLE_ADS_CUSTOMER_ID: z.string().optional(),

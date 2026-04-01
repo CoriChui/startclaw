@@ -90,6 +90,7 @@ export interface AppConfig {
   redisUrl: string;
   sharedBotToken: string;
   sharedBotUsername: string;
+  sharedBotCallbackSecret: string;
   googleAds: {
     customerId: string;
     conversionActionId: string;
@@ -176,6 +177,7 @@ export const configuration = (): AppConfig => {
     redisUrl: process.env.REDIS_URL || 'redis://localhost:6379',
     sharedBotToken: process.env.SHARED_BOT_TOKEN || '',
     sharedBotUsername: process.env.SHARED_BOT_USERNAME || '',
+    sharedBotCallbackSecret: process.env.SHARED_BOT_CALLBACK_SECRET || '',
     googleAds: {
       customerId: env.GOOGLE_ADS_CUSTOMER_ID ?? '',
       conversionActionId: env.GOOGLE_ADS_CONVERSION_ACTION_ID ?? '',

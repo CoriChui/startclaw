@@ -109,6 +109,7 @@ export class ZeroClawConfigService {
         api_callback_url: 'http://api:3000',
         cache_ttl_secs: 300,
         unauthorized_message: 'To use this bot, subscribe at https://startclaw.ai',
+        callback_secret: this.configService.get('sharedBotCallbackSecret', { infer: true }),
       },
       gateway: { enabled: false },
       security: { workspace_only: false },

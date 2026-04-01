@@ -1,9 +1,21 @@
-import { Controller, Get, Post, Body, HttpCode, UseGuards, Logger } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Headers,
+  HttpCode,
+  UseGuards,
+  Logger,
+  ForbiddenException,
+} from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
+import { ConfigService } from '@nestjs/config';
 import { SharedBotService } from './shared-bot.service.js';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator.js';
 import { ApiResponseDto } from '../../common/dto/api-response.dto.js';
+import type { AppConfig } from '../../config/configuration.js';
 import type { User } from '@prisma/client';
 
 @ApiTags('shared-bot')
@@ -11,7 +23,10 @@ import type { User } from '@prisma/client';
 export class SharedBotController {
   private readonly logger = new Logger(SharedBotController.name);
 
-  constructor(private readonly sharedBotService: SharedBotService) {}
+  constructor(
+    private readonly sharedBotService: SharedBotService,
+    private readonly configService: ConfigService<AppConfig, true>,
+  ) {}
 
   /** Get deep link and pairing status for the current user. */
   @Get('my-link')
@@ -34,8 +49,15 @@ export class SharedBotController {
   @HttpCode(200)
   @ApiOperation({ summary: 'ZeroClaw pairing callback' })
   @ApiResponse({ status: 200 })
-  @ApiResponse({ status: 400 })
-  async onPaired(@Body() body: { userId: string; chatId: string }): Promise<{ ok: boolean }> {
+  @ApiResponse({ status: 403 })
+  async onPaired(
+    @Headers('x-callback-secret') secret: string,
+    @Body() body: { userId: string; chatId: string },
+  ): Promise<{ ok: boolean }> {
+    const expected = this.configService.get('sharedBotCallbackSecret', { infer: true });
+    if (!expected || secret !== expected) {
+      throw new ForbiddenException('Invalid callback secret');
+    }
     if (!body.userId || !body.chatId) {
       return { ok: false };
     }
