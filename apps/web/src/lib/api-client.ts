@@ -316,7 +316,7 @@ export const billingApi = {
   createCheckoutSession(
     priceId: string,
     deploymentId?: string,
-    type?: 'pool' | 'standard',
+    type?: 'pool' | 'standard' | 'shared',
   ): Promise<{ url: string }> {
     return apiClient<{ url: string }>('/billing/checkout', {
       method: 'POST',
@@ -386,6 +386,11 @@ export const poolApi = {
   getMyBot(): Promise<{ username: string; deepLink: string } | null> {
     return apiClient<{ username: string; deepLink: string } | null>('/bot-pool/my-bot');
   },
+};
+
+export const sharedBotApi = {
+  getMyLink: () =>
+    apiClient<{ paired: boolean; deepLink?: string; chatId?: string }>('/shared-bot/my-link'),
 };
 
 export const adminApi = {

@@ -5,7 +5,7 @@ import { GA4_ID } from '@/lib/tracking';
 import { DashboardHeader } from '@/components/dashboard/dashboard-header';
 import { DeployDialog } from '@/components/dashboard/deploy-dialog';
 import DeploymentList from '@/components/dashboard/deployment-list';
-import { PoolCheckoutSuccess } from '@/components/dashboard/pool-activation';
+import { SharedBotActivation } from '@/components/dashboard/shared-bot-activation';
 import { useDeployments, DEPLOYMENTS_KEY } from '@/lib/hooks/use-deployments';
 import { useAuth } from '@/lib/auth-context';
 import { deploymentsApi } from '@/lib/api-client';
@@ -85,7 +85,7 @@ export default function BotsPage() {
     return (
       <>
         <DashboardHeader title="Bots" />
-        <PoolCheckoutSuccess />
+        <SharedBotActivation />
       </>
     );
   }

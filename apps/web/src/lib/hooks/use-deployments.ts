@@ -122,7 +122,7 @@ export function useCreateCheckoutSession() {
     }: {
       priceId: string;
       deploymentId?: string;
-      type?: 'pool' | 'standard';
+      type?: 'pool' | 'standard' | 'shared';
     }) => billingApi.createCheckoutSession(priceId, deploymentId, type),
   });
 }

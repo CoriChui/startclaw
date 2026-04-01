@@ -47,7 +47,7 @@ export default function ActivatePage() {
     try {
       const result = await checkoutMutation.mutateAsync({
         priceId: PRO_PRICE_ID,
-        type: 'pool',
+        type: 'shared',
       });
       window.location.href = result.url;
     } catch {
