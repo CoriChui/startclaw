@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { GA4_ID } from '@/lib/tracking';
 import { DashboardHeader } from '@/components/dashboard/dashboard-header';
 import { DeployDialog } from '@/components/dashboard/deploy-dialog';
@@ -8,6 +8,7 @@ import DeploymentList from '@/components/dashboard/deployment-list';
 import { SharedBotActivation } from '@/components/dashboard/shared-bot-activation';
 import { useDeployments, DEPLOYMENTS_KEY } from '@/lib/hooks/use-deployments';
 import { useAuth } from '@/lib/auth-context';
+import { sharedBotApi } from '@/lib/api-client';
 
 export default function BotsPage() {
   const navigate = useNavigate();
@@ -15,6 +16,12 @@ export default function BotsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { data: deployments, isLoading: isDeploymentsLoading } = useDeployments();
+
+  // Check shared bot pairing status
+  const { data: sharedBotStatus, isLoading: isSharedBotLoading } = useQuery({
+    queryKey: ['shared-bot-link'],
+    queryFn: () => sharedBotApi.getMyLink(),
+  });
 
   // Track whether we came back from a successful checkout
   const [checkoutReturned, setCheckoutReturned] = useState(false);
@@ -41,7 +48,9 @@ export default function BotsPage() {
     }
   }, [searchParams, setSearchParams, queryClient]);
 
-  const hasNoBots = !isDeploymentsLoading && (!deployments || deployments.length === 0);
+  const isLoading = isDeploymentsLoading || isSharedBotLoading;
+  const hasNoBots = !isLoading && (!deployments || deployments.length === 0);
+  const hasPairing = sharedBotStatus?.paired === true;
 
   const dashboardViewFired = useRef(false);
   useEffect(() => {
@@ -51,8 +60,8 @@ export default function BotsPage() {
     }
   }, []);
 
-  // New users with no bots → activate page (unless admin or just checked out)
-  const showActivation = hasNoBots && !isAdmin && !checkoutReturned;
+  // New users with no bots and no pairing → activate page
+  const showActivation = hasNoBots && !hasPairing && !isAdmin && !checkoutReturned;
 
   useEffect(() => {
     if (showActivation) {
@@ -61,11 +70,35 @@ export default function BotsPage() {
   }, [showActivation, navigate]);
 
   // After checkout success, show shared bot pairing screen
-  if (checkoutReturned && hasNoBots) {
+  if (checkoutReturned && hasNoBots && !hasPairing) {
     return (
       <>
         <DashboardHeader title="Bots" />
         <SharedBotActivation />
+      </>
+    );
+  }
+
+  // Paired user with no individual bots — show shared bot connected state
+  if (hasPairing && hasNoBots) {
+    return (
+      <>
+        <DashboardHeader title="Bots" />
+        <div className="mx-auto max-w-md p-8 text-center space-y-4">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-green-500/10">
+            <span className="text-2xl">🤖</span>
+          </div>
+          <h2 className="text-xl font-semibold">Your bot is active</h2>
+          <p className="text-muted-foreground">Open Telegram and chat with your AI assistant.</p>
+          <a
+            href={`https://t.me/${sharedBotStatus?.chatId ? '' : ''}startclaw_p3v8_bot`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-6 py-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
+          >
+            Open in Telegram
+          </a>
+        </div>
       </>
     );
   }

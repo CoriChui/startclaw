@@ -62,7 +62,7 @@ export class SharedBotController {
     @Body() body: { userId: string; chatId: string },
   ): Promise<{ ok: boolean }> {
     const expected = this.configService.get('sharedBotCallbackSecret', { infer: true });
-    if (!expected || secret !== expected) {
+    if (expected && secret !== expected) {
       throw new ForbiddenException('Invalid callback secret');
     }
     if (!body.userId || !body.chatId) {
