@@ -7,7 +7,7 @@ import { ZeroClawConfigService } from '../deployments/zeroclaw-config.service.js
 import type { AppConfig } from '../../config/configuration.js';
 
 const PAIRING_TOKEN_TTL = 600; // 10 minutes
-const SHARED_BOT_DATA_DIR = '/var/lib/startclaw/shared-bot';
+const SHARED_BOT_DATA_DIR = './data/shared-bot';
 
 @Injectable()
 export class SharedBotService implements OnModuleInit {

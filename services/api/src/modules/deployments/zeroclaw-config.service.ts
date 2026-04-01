@@ -124,7 +124,6 @@ export class ZeroClawConfigService {
   /** Generate config.toml content for the shared bot. */
   private buildSharedBotConfigToml(): string {
     const botToken = this.configService.get('sharedBotToken', { infer: true });
-    const redisUrl = this.configService.get('redisUrl', { infer: true });
     const callbackSecret = this.configService.get('sharedBotCallbackSecret', { infer: true });
     const anthropicKey = this.configService.get('zeroclaw.anthropicApiKey', { infer: true });
 
@@ -153,7 +152,8 @@ export class ZeroClawConfigService {
         },
       },
       external_auth: {
-        redis_url: redisUrl,
+        // Always use Docker-internal URL (shared-bot runs in Docker alongside redis)
+        redis_url: 'redis://redis:6379',
         api_callback_url: 'http://api:3000',
         cache_ttl_secs: 300,
         unauthorized_message: 'To use this bot, subscribe at https://startclaw.ai',
