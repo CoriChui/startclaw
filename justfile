@@ -2,16 +2,24 @@
 
 # Start everything (Docker services + dev servers)
 dev:
-    docker compose up -d postgres playwright
-    pnpm dev
+    docker compose up -d postgres playwright redis
+    pnpm dev &
+    @sleep 8
+    docker compose up -d --force-recreate shared-bot
+    @echo "✅ All services ready"
+    wait
 
-# Start only Docker services (PostgreSQL + Playwright sidecar)
+# Start only Docker services (PostgreSQL + Playwright sidecar + Redis + Shared bot)
 up:
-    docker compose up -d postgres playwright
+    docker compose up -d postgres playwright redis shared-bot
 
 # Stop Docker services
 down:
     docker compose down
+
+# Restart shared bot (after config/env changes)
+restart-shared-bot:
+    docker compose up -d --force-recreate shared-bot
 
 # Start only dev servers (API + web)
 serve:
@@ -53,6 +61,10 @@ generate:
 migrate:
     pnpm --filter @startclaw/api exec prisma migrate dev
 
+# Apply migrations (production-style, no prompts)
+migrate-deploy:
+    pnpm --filter @startclaw/api exec prisma migrate deploy
+
 # Open Prisma Studio (visual DB browser)
 studio:
     pnpm --filter @startclaw/api exec prisma studio
@@ -64,3 +76,7 @@ build:
 # Stripe webhook listener (run in separate terminal)
 stripe:
     stripe listen --forward-to localhost:3000/api/billing/webhook
+
+# Build shared ZeroClaw image locally
+build-shared-bot:
+    cd zeroclaw && docker build -f Dockerfile.local --target runtime -t zeroclaw:shared .
