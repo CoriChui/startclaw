@@ -113,6 +113,8 @@ services:
     image: zeroclaw:shared
     container_name: shared-bot
     restart: always
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
     environment:
       - ZEROCLAW_WORKSPACE=/zeroclaw-data/workspace
       - ZEROCLAW_ALLOW_PUBLIC_BIND=true

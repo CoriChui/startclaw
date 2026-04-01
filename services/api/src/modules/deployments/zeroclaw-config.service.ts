@@ -154,7 +154,7 @@ export class ZeroClawConfigService {
       external_auth: {
         // Always use Docker-internal URL (shared-bot runs in Docker alongside redis)
         redis_url: 'redis://redis:6379',
-        api_callback_url: 'http://api:3000',
+        api_callback_url: process.env.SHARED_BOT_API_CALLBACK_URL || 'http://api:3000',
         cache_ttl_secs: 300,
         unauthorized_message: 'To use this bot, subscribe at https://startclaw.ai',
         callback_secret: callbackSecret,
