@@ -391,6 +391,13 @@ export const poolApi = {
 export const sharedBotApi = {
   getMyLink: () =>
     apiClient<{ paired: boolean; deepLink?: string; chatId?: string }>('/shared-bot/my-link'),
+  getUsage: () =>
+    apiClient<{
+      messageCount: number;
+      inputTokens: number;
+      outputTokens: number;
+      estimatedCostUsd: number;
+    }>('/shared-bot/usage'),
 };
 
 export const adminApi = {

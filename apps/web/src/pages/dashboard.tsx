@@ -80,17 +80,55 @@ export default function BotsPage() {
     );
   }
 
+  // Shared bot usage stats
+  const { data: usage } = useQuery({
+    queryKey: ['shared-bot-usage'],
+    queryFn: () => sharedBotApi.getUsage(),
+    enabled: hasPairing && hasNoBots,
+    refetchInterval: 30_000,
+  });
+
   // Paired user with no individual bots — show shared bot connected state
   if (hasPairing && hasNoBots) {
     return (
       <>
         <DashboardHeader title="Bots" />
-        <div className="mx-auto max-w-md p-8 text-center space-y-4">
+        <div className="mx-auto max-w-md p-8 text-center space-y-6">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-green-500/10">
             <span className="text-2xl">🤖</span>
           </div>
           <h2 className="text-xl font-semibold">Your bot is active</h2>
           <p className="text-muted-foreground">Open Telegram and chat with your AI assistant.</p>
+
+          {usage && usage.messageCount > 0 && (
+            <div className="grid grid-cols-2 gap-3 text-left">
+              <div className="rounded-lg border bg-card p-3">
+                <p className="text-xs text-muted-foreground">Messages</p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {usage.messageCount.toLocaleString()}
+                </p>
+              </div>
+              <div className="rounded-lg border bg-card p-3">
+                <p className="text-xs text-muted-foreground">Est. cost</p>
+                <p className="text-lg font-semibold tabular-nums">
+                  ${usage.estimatedCostUsd.toFixed(2)}
+                </p>
+              </div>
+              <div className="rounded-lg border bg-card p-3">
+                <p className="text-xs text-muted-foreground">Input tokens</p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {usage.inputTokens.toLocaleString()}
+                </p>
+              </div>
+              <div className="rounded-lg border bg-card p-3">
+                <p className="text-xs text-muted-foreground">Output tokens</p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {usage.outputTokens.toLocaleString()}
+                </p>
+              </div>
+            </div>
+          )}
+
           <a
             href={`https://t.me/${sharedBotStatus?.chatId ? '' : ''}startclaw_p3v8_bot`}
             target="_blank"

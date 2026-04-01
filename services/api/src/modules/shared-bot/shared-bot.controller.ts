@@ -51,6 +51,34 @@ export class SharedBotController {
     }
   }
 
+  /** Set Composio entity ID for the current user's shared bot chat. */
+  @Post('composio-entity')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Set Composio entity for shared bot user' })
+  @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 401 })
+  async setComposioEntity(
+    @CurrentUser() user: User,
+    @Body() body: { entityId: string },
+  ): Promise<ApiResponseDto<unknown>> {
+    await this.sharedBotService.setComposioEntity(user.id, body.entityId);
+    return ApiResponseDto.ok({ ok: true });
+  }
+
+  /** Get usage stats for the current user's shared bot. */
+  @Get('usage')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get usage stats for shared bot user' })
+  @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 401 })
+  async getUsage(@CurrentUser() user: User): Promise<ApiResponseDto<unknown>> {
+    const usage = await this.sharedBotService.getUsageSummary(user.id);
+    return ApiResponseDto.ok(usage);
+  }
+
   /** Callback from ZeroClaw after successful /start auth pairing. */
   @Post('paired')
   @HttpCode(200)

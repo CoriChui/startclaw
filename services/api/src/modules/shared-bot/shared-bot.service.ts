@@ -1,6 +1,8 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { RedisService } from '../../common/redis.service.js';
 import { ZeroClawConfigService } from '../deployments/zeroclaw-config.service.js';
@@ -88,5 +90,60 @@ export class SharedBotService implements OnModuleInit {
       data: { active: false },
     });
     this.logger.log(`Pairing revoked for user ${userId} (chat ${pairing.chatId})`);
+  }
+
+  /** Store Composio entity ID for a user's Telegram chat. */
+  async setComposioEntity(userId: string, entityId: string): Promise<void> {
+    const pairing = await this.prisma.telegramPairing.findFirst({
+      where: { userId, active: true },
+    });
+    if (pairing) {
+      await this.redis.set(`composio:${pairing.chatId}`, entityId, 3600);
+    }
+  }
+
+  /** Get usage summary for a shared bot user. */
+  async getUsageSummary(userId: string): Promise<{
+    messageCount: number;
+    inputTokens: number;
+    outputTokens: number;
+    estimatedCostUsd: number;
+  }> {
+    const pairing = await this.prisma.telegramPairing.findFirst({
+      where: { userId, active: true },
+    });
+    if (!pairing) {
+      return { messageCount: 0, inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0 };
+    }
+
+    const dataDir = process.env.SHARED_BOT_DATA_DIR || SHARED_BOT_DATA_DIR;
+    const costsPath = join(dataDir, 'workspace', 'state', 'costs.jsonl');
+
+    let messageCount = 0;
+    let inputTokens = 0;
+    let outputTokens = 0;
+    let estimatedCostUsd = 0;
+
+    try {
+      const content = readFileSync(costsPath, 'utf-8');
+      for (const line of content.split('\n').filter(Boolean)) {
+        try {
+          const record = JSON.parse(line) as Record<string, unknown>;
+          if (record.sender_id === pairing.chatId) {
+            messageCount++;
+            inputTokens += (record.input_tokens as number) || 0;
+            outputTokens += (record.output_tokens as number) || 0;
+            estimatedCostUsd +=
+              (record.cost_usd as number) || (record.total_cost_usd as number) || 0;
+          }
+        } catch {
+          /* skip malformed lines */
+        }
+      }
+    } catch {
+      /* file may not exist yet */
+    }
+
+    return { messageCount, inputTokens, outputTokens, estimatedCostUsd };
   }
 }
