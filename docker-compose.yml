@@ -106,6 +106,31 @@ services:
       timeout: 3s
       retries: 3
 
+  # ── Shared bot (production + shared-bot profiles) ────────────
+  shared-bot:
+    image: zeroclaw:shared
+    container_name: shared-bot
+    restart: always
+    environment:
+      - ZEROCLAW_WORKSPACE=/zeroclaw-data/workspace
+      - ZEROCLAW_ALLOW_PUBLIC_BIND=true
+    volumes:
+      - shared-bot-data:/zeroclaw-data
+      - ${SCREENSHOTS_PATH:-./data/screenshots}:/zeroclaw-data/workspace/screenshots
+    networks:
+      - zeroclaw-internal
+    depends_on:
+      redis:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '1.0'
+    profiles:
+      - production
+      - shared-bot
+
   # ── Portainer (production only) ──────────────────────────────
   #
   # Usage:
@@ -166,6 +191,7 @@ volumes:
   pgdata:
   portainer_data:
   redis-data:
+  shared-bot-data:
 
 # ── Networks ───────────────────────────────────────────────────
 # startclaw-internal: shared by postgres + api.

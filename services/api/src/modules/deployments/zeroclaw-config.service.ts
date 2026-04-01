@@ -83,6 +83,45 @@ export class ZeroClawConfigService {
     return { nodeControlToken };
   }
 
+  /** Generate config.toml for the shared bot container. */
+  buildSharedBotConfig(): string {
+    const botToken = this.configService.get('sharedBotToken', { infer: true });
+    const redisUrl = this.configService.get('redisUrl', { infer: true });
+
+    const config: Record<string, unknown> = {
+      model: {
+        provider: 'anthropic',
+        model_id: 'claude-haiku-4-5-20251001',
+        temperature: 0.3,
+        max_tokens: 8192,
+      },
+      channels: {
+        telegram: [
+          {
+            bot_token: botToken,
+            allowed_users: [],
+            stream_mode: 'edit',
+          },
+        ],
+      },
+      external_auth: {
+        redis_url: redisUrl,
+        api_callback_url: 'http://api:3000',
+        cache_ttl_secs: 300,
+        unauthorized_message: 'To use this bot, subscribe at https://startclaw.ai',
+      },
+      gateway: { enabled: false },
+      security: { workspace_only: false },
+      observability: {
+        metrics: true,
+        runtime_trace: true,
+        max_trace_entries: 5000,
+      },
+    };
+
+    return TOML.stringify(config as JsonMap);
+  }
+
   private buildConfig(params: GenerateConfigParams): Record<string, unknown> {
     const modelId = this.resolveModel(params.model);
 
