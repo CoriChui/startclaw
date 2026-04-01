@@ -8,7 +8,6 @@ import DeploymentList from '@/components/dashboard/deployment-list';
 import { SharedBotActivation } from '@/components/dashboard/shared-bot-activation';
 import { useDeployments, DEPLOYMENTS_KEY } from '@/lib/hooks/use-deployments';
 import { useAuth } from '@/lib/auth-context';
-import { deploymentsApi } from '@/lib/api-client';
 
 export default function BotsPage() {
   const navigate = useNavigate();
@@ -17,20 +16,16 @@ export default function BotsPage() {
   const queryClient = useQueryClient();
   const { data: deployments, isLoading: isDeploymentsLoading } = useDeployments();
 
-  // Track whether we came back from a successful pool checkout.
-  // Only shown when checkout=success AND user has no deployments (pool flow).
-  // Standard deploy flow always creates a deployment before checkout, so deployments.length > 0.
-  const [poolCheckoutReturned, setPoolCheckoutReturned] = useState(false);
+  // Track whether we came back from a successful checkout
+  const [checkoutReturned, setCheckoutReturned] = useState(false);
 
   useEffect(() => {
     const checkout = searchParams.get('checkout');
 
     if (checkout === 'success' || checkout === 'topup_success') {
-      // Conversion tracking already fired in main.tsx (trackCheckoutReturn) before auth guard.
-      // Here we just clean up params and refetch data.
       if (checkout === 'success') {
         void queryClient.invalidateQueries({ queryKey: DEPLOYMENTS_KEY });
-        setPoolCheckoutReturned(true);
+        setCheckoutReturned(true);
       }
 
       searchParams.delete('checkout');
@@ -40,25 +35,13 @@ export default function BotsPage() {
     }
 
     if (checkout === 'cancelled') {
-      const deploymentId = searchParams.get('deploymentId');
-      if (deploymentId) {
-        void deploymentsApi.cancelPending(deploymentId).catch(() => {});
-      }
       searchParams.delete('checkout');
       searchParams.delete('deploymentId');
       setSearchParams(searchParams, { replace: true });
     }
   }, [searchParams, setSearchParams, queryClient]);
 
-  // A user "has bots" only if they have active/running deployments (not PENDING_PAYMENT pool bots)
-  const activeBots = deployments?.filter((d) => d.status !== 'PENDING_PAYMENT') ?? [];
-
-  // Once the bot is claimed and running, dismiss pool success screen
-  useEffect(() => {
-    if (poolCheckoutReturned && !isDeploymentsLoading && activeBots.length > 0) {
-      setPoolCheckoutReturned(false);
-    }
-  }, [poolCheckoutReturned, isDeploymentsLoading, activeBots.length]);
+  const hasNoBots = !isDeploymentsLoading && (!deployments || deployments.length === 0);
 
   const dashboardViewFired = useRef(false);
   useEffect(() => {
@@ -67,21 +50,18 @@ export default function BotsPage() {
       gtag('event', 'dashboard_view', { send_to: GA4_ID });
     }
   }, []);
-  const hasNoBots = !isDeploymentsLoading && activeBots.length === 0;
-  const hasPendingPoolBot = deployments?.some((d) => d.status === 'PENDING_PAYMENT') ?? false;
-  const showPoolSuccess = (poolCheckoutReturned || hasPendingPoolBot) && hasNoBots;
-  const showActivation = hasNoBots && !isAdmin && !poolCheckoutReturned && !hasPendingPoolBot;
 
-  // Redirect new users (no bots, no pending pool) to activation page
-  // Must be before any conditional returns to satisfy React hooks rules
+  // New users with no bots → activate page (unless admin or just checked out)
+  const showActivation = hasNoBots && !isAdmin && !checkoutReturned;
+
   useEffect(() => {
     if (showActivation) {
       navigate('/activate', { replace: true });
     }
   }, [showActivation, navigate]);
 
-  // Pool checkout success screen
-  if (showPoolSuccess) {
+  // After checkout success, show shared bot pairing screen
+  if (checkoutReturned && hasNoBots) {
     return (
       <>
         <DashboardHeader title="Bots" />
