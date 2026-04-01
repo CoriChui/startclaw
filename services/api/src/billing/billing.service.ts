@@ -13,6 +13,7 @@ import type { MetaContextDto } from '../modules/meta/dto/meta-context.dto.js';
 import { GA4Service } from '../modules/ga4/ga4.service.js';
 import { GoogleAdsService } from '../modules/google-ads/google-ads.service.js';
 import { BotPoolService } from '../modules/bot-pool/bot-pool.service.js';
+import { SharedBotService } from '../modules/shared-bot/shared-bot.service.js';
 import { encrypt } from '../common/crypto.js';
 
 @Injectable()
@@ -30,6 +31,7 @@ export class BillingService {
     private readonly ga4Service: GA4Service,
     private readonly googleAdsService: GoogleAdsService,
     private readonly botPoolService: BotPoolService,
+    private readonly sharedBotService: SharedBotService,
   ) {
     const secretKey = this.configService.get('stripe.secretKey', {
       infer: true,
@@ -87,7 +89,7 @@ export class BillingService {
     deploymentId?: string,
     meta?: MetaContextDto,
     utmParams?: Record<string, string | undefined>,
-    type?: 'pool' | 'standard',
+    type?: 'pool' | 'standard' | 'shared',
   ): Promise<string> {
     this.validatePriceId(priceId);
 
@@ -263,6 +265,19 @@ export class BillingService {
             }
           }
 
+          // Shared bot flow: generate pairing token
+          if (session.metadata?.type === 'shared' && checkoutUserId) {
+            this.logger.log(`Shared bot flow: generating pairing token for user ${checkoutUserId}`);
+            try {
+              await this.sharedBotService.generatePairingToken(checkoutUserId);
+              this.logger.log(`Shared bot pairing token generated for user ${checkoutUserId}`);
+            } catch (e) {
+              this.logger.error(
+                `Failed to generate shared bot pairing token: ${e instanceof Error ? e.message : String(e)}`,
+              );
+            }
+          }
+
           await this.upsertSubscription(subscription, deploymentId, checkoutUserId);
 
           // Copy tracking metadata to subscription so Zapier can read it
@@ -337,7 +352,12 @@ export class BillingService {
 
           // Auto-start container for new deployments after successful checkout
           // Skip for pool bots — they start after user presses /start in Telegram
-          if (deploymentId && session.metadata?.type !== 'pool') {
+          // Skip for shared bots — no dedicated container, uses shared bot runtime
+          if (
+            deploymentId &&
+            session.metadata?.type !== 'pool' &&
+            session.metadata?.type !== 'shared'
+          ) {
             const deployment = await this.prisma.deployment.findUnique({
               where: { id: deploymentId },
             });
@@ -526,6 +546,15 @@ export class BillingService {
         } catch (e) {
           this.logger.warn(
             `Failed to release pool bot for deployment ${existingSub.deploymentId}: ${e instanceof Error ? e.message : String(e)}`,
+          );
+        }
+
+        // Revoke shared bot pairing if user has one
+        try {
+          await this.sharedBotService.revokePairing(user.id);
+        } catch (e) {
+          this.logger.warn(
+            `Failed to revoke shared bot pairing for user ${user.id}: ${e instanceof Error ? e.message : String(e)}`,
           );
         }
 

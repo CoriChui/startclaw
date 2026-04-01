@@ -7,6 +7,7 @@ import { MetaConversionsModule } from '../modules/meta/meta-conversions.module.j
 import { GA4Module } from '../modules/ga4/ga4.module.js';
 import { GoogleAdsModule } from '../modules/google-ads/google-ads.module.js';
 import { BotPoolModule } from '../modules/bot-pool/bot-pool.module.js';
+import { SharedBotModule } from '../modules/shared-bot/shared-bot.module.js';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { BotPoolModule } from '../modules/bot-pool/bot-pool.module.js';
     GA4Module,
     GoogleAdsModule,
     BotPoolModule,
+    SharedBotModule,
   ],
   providers: [BillingService],
   controllers: [BillingController],

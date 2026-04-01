@@ -67,8 +67,8 @@ export class CreateCheckoutDto {
   @IsOptional()
   gclid?: string;
 
-  @ApiPropertyOptional({ enum: ['pool', 'standard'] })
+  @ApiPropertyOptional({ enum: ['pool', 'standard', 'shared'] })
   @IsOptional()
-  @IsIn(['pool', 'standard'])
-  type?: 'pool' | 'standard';
+  @IsIn(['pool', 'standard', 'shared'])
+  type?: 'pool' | 'standard' | 'shared';
 }
