@@ -40,8 +40,15 @@ export class SharedBotController {
     if (status.paired) {
       return ApiResponseDto.ok({ paired: true, chatId: status.chatId });
     }
-    const link = await this.sharedBotService.getDeepLink(user.id);
-    return ApiResponseDto.ok({ paired: false, deepLink: link.deepLink });
+    try {
+      const link = await this.sharedBotService.getDeepLink(user.id);
+      return ApiResponseDto.ok({ paired: false, deepLink: link.deepLink });
+    } catch (e) {
+      this.logger.warn(
+        `Failed to generate deep link: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return ApiResponseDto.ok({ paired: false, deepLink: null });
+    }
   }
 
   /** Callback from ZeroClaw after successful /start auth pairing. */
