@@ -1,21 +1,33 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { RedisService } from '../../common/redis.service.js';
+import { ZeroClawConfigService } from '../deployments/zeroclaw-config.service.js';
 import type { AppConfig } from '../../config/configuration.js';
 
 const PAIRING_TOKEN_TTL = 600; // 10 minutes
+const SHARED_BOT_DATA_DIR = '/var/lib/startclaw/shared-bot';
 
 @Injectable()
-export class SharedBotService {
+export class SharedBotService implements OnModuleInit {
   private readonly logger = new Logger(SharedBotService.name);
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
     private readonly configService: ConfigService<AppConfig, true>,
+    private readonly zeroClawConfig: ZeroClawConfigService,
   ) {}
+
+  onModuleInit(): void {
+    const dataDir = process.env.SHARED_BOT_DATA_DIR || SHARED_BOT_DATA_DIR;
+    try {
+      this.zeroClawConfig.setupSharedBot(dataDir);
+    } catch (e) {
+      this.logger.warn(`Shared bot setup skipped: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
 
   private get botUsername(): string {
     return this.configService.get('sharedBotUsername', { infer: true });

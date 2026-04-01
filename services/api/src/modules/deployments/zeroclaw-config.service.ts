@@ -83,40 +83,185 @@ export class ZeroClawConfigService {
     return { nodeControlToken };
   }
 
-  /** Generate config.toml for the shared bot container. */
-  buildSharedBotConfig(): string {
+  /**
+   * Set up the shared bot — writes config.toml, SOUL.md, and SKILL.md.
+   * Called at API startup and when config needs regeneration.
+   */
+  setupSharedBot(dataDir: string): void {
+    const botToken = this.configService.get('sharedBotToken', { infer: true });
+    if (!botToken) {
+      this.logger.warn('SHARED_BOT_TOKEN not set — skipping shared bot setup');
+      return;
+    }
+
+    const configDir = join(dataDir, '.zeroclaw');
+    const workspaceDir = join(dataDir, 'workspace');
+    mkdirSync(configDir, { recursive: true });
+    mkdirSync(workspaceDir, { recursive: true });
+
+    // Write config.toml
+    const configToml = this.buildSharedBotConfigToml();
+    writeFileSync(join(configDir, 'config.toml'), configToml, 'utf-8');
+
+    // Write SOUL.md (shared bot uses telegram platform, generic bot name)
+    const sharedParams: GenerateConfigParams = {
+      deploymentId: 'shared-bot',
+      botName: 'AI Assistant',
+      model: 'claude',
+      platform: 'telegram',
+      platformToken: botToken,
+    };
+    const soul = this.buildSoulMd(sharedParams);
+    writeFileSync(join(workspaceDir, 'SOUL.md'), soul, 'utf-8');
+
+    // Write SKILL.md (playwright-browser skill)
+    const screenshotBaseUrl = this.getScreenshotBaseUrl();
+    this.writePlaywrightSkill(workspaceDir, 'telegram', screenshotBaseUrl);
+
+    this.logger.log(`Shared bot configured at ${dataDir}`);
+  }
+
+  /** Generate config.toml content for the shared bot. */
+  private buildSharedBotConfigToml(): string {
     const botToken = this.configService.get('sharedBotToken', { infer: true });
     const redisUrl = this.configService.get('redisUrl', { infer: true });
+    const callbackSecret = this.configService.get('sharedBotCallbackSecret', { infer: true });
+    const anthropicKey = this.configService.get('zeroclaw.anthropicApiKey', { infer: true });
 
     const config: Record<string, unknown> = {
-      model: {
-        provider: 'anthropic',
-        model_id: 'claude-haiku-4-5-20251001',
-        temperature: 0.3,
-        max_tokens: 8192,
+      api_key: anthropicKey,
+      default_provider: 'anthropic',
+      default_model: 'claude-haiku-4-5-20251001',
+      default_temperature: 0.3,
+      gateway: {
+        host: '0.0.0.0',
+        port: 42617,
+        require_pairing: false,
+        allow_public_bind: true,
       },
-      channels: {
-        telegram: [
-          {
-            bot_token: botToken,
-            allowed_users: [],
-            stream_mode: 'edit',
-          },
-        ],
+      observability: {
+        backend: 'prometheus',
+        runtime_trace_mode: 'rolling',
+        runtime_trace_max_entries: 5000,
+      },
+      channels_config: {
+        cli: false,
+        telegram: {
+          bot_token: botToken,
+          allowed_users: [],
+          stream_mode: 'partial',
+        },
       },
       external_auth: {
         redis_url: redisUrl,
         api_callback_url: 'http://api:3000',
         cache_ttl_secs: 300,
         unauthorized_message: 'To use this bot, subscribe at https://startclaw.ai',
-        callback_secret: this.configService.get('sharedBotCallbackSecret', { infer: true }),
+        callback_secret: callbackSecret,
       },
-      gateway: { enabled: false },
-      security: { workspace_only: false },
-      observability: {
-        metrics: true,
-        runtime_trace: true,
-        max_trace_entries: 5000,
+      web_search: { enabled: false },
+      agent: {
+        max_tool_iterations: 15,
+        max_history_messages: 20,
+        compact_context: true,
+      },
+      skills: { open_skills_enabled: false, prompt_injection_mode: 'full' },
+      http_request: {
+        enabled: true,
+        allowed_domains: ['playwright'],
+        timeout_secs: 60,
+      },
+      autonomy: {
+        level: 'full',
+        workspace_only: false,
+        allowed_roots: ['/zeroclaw-data/workspace/screenshots'],
+        allowed_commands: [
+          'ls',
+          'cat',
+          'cp',
+          'grep',
+          'find',
+          'echo',
+          'pwd',
+          'wc',
+          'head',
+          'tail',
+          'date',
+          'sort',
+          'uniq',
+          'python3',
+          'python',
+          'node',
+          'git',
+        ],
+        forbidden_paths: [],
+        max_actions_per_hour: 100,
+        max_cost_per_day_cents: 1000,
+        non_cli_excluded_tools: [
+          'model_routing_config',
+          'model_switch',
+          'proxy_config',
+          'git_operations',
+          'content_search',
+          'glob_search',
+          'file_edit',
+          'backup',
+          'claude_code',
+          'claude_code_runner',
+          'codex_cli',
+          'opencode_cli',
+          'gemini_cli',
+          'cli_discovery',
+          'browser',
+          'browser_open',
+          'browser_delegate',
+          'screenshot',
+          'image_info',
+          'web_fetch',
+          'text_browser',
+          'hardware_board_info',
+          'hardware_memory_map',
+          'hardware_memory_read',
+          'mcp_client',
+          'mcp_deferred',
+          'mcp_protocol',
+          'mcp_tool',
+          'mcp_transport',
+          'sop_advance',
+          'sop_approve',
+          'sop_execute',
+          'sop_list',
+          'sop_status',
+          'swarm',
+          'delegate',
+          'node_capabilities',
+          'node_tool',
+          'cloud_ops',
+          'cloud_patterns',
+          'security_ops',
+          'knowledge_tool',
+          'tool_search',
+          'workspace_tool',
+          'project_intel',
+          'data_management',
+          'sessions',
+          'verifiable_intent',
+          'read_skill',
+          'schedule',
+          'calculator',
+          'canvas',
+          'llm_task',
+          'pushover',
+          'web_search',
+          'web_search_tool',
+        ],
+      },
+      transcription: {
+        enabled: true,
+        default_provider: 'groq',
+        api_key: this.configService.get('zeroclaw.groqApiKey', { infer: true }),
+        model: 'whisper-large-v3-turbo',
+        max_duration_secs: 60,
       },
     };
 
