@@ -116,7 +116,7 @@ services:
       - ZEROCLAW_ALLOW_PUBLIC_BIND=true
     volumes:
       - shared-bot-data:/zeroclaw-data
-      - ${SCREENSHOTS_PATH:-./data/screenshots}:/zeroclaw-data/workspace/screenshots
+      - ${SCREENSHOTS_DIR:-./services/api/data/screenshots}:/zeroclaw-data/workspace/screenshots
     networks:
       - zeroclaw-internal
     depends_on:
