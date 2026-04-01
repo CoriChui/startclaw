@@ -84,6 +84,13 @@ export const ApiEnvSchema = z.object({
   // GitHub (optional — authenticated API for skills catalog)
   GITHUB_TOKEN: z.string().optional(),
 
+  // Redis (optional — shared bot pairing, rate limiting)
+  REDIS_URL: z.string().optional(),
+
+  // Shared Bot (optional — single shared Telegram bot for pairing)
+  SHARED_BOT_TOKEN: z.string().optional(),
+  SHARED_BOT_USERNAME: z.string().optional(),
+
   // Google Ads Conversions API (optional — server-side offline conversions)
   GOOGLE_ADS_CUSTOMER_ID: z.string().optional(),
   GOOGLE_ADS_CONVERSION_ACTION_ID: z.string().optional(),

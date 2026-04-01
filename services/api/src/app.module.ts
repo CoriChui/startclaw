@@ -14,6 +14,7 @@ import { AdminBotModule } from './modules/admin-bot/admin-bot.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
 import { MiniAppModule } from './modules/miniapp/miniapp.module.js';
 import { PlaygroundModule } from './modules/playground/playground.module.js';
+import { RedisModule } from './common/redis.module.js';
 import { configuration } from './config/configuration.js';
 
 @Module({
@@ -24,6 +25,7 @@ import { configuration } from './config/configuration.js';
     }),
     ScheduleModule.forRoot(),
     PrismaModule,
+    RedisModule,
     HealthModule,
     UsersModule,
     AuthModule,

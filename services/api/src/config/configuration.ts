@@ -87,6 +87,9 @@ export interface AppConfig {
     fromEmail: string;
   };
   githubToken: string;
+  redisUrl: string;
+  sharedBotToken: string;
+  sharedBotUsername: string;
   googleAds: {
     customerId: string;
     conversionActionId: string;
@@ -170,6 +173,9 @@ export const configuration = (): AppConfig => {
       fromEmail: env.RESEND_FROM_EMAIL ?? 'noreply@startclaw.ai',
     },
     githubToken: env.GITHUB_TOKEN ?? '',
+    redisUrl: process.env.REDIS_URL || 'redis://localhost:6379',
+    sharedBotToken: process.env.SHARED_BOT_TOKEN || '',
+    sharedBotUsername: process.env.SHARED_BOT_USERNAME || '',
     googleAds: {
       customerId: env.GOOGLE_ADS_CUSTOMER_ID ?? '',
       conversionActionId: env.GOOGLE_ADS_CONVERSION_ACTION_ID ?? '',
