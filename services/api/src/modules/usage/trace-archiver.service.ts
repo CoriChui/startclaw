@@ -4,23 +4,33 @@ import { join } from 'node:path';
 import { PrismaService } from '../../prisma/prisma.service.js';
 
 interface TraceEvent {
-  type: string;
+  /** Event type — ZeroClaw uses `event_type`, not `type`. */
+  event_type: string;
   turn_id?: string;
   timestamp?: string;
-  content_preview?: string;
-  sender?: string;
-  model?: string;
-  input_tokens?: number;
-  output_tokens?: number;
-  duration_ms?: number;
-  raw_response?: string;
-  tool_name?: string;
-  arguments?: string;
-  output?: string;
-  success?: boolean;
-  tool_call_count?: number;
-  total_elapsed_ms?: number;
-  content?: string;
+  channel?: string;
+  /** Payload fields (ZeroClaw nests most data under `payload`). */
+  payload?: {
+    content_preview?: string;
+    sender?: string;
+    reply_target?: string;
+    message_id?: string;
+    model?: string;
+    input_tokens?: number;
+    output_tokens?: number;
+    cached_input_tokens?: number;
+    duration_ms?: number;
+    tool_call_count?: number;
+    total_elapsed_ms?: number;
+    content?: string;
+    raw_response?: string;
+    tool_name?: string;
+    arguments?: string;
+    output?: string;
+    success?: boolean;
+  };
+  /** Sender ID for shared bot per-user tracking. */
+  sender_id?: string;
 }
 
 interface TurnAggregate {
@@ -78,66 +88,85 @@ export class TraceArchiverService {
       }
     }
 
-    // Group by turn_id
-    const turnEvents = new Map<string, TraceEvent[]>();
-    for (const event of events) {
-      if (!event.turn_id) continue;
-      const existing = turnEvents.get(event.turn_id);
-      if (existing) {
-        existing.push(event);
-      } else {
-        turnEvents.set(event.turn_id, [event]);
-      }
-    }
-
-    // Skip already-archived turns (watermark)
-    const watermark = this.watermarks.get(deploymentId);
-
-    // Aggregate complete turns
+    // Build turns by grouping sequential events.
+    // Inbound/outbound events lack turn_id, so we track by sequence:
+    // channel_message_inbound → [llm_request, llm_response, tool_*...] (with turn_id) → channel_message_outbound
     const completeTurns: TurnAggregate[] = [];
-    for (const [turnId, turnEvts] of turnEvents) {
-      // Skip turns before the watermark
-      if (watermark && turnId <= watermark) continue;
+    const watermark = this.watermarks.get(deploymentId);
+    let currentInbound: TraceEvent | null = null;
+    let currentTurnId: string | null = null;
+    const currentTurnEvents: TraceEvent[] = [];
 
-      // A turn is complete when it has both inbound and final response/outbound
-      const inbound = turnEvts.find((e) => e.type === 'channel_message_inbound');
-      const finalResp = turnEvts.find(
-        (e) => e.type === 'turn_final_response' || e.type === 'channel_message_outbound',
-      );
-      if (!inbound || !finalResp) continue;
+    const flushTurn = () => {
+      if (!currentInbound || !currentTurnId || currentTurnEvents.length === 0) {
+        currentInbound = null;
+        currentTurnId = null;
+        currentTurnEvents.length = 0;
+        return;
+      }
 
-      const llmResp = turnEvts.find((e) => e.type === 'llm_response');
-      const toolStarts = turnEvts.filter((e) => e.type === 'tool_call_start');
-      const toolResults = turnEvts.filter((e) => e.type === 'tool_call_result');
+      if (watermark && currentTurnId <= watermark) {
+        currentInbound = null;
+        currentTurnId = null;
+        currentTurnEvents.length = 0;
+        return;
+      }
+
+      const p = currentInbound.payload;
+      const llmResp = currentTurnEvents.find((e) => e.event_type === 'llm_response');
+      const finalResp = currentTurnEvents.find((e) => e.event_type === 'turn_final_response');
+      const toolStarts = currentTurnEvents.filter((e) => e.event_type === 'tool_call_start');
+      const toolResults = currentTurnEvents.filter((e) => e.event_type === 'tool_call_result');
 
       const toolCalls = toolStarts.map((start, i) => {
         const result = toolResults[i];
         return {
-          tool: start.tool_name ?? 'unknown',
-          arguments: start.arguments ?? '',
-          output: result?.output ?? '',
-          success: result?.success ?? true,
-          durationMs: result?.duration_ms ?? 0,
+          tool: start.payload?.tool_name ?? 'unknown',
+          arguments: start.payload?.arguments ?? '',
+          output: result?.payload?.output ?? '',
+          success: result?.payload?.success !== false,
+          durationMs: result?.payload?.duration_ms ?? 0,
         };
       });
 
-      const outbound = turnEvts.find((e) => e.type === 'channel_message_outbound');
-
       completeTurns.push({
-        turnId,
-        timestamp: inbound.timestamp ?? new Date().toISOString(),
-        sender: inbound.sender ?? 'unknown',
-        userMessage: inbound.content_preview ?? '',
-        botResponse: finalResp.content ?? finalResp.raw_response ?? '',
-        model: llmResp?.model ?? 'unknown',
-        inputTokens: llmResp?.input_tokens ?? 0,
-        outputTokens: llmResp?.output_tokens ?? 0,
-        durationMs: outbound?.total_elapsed_ms ?? llmResp?.duration_ms ?? 0,
+        turnId: currentTurnId,
+        timestamp: currentInbound.timestamp ?? new Date().toISOString(),
+        sender: p?.sender ?? 'unknown',
+        userMessage: p?.content_preview ?? '',
+        botResponse: finalResp?.payload?.content ?? finalResp?.payload?.raw_response ?? '',
+        model: llmResp?.payload?.model ?? 'unknown',
+        inputTokens: llmResp?.payload?.input_tokens ?? 0,
+        outputTokens: llmResp?.payload?.output_tokens ?? 0,
+        durationMs: llmResp?.payload?.duration_ms ?? 0,
         toolCalls,
-        iterations: llmResp?.tool_call_count ? llmResp.tool_call_count + 1 : 1,
-        success: finalResp.success !== false,
+        iterations: llmResp?.payload?.tool_call_count ? llmResp.payload.tool_call_count + 1 : 1,
+        success: finalResp?.payload?.success !== false,
       });
+
+      currentInbound = null;
+      currentTurnId = null;
+      currentTurnEvents.length = 0;
+    };
+
+    for (const event of events) {
+      const et = event.event_type;
+
+      if (et === 'channel_message_inbound') {
+        // Start of a new turn — flush any previous incomplete turn
+        flushTurn();
+        currentInbound = event;
+      } else if (et === 'channel_message_outbound') {
+        // End of turn — flush
+        flushTurn();
+      } else if (event.turn_id) {
+        // Middle events (llm_request, llm_response, tool_call_*, turn_final_response)
+        if (!currentTurnId) currentTurnId = event.turn_id;
+        currentTurnEvents.push(event);
+      }
     }
+    // Flush any remaining turn
+    flushTurn();
 
     if (completeTurns.length === 0) return 0;
 
@@ -219,59 +248,63 @@ export class TraceArchiverService {
       }
     }
 
-    const turnEvents = new Map<string, TraceEvent[]>();
+    const liveTurns: TurnAggregate[] = [];
+    let curInbound: TraceEvent | null = null;
+    let curTurnId: string | null = null;
+    const curEvents: TraceEvent[] = [];
+
+    const flush = () => {
+      if (curInbound && curTurnId && curEvents.length > 0 && !archivedTurnIds.has(curTurnId)) {
+        const p = curInbound.payload;
+        const llmResp = curEvents.find((e) => e.event_type === 'llm_response');
+        const finalResp = curEvents.find((e) => e.event_type === 'turn_final_response');
+        const toolStarts = curEvents.filter((e) => e.event_type === 'tool_call_start');
+        const toolResults = curEvents.filter((e) => e.event_type === 'tool_call_result');
+
+        const toolCalls = toolStarts.map((start, i) => {
+          const result = toolResults[i];
+          return {
+            tool: start.payload?.tool_name ?? 'unknown',
+            arguments: start.payload?.arguments ?? '',
+            output: result?.payload?.output ?? '',
+            success: result?.payload?.success !== false,
+            durationMs: result?.payload?.duration_ms ?? 0,
+          };
+        });
+
+        liveTurns.push({
+          turnId: curTurnId,
+          timestamp: curInbound.timestamp ?? new Date().toISOString(),
+          sender: p?.sender ?? 'unknown',
+          userMessage: p?.content_preview ?? '',
+          botResponse: finalResp?.payload?.content ?? finalResp?.payload?.raw_response ?? '',
+          model: llmResp?.payload?.model ?? 'unknown',
+          inputTokens: llmResp?.payload?.input_tokens ?? 0,
+          outputTokens: llmResp?.payload?.output_tokens ?? 0,
+          durationMs: llmResp?.payload?.duration_ms ?? 0,
+          toolCalls,
+          iterations: llmResp?.payload?.tool_call_count ? llmResp.payload.tool_call_count + 1 : 1,
+          success: finalResp?.payload?.success !== false,
+        });
+      }
+      curInbound = null;
+      curTurnId = null;
+      curEvents.length = 0;
+    };
+
     for (const event of events) {
-      if (!event.turn_id) continue;
-      const existing = turnEvents.get(event.turn_id);
-      if (existing) {
-        existing.push(event);
-      } else {
-        turnEvents.set(event.turn_id, [event]);
+      const et = event.event_type;
+      if (et === 'channel_message_inbound') {
+        flush();
+        curInbound = event;
+      } else if (et === 'channel_message_outbound') {
+        flush();
+      } else if (event.turn_id) {
+        if (!curTurnId) curTurnId = event.turn_id;
+        curEvents.push(event);
       }
     }
-
-    const liveTurns: TurnAggregate[] = [];
-    for (const [turnId, turnEvts] of turnEvents) {
-      if (archivedTurnIds.has(turnId)) continue;
-
-      const inbound = turnEvts.find((e) => e.type === 'channel_message_inbound');
-      const finalResp = turnEvts.find(
-        (e) => e.type === 'turn_final_response' || e.type === 'channel_message_outbound',
-      );
-      if (!inbound || !finalResp) continue;
-
-      const llmResp = turnEvts.find((e) => e.type === 'llm_response');
-      const toolStarts = turnEvts.filter((e) => e.type === 'tool_call_start');
-      const toolResults = turnEvts.filter((e) => e.type === 'tool_call_result');
-
-      const toolCalls = toolStarts.map((start, i) => {
-        const result = toolResults[i];
-        return {
-          tool: start.tool_name ?? 'unknown',
-          arguments: start.arguments ?? '',
-          output: result?.output ?? '',
-          success: result?.success ?? true,
-          durationMs: result?.duration_ms ?? 0,
-        };
-      });
-
-      const outbound = turnEvts.find((e) => e.type === 'channel_message_outbound');
-
-      liveTurns.push({
-        turnId,
-        timestamp: inbound.timestamp ?? new Date().toISOString(),
-        sender: inbound.sender ?? 'unknown',
-        userMessage: inbound.content_preview ?? '',
-        botResponse: finalResp.content ?? finalResp.raw_response ?? '',
-        model: llmResp?.model ?? 'unknown',
-        inputTokens: llmResp?.input_tokens ?? 0,
-        outputTokens: llmResp?.output_tokens ?? 0,
-        durationMs: outbound?.total_elapsed_ms ?? llmResp?.duration_ms ?? 0,
-        toolCalls,
-        iterations: llmResp?.tool_call_count ? llmResp.tool_call_count + 1 : 1,
-        success: finalResp.success !== false,
-      });
-    }
+    flush();
 
     return liveTurns;
   }
