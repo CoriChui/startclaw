@@ -22,6 +22,7 @@ interface TraceEvent {
     duration_ms?: number;
     tool_call_count?: number;
     total_elapsed_ms?: number;
+    text?: string;
     content?: string;
     raw_response?: string;
     tool?: string;
@@ -135,7 +136,11 @@ export class TraceArchiverService {
         timestamp: currentInbound.timestamp ?? new Date().toISOString(),
         sender: p?.sender ?? 'unknown',
         userMessage: p?.content_preview ?? '',
-        botResponse: finalResp?.payload?.content ?? finalResp?.payload?.raw_response ?? '',
+        botResponse:
+          finalResp?.payload?.text ??
+          finalResp?.payload?.content ??
+          finalResp?.payload?.raw_response ??
+          '',
         model: llmResp?.payload?.model ?? 'unknown',
         inputTokens: llmResp?.payload?.input_tokens ?? 0,
         outputTokens: llmResp?.payload?.output_tokens ?? 0,
@@ -278,7 +283,11 @@ export class TraceArchiverService {
           timestamp: curInbound.timestamp ?? new Date().toISOString(),
           sender: p?.sender ?? 'unknown',
           userMessage: p?.content_preview ?? '',
-          botResponse: finalResp?.payload?.content ?? finalResp?.payload?.raw_response ?? '',
+          botResponse:
+            finalResp?.payload?.text ??
+            finalResp?.payload?.content ??
+            finalResp?.payload?.raw_response ??
+            '',
           model: llmResp?.payload?.model ?? 'unknown',
           inputTokens: llmResp?.payload?.input_tokens ?? 0,
           outputTokens: llmResp?.payload?.output_tokens ?? 0,

@@ -564,6 +564,7 @@ export class SharedBotService implements OnModuleInit {
             sender,
             userMessage: (p.content_preview as string) ?? '',
             botResponse:
+              (finalResp?.payload?.text as string) ??
               (finalResp?.payload?.content as string) ??
               (finalResp?.payload?.raw_response as string) ??
               '',
