@@ -6,6 +6,7 @@ import { CurrentUser } from '../../auth/decorators/current-user.decorator.js';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { DeploymentsService } from '../deployments/deployments.service.js';
 import { UsageService } from './usage.service.js';
+import { TraceArchiverService } from './trace-archiver.service.js';
 import { UsageResponseDto, UsageHistoryItemDto } from './dto/usage-response.dto.js';
 import { ConversationStatsDto } from './dto/conversation-stats.dto.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
@@ -19,6 +20,7 @@ export class UsageController {
     private readonly usageService: UsageService,
     private readonly deploymentsService: DeploymentsService,
     private readonly prisma: PrismaService,
+    private readonly traceArchiver: TraceArchiverService,
   ) {}
 
   @Get(':id/usage')
@@ -49,9 +51,9 @@ export class UsageController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: User,
   ): Promise<ApiResponseDto<ConversationStatsDto>> {
-    await this.deploymentsService.findOneByUser(user.id, id);
+    const deployment = await this.deploymentsService.findOneByUser(user.id, id);
 
-    // Query persistent session_turns table (survives container restarts)
+    // Try persistent session_turns table first
     const [totalTurns, uniqueUsers, lastTurn] = await Promise.all([
       this.prisma.sessionTurn.count({ where: { deploymentId: id } }),
       this.prisma.sessionTurn
@@ -64,21 +66,49 @@ export class UsageController {
       }),
     ]);
 
-    // Count distinct calendar days as sessions
-    const sessionRows = await this.prisma.$queryRaw<{ cnt: bigint }[]>`
-      SELECT COUNT(DISTINCT DATE(timestamp)) AS cnt
-      FROM session_turns
-      WHERE deployment_id = ${id}
-    `;
-    const sessions = Number(sessionRows[0]?.cnt ?? 0);
+    // If DB has data, use it
+    if (totalTurns > 0) {
+      const sessionRows = await this.prisma.$queryRaw<{ cnt: bigint }[]>`
+        SELECT COUNT(DISTINCT DATE(timestamp)) AS cnt
+        FROM session_turns
+        WHERE deployment_id = ${id}
+      `;
+      const sessions = Number(sessionRows[0]?.cnt ?? 0);
+
+      return ApiResponseDto.ok({
+        totalMessages: totalTurns * 2,
+        userMessages: totalTurns,
+        assistantMessages: totalTurns,
+        uniqueUsers: Math.max(uniqueUsers, totalTurns > 0 ? 1 : 0),
+        sessions,
+        lastActiveAt: lastTurn?.timestamp?.toISOString() ?? null,
+      });
+    }
+
+    // Fallback: read live turns from runtime-trace.jsonl
+    if (deployment.volumePath) {
+      const liveTurns = this.traceArchiver.readLiveTurns(deployment.volumePath, new Set());
+      const senders = new Set(liveTurns.map((t) => t.sender));
+      const days = new Set(liveTurns.map((t) => t.timestamp.slice(0, 10)));
+      const lastActive = liveTurns.length > 0 ? liveTurns[liveTurns.length - 1].timestamp : null;
+
+      return ApiResponseDto.ok({
+        totalMessages: liveTurns.length * 2,
+        userMessages: liveTurns.length,
+        assistantMessages: liveTurns.length,
+        uniqueUsers: Math.max(senders.size, liveTurns.length > 0 ? 1 : 0),
+        sessions: days.size,
+        lastActiveAt: lastActive,
+      });
+    }
 
     return ApiResponseDto.ok({
-      totalMessages: totalTurns * 2, // each turn = user message + assistant response
-      userMessages: totalTurns,
-      assistantMessages: totalTurns,
-      uniqueUsers: Math.max(uniqueUsers, totalTurns > 0 ? 1 : 0),
-      sessions,
-      lastActiveAt: lastTurn?.timestamp?.toISOString() ?? null,
+      totalMessages: 0,
+      userMessages: 0,
+      assistantMessages: 0,
+      uniqueUsers: 0,
+      sessions: 0,
+      lastActiveAt: null,
     });
   }
 
