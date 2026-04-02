@@ -79,6 +79,18 @@ export class SharedBotController {
     return ApiResponseDto.ok(usage);
   }
 
+  /** Get cron jobs for the current user's shared bot. */
+  @Get('cron-jobs')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get cron jobs for shared bot user' })
+  @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 401 })
+  async getCronJobs(@CurrentUser() user: User): Promise<ApiResponseDto<unknown>> {
+    const jobs = await this.sharedBotService.getCronJobs(user.id);
+    return ApiResponseDto.ok(jobs);
+  }
+
   /** Get daily usage history for chart. */
   @Get('usage/history')
   @UseGuards(JwtAuthGuard)

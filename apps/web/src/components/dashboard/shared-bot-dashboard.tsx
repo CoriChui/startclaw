@@ -97,6 +97,12 @@ export function SharedBotDashboard({ botUsername }: { botUsername?: string }) {
     refetchInterval: 60_000,
   });
 
+  const { data: cronJobs } = useQuery({
+    queryKey: ['shared-bot-cron-jobs'],
+    queryFn: () => sharedBotApi.getCronJobs(),
+    refetchInterval: 30_000,
+  });
+
   const telegramUrl = botUsername ? `https://t.me/${botUsername}` : '#';
 
   return (
@@ -181,6 +187,51 @@ export function SharedBotDashboard({ botUsername }: { botUsername?: string }) {
 
       {/* Usage card with donut + chart + top-up + subscription */}
       <UsageCard usage={usage} history={history} />
+
+      {/* Scheduled tasks */}
+      {cronJobs && cronJobs.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Scheduled Tasks</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-2">
+              {cronJobs.map((job) => (
+                <div
+                  key={job.id}
+                  className="flex items-center justify-between rounded-lg border p-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Clock
+                      className={`h-4 w-4 shrink-0 ${job.enabled ? 'text-primary' : 'text-muted-foreground'}`}
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium truncate">
+                        {job.name || job.prompt?.slice(0, 50) || 'Unnamed task'}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {job.schedule || job.expression}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`text-[10px] px-2 py-0.5 rounded-full ${
+                      job.enabled
+                        ? 'bg-green-500/10 text-green-500'
+                        : 'bg-muted text-muted-foreground'
+                    }`}
+                  >
+                    {job.enabled ? 'Active' : 'Paused'}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground mt-3">
+              Manage tasks by chatting with your bot — say "show my scheduled tasks"
+            </p>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Features grid */}
       <Card>

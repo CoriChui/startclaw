@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { RedisService } from '../../common/redis.service.js';
@@ -253,5 +253,66 @@ export class SharedBotService implements OnModuleInit {
     return Array.from(daily.entries())
       .map(([date, data]) => ({ date, ...data }))
       .sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  /** Get cron jobs for a shared bot user (filtered by owner_id). */
+  async getCronJobs(userId: string): Promise<
+    {
+      id: string;
+      name: string | null;
+      expression: string;
+      schedule: string | null;
+      prompt: string | null;
+      enabled: boolean;
+      lastRun: string | null;
+      nextRun: string | null;
+    }[]
+  > {
+    const pairing = await this.prisma.telegramPairing.findFirst({
+      where: { userId, active: true },
+    });
+    if (!pairing) return [];
+
+    const dataDir = process.env.SHARED_BOT_DATA_DIR || SHARED_BOT_DATA_DIR;
+    const dbPath = join(dataDir, 'workspace', 'cron', 'jobs.db');
+    if (!existsSync(dbPath)) return [];
+
+    try {
+      const Database = (await import('better-sqlite3')).default;
+      const db = new Database(dbPath, { readonly: true });
+      try {
+        const rows = db
+          .prepare('SELECT * FROM cron_jobs WHERE owner_id = ? OR owner_id IS NULL')
+          .all(pairing.chatId) as Array<{
+          id: string;
+          name: string | null;
+          expression: string;
+          schedule: string | null;
+          prompt: string | null;
+          enabled: number;
+          last_run: string | null;
+          next_run: string | null;
+          owner_id: string | null;
+        }>;
+
+        return rows.map((r) => ({
+          id: r.id,
+          name: r.name,
+          expression: r.expression,
+          schedule: r.schedule,
+          prompt: r.prompt,
+          enabled: r.enabled === 1,
+          lastRun: r.last_run,
+          nextRun: r.next_run,
+        }));
+      } finally {
+        db.close();
+      }
+    } catch (e) {
+      this.logger.warn(
+        `Failed to read shared bot cron jobs: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return [];
+    }
   }
 }

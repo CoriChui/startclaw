@@ -409,6 +409,19 @@ export const sharedBotApi = {
     }>('/shared-bot/usage'),
   getUsageHistory: () =>
     apiClient<{ date: string; cost: number; messages: number }[]>('/shared-bot/usage/history'),
+  getCronJobs: () =>
+    apiClient<
+      {
+        id: string;
+        name: string | null;
+        expression: string;
+        schedule: string | null;
+        prompt: string | null;
+        enabled: boolean;
+        lastRun: string | null;
+        nextRun: string | null;
+      }[]
+    >('/shared-bot/cron-jobs'),
 };
 
 export const adminApi = {
