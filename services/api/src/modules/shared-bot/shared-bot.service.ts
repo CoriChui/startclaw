@@ -377,4 +377,70 @@ export class SharedBotService implements OnModuleInit {
     }
     return ids;
   }
+
+  /** Toggle a cron job's enabled status. Only allows toggling jobs owned by this user. */
+  async toggleCronJob(userId: string, jobId: string, enabled: boolean): Promise<boolean> {
+    const pairing = await this.prisma.telegramPairing.findFirst({
+      where: { userId, active: true },
+    });
+    if (!pairing) return false;
+
+    const dataDir = process.env.SHARED_BOT_DATA_DIR || SHARED_BOT_DATA_DIR;
+    const dbPath = join(dataDir, 'workspace', 'cron', 'jobs.db');
+    if (!existsSync(dbPath)) return false;
+
+    const senderIds = this.resolveSenderAliases(dataDir, pairing.chatId);
+    const placeholders = [...senderIds].map(() => '?').join(',');
+
+    try {
+      const Database = (await import('better-sqlite3')).default;
+      const db = new Database(dbPath);
+      try {
+        const result = db
+          .prepare(
+            `UPDATE cron_jobs SET enabled = ? WHERE id = ? AND (owner_id IN (${placeholders}) OR owner_id IS NULL)`,
+          )
+          .run(enabled ? 1 : 0, jobId, ...senderIds);
+        return result.changes > 0;
+      } finally {
+        db.close();
+      }
+    } catch (e) {
+      this.logger.warn(`Failed to toggle cron job: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    }
+  }
+
+  /** Delete a cron job. Only allows deleting jobs owned by this user. */
+  async deleteCronJob(userId: string, jobId: string): Promise<boolean> {
+    const pairing = await this.prisma.telegramPairing.findFirst({
+      where: { userId, active: true },
+    });
+    if (!pairing) return false;
+
+    const dataDir = process.env.SHARED_BOT_DATA_DIR || SHARED_BOT_DATA_DIR;
+    const dbPath = join(dataDir, 'workspace', 'cron', 'jobs.db');
+    if (!existsSync(dbPath)) return false;
+
+    const senderIds = this.resolveSenderAliases(dataDir, pairing.chatId);
+    const placeholders = [...senderIds].map(() => '?').join(',');
+
+    try {
+      const Database = (await import('better-sqlite3')).default;
+      const db = new Database(dbPath);
+      try {
+        const result = db
+          .prepare(
+            `DELETE FROM cron_jobs WHERE id = ? AND (owner_id IN (${placeholders}) OR owner_id IS NULL)`,
+          )
+          .run(jobId, ...senderIds);
+        return result.changes > 0;
+      } finally {
+        db.close();
+      }
+    } catch (e) {
+      this.logger.warn(`Failed to delete cron job: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    }
+  }
 }

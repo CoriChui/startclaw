@@ -2,7 +2,10 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
+  Delete,
   Body,
+  Param,
   Headers,
   HttpCode,
   UseGuards,
@@ -89,6 +92,38 @@ export class SharedBotController {
   async getCronJobs(@CurrentUser() user: User): Promise<ApiResponseDto<unknown>> {
     const jobs = await this.sharedBotService.getCronJobs(user.id);
     return ApiResponseDto.ok(jobs);
+  }
+
+  /** Toggle a cron job's enabled status. */
+  @Patch('cron-jobs/:jobId')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Toggle cron job enabled status' })
+  @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 401 })
+  async toggleCronJob(
+    @Param('jobId') jobId: string,
+    @Body() body: { enabled: boolean },
+    @CurrentUser() user: User,
+  ): Promise<ApiResponseDto<unknown>> {
+    const ok = await this.sharedBotService.toggleCronJob(user.id, jobId, body.enabled);
+    return ApiResponseDto.ok({ ok });
+  }
+
+  /** Delete a cron job. */
+  @Delete('cron-jobs/:jobId')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Delete a cron job' })
+  @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 401 })
+  async deleteCronJob(
+    @Param('jobId') jobId: string,
+    @CurrentUser() user: User,
+  ): Promise<ApiResponseDto<unknown>> {
+    const ok = await this.sharedBotService.deleteCronJob(user.id, jobId);
+    return ApiResponseDto.ok({ ok });
   }
 
   /** Get daily usage history for chart. */

@@ -422,6 +422,13 @@ export const sharedBotApi = {
         nextRun: string | null;
       }[]
     >('/shared-bot/cron-jobs'),
+  toggleCronJob: (jobId: string, enabled: boolean) =>
+    apiClient<{ ok: boolean }>(`/shared-bot/cron-jobs/${jobId}`, {
+      method: 'PATCH',
+      body: { enabled },
+    }),
+  deleteCronJob: (jobId: string) =>
+    apiClient<{ ok: boolean }>(`/shared-bot/cron-jobs/${jobId}`, { method: 'DELETE' }),
 };
 
 export const adminApi = {

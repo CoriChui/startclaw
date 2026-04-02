@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Globe,
   Image,
@@ -16,10 +16,12 @@ import {
   CreditCard,
   Check,
   Loader2,
+  Trash2,
 } from 'lucide-react';
 import { AreaChart, Area, Tooltip, ResponsiveContainer, XAxis, YAxis } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import { sharedBotApi, ApiClientError } from '@/lib/api-client';
 import {
   useCreateTopupSession,
@@ -189,49 +191,7 @@ export function SharedBotDashboard({ botUsername }: { botUsername?: string }) {
       <UsageCard usage={usage} history={history} />
 
       {/* Scheduled tasks */}
-      {cronJobs && cronJobs.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Scheduled Tasks</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-2">
-              {cronJobs.map((job) => (
-                <div
-                  key={job.id}
-                  className="flex items-center justify-between rounded-lg border p-3"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Clock
-                      className={`h-4 w-4 shrink-0 ${job.enabled ? 'text-primary' : 'text-muted-foreground'}`}
-                    />
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium truncate">
-                        {job.name || job.prompt?.slice(0, 50) || 'Unnamed task'}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {job.schedule || job.expression}
-                      </p>
-                    </div>
-                  </div>
-                  <span
-                    className={`text-[10px] px-2 py-0.5 rounded-full ${
-                      job.enabled
-                        ? 'bg-green-500/10 text-green-500'
-                        : 'bg-muted text-muted-foreground'
-                    }`}
-                  >
-                    {job.enabled ? 'Active' : 'Paused'}
-                  </span>
-                </div>
-              ))}
-            </div>
-            <p className="text-xs text-muted-foreground mt-3">
-              Manage tasks by chatting with your bot — say "show my scheduled tasks"
-            </p>
-          </CardContent>
-        </Card>
-      )}
+      {cronJobs && cronJobs.length > 0 && <CronJobsCard jobs={cronJobs} />}
 
       {/* Features grid */}
       <Card>
@@ -531,6 +491,78 @@ function UsageCard({
             </Button>
           </div>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+type CronJobItem = Awaited<ReturnType<typeof sharedBotApi.getCronJobs>>[number];
+
+function CronJobsCard({ jobs }: { jobs: CronJobItem[] }) {
+  const queryClient = useQueryClient();
+
+  const toggleMutation = useMutation({
+    mutationFn: ({ jobId, enabled }: { jobId: string; enabled: boolean }) =>
+      sharedBotApi.toggleCronJob(jobId, enabled),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['shared-bot-cron-jobs'] }),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (jobId: string) => sharedBotApi.deleteCronJob(jobId),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['shared-bot-cron-jobs'] }),
+  });
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Scheduled Tasks</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div className="space-y-2">
+          {jobs.map((job) => (
+            <div
+              key={job.id}
+              className="flex items-center justify-between rounded-lg border p-3 gap-3"
+            >
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <Clock
+                  className={`h-4 w-4 shrink-0 ${job.enabled ? 'text-primary' : 'text-muted-foreground'}`}
+                />
+                <div className="min-w-0">
+                  <p className="text-sm font-medium truncate">
+                    {job.name || job.prompt?.slice(0, 50) || 'Unnamed task'}
+                  </p>
+                  <p className="text-xs text-muted-foreground">{job.schedule || job.expression}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <Switch
+                  checked={job.enabled}
+                  disabled={toggleMutation.isPending}
+                  onCheckedChange={(checked) =>
+                    toggleMutation.mutate({ jobId: job.id, enabled: checked })
+                  }
+                />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                  disabled={deleteMutation.isPending}
+                  onClick={() => {
+                    if (confirm('Delete this scheduled task?')) {
+                      deleteMutation.mutate(job.id);
+                    }
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground mt-3">
+          Create tasks by chatting — say "remind me every day at 9am to check email"
+        </p>
       </CardContent>
     </Card>
   );
