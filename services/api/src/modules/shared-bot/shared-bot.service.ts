@@ -154,6 +154,26 @@ export class SharedBotService implements OnModuleInit {
     const dataDir = process.env.SHARED_BOT_DATA_DIR || SHARED_BOT_DATA_DIR;
     const costsPath = join(dataDir, 'workspace', 'state', 'costs.jsonl');
 
+    // Resolve sender aliases — ZeroClaw uses username (e.g. "Kaon_88") not chat_id ("561250562")
+    // Look up from session filenames: telegram_{chatId}_{username}.jsonl
+    const senderIds = new Set<string>([pairing.chatId]);
+    try {
+      const sessionsDir = join(dataDir, 'workspace', 'sessions');
+      const { readdirSync } = await import('node:fs');
+      for (const f of readdirSync(sessionsDir)) {
+        if (f.includes(pairing.chatId) && f.endsWith('.jsonl')) {
+          // Extract username from telegram_{chatId}_{username}.jsonl
+          const parts = f.replace('.jsonl', '').split('_');
+          const chatIdIdx = parts.indexOf(pairing.chatId);
+          if (chatIdIdx >= 0 && chatIdIdx + 1 < parts.length) {
+            senderIds.add(parts.slice(chatIdIdx + 1).join('_'));
+          }
+        }
+      }
+    } catch {
+      /* sessions dir may not exist */
+    }
+
     let messageCount = 0;
     let inputTokens = 0;
     let outputTokens = 0;
@@ -173,10 +193,10 @@ export class SharedBotService implements OnModuleInit {
           const record = JSON.parse(line) as Record<string, unknown>;
           const usage = (record.usage ?? record) as Record<string, unknown>;
 
-          // Only count records with a matching sender_id
+          // Only count records with a matching sender_id (chatId or username)
           const senderId = (record.sender_id ?? usage.sender_id) as string | undefined;
-          if (!senderId) continue; // skip legacy records without sender_id
-          if (senderId !== pairing.chatId) continue;
+          if (!senderId) continue;
+          if (!senderIds.has(senderId)) continue;
 
           const ts = (usage.timestamp ?? record.timestamp) as string | undefined;
           if (ts && new Date(ts) < periodStart) continue;
@@ -233,6 +253,24 @@ export class SharedBotService implements OnModuleInit {
     const dataDir = process.env.SHARED_BOT_DATA_DIR || SHARED_BOT_DATA_DIR;
     const costsPath = join(dataDir, 'workspace', 'state', 'costs.jsonl');
 
+    // Resolve sender aliases (same as getUsageSummary)
+    const senderIds = new Set<string>([pairing.chatId]);
+    try {
+      const sessionsDir = join(dataDir, 'workspace', 'sessions');
+      const { readdirSync } = await import('node:fs');
+      for (const f of readdirSync(sessionsDir)) {
+        if (f.includes(pairing.chatId) && f.endsWith('.jsonl')) {
+          const parts = f.replace('.jsonl', '').split('_');
+          const chatIdIdx = parts.indexOf(pairing.chatId);
+          if (chatIdIdx >= 0 && chatIdIdx + 1 < parts.length) {
+            senderIds.add(parts.slice(chatIdIdx + 1).join('_'));
+          }
+        }
+      }
+    } catch {
+      /* sessions dir may not exist */
+    }
+
     const daily = new Map<string, { cost: number; messages: number }>();
 
     try {
@@ -245,7 +283,7 @@ export class SharedBotService implements OnModuleInit {
           const record = JSON.parse(line) as Record<string, unknown>;
           const usage = (record.usage ?? record) as Record<string, unknown>;
           const senderId = (record.sender_id ?? usage.sender_id) as string | undefined;
-          if (!senderId || senderId !== pairing.chatId) continue;
+          if (!senderId || !senderIds.has(senderId)) continue;
 
           const ts = (usage.timestamp ?? record.timestamp) as string | undefined;
           const date = ts ? ts.slice(0, 10) : new Date().toISOString().slice(0, 10);
