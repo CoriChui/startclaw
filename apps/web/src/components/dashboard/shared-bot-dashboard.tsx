@@ -277,6 +277,7 @@ function UsageCard({
   usage: UsageData | undefined;
   history: HistoryData | undefined;
 }) {
+  const queryClient = useQueryClient();
   const portalMutation = useCreatePortalSession();
   const topupMutation = useCreateTopupSession();
   const instantTopupMutation = useInstantTopup();
@@ -298,6 +299,7 @@ function UsageCard({
       try {
         await instantTopupMutation.mutateAsync({ amount });
         setTopupSuccess(amount);
+        void queryClient.invalidateQueries({ queryKey: ['shared-bot-usage'] });
         setTimeout(() => setTopupSuccess(null), 3000);
       } catch (error) {
         if (
