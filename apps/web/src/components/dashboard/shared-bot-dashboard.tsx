@@ -21,6 +21,7 @@ import {
 import { AreaChart, Area, Tooltip, ResponsiveContainer, XAxis, YAxis } from 'recharts';
 import Markdown from 'react-markdown';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { sharedBotApi, ApiClientError } from '@/lib/api-client';
@@ -133,116 +134,136 @@ export function SharedBotDashboard({ botUsername }: { botUsername?: string }) {
         </a>
       </div>
 
-      {/* Stats cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <Card className="border-border/50">
-          <CardContent className="flex items-center gap-3 p-4">
-            <div className="rounded-lg p-2 bg-blue-500/10">
-              <MessageCircle className="h-4 w-4 text-blue-500" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-lg font-semibold leading-none tabular-nums">
-                {usage?.messageCount ?? 0}
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">Messages</p>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="border-border/50">
-          <CardContent className="flex items-center gap-3 p-4">
-            <div className="rounded-lg p-2 bg-green-500/10">
-              <DollarSign className="h-4 w-4 text-green-500" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-lg font-semibold leading-none tabular-nums">
-                ${(usage?.estimatedCostUsd ?? 0).toFixed(2)}
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">Est. cost</p>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="border-border/50">
-          <CardContent className="flex items-center gap-3 p-4">
-            <div className="rounded-lg p-2 bg-purple-500/10">
-              <ArrowUpRight className="h-4 w-4 text-purple-500" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-lg font-semibold leading-none tabular-nums">
-                {formatTokens(usage?.inputTokens ?? 0)}
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">Input tokens</p>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="border-border/50">
-          <CardContent className="flex items-center gap-3 p-4">
-            <div className="rounded-lg p-2 bg-orange-500/10">
-              <ArrowDownRight className="h-4 w-4 text-orange-500" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-lg font-semibold leading-none tabular-nums">
-                {formatTokens(usage?.outputTokens ?? 0)}
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">Output tokens</p>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      <Tabs defaultValue="overview">
+        <TabsList>
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="sessions">Sessions</TabsTrigger>
+          <TabsTrigger value="tasks">Tasks</TabsTrigger>
+        </TabsList>
 
-      {/* Usage card with donut + chart + top-up + subscription */}
-      <UsageCard usage={usage} history={history} />
-
-      {/* Scheduled tasks */}
-      {cronJobs && cronJobs.length > 0 && <CronJobsCard jobs={cronJobs} />}
-
-      {/* Session history */}
-      <SessionHistoryCard />
-
-      {/* Features grid */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Capabilities</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {features.map((f) => (
-              <div key={f.label} className="flex items-start gap-3 rounded-lg border p-3">
-                <f.icon className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                <div>
-                  <p className="text-sm font-medium">{f.label}</p>
-                  <p className="text-xs text-muted-foreground">{f.desc}</p>
+        <TabsContent value="overview" className="mt-6 space-y-6">
+          {/* Stats cards */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <Card className="border-border/50">
+              <CardContent className="flex items-center gap-3 p-4">
+                <div className="rounded-lg p-2 bg-blue-500/10">
+                  <MessageCircle className="h-4 w-4 text-blue-500" />
                 </div>
-              </div>
-            ))}
+                <div className="min-w-0">
+                  <p className="text-lg font-semibold leading-none tabular-nums">
+                    {usage?.messageCount ?? 0}
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-1">Messages</p>
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="border-border/50">
+              <CardContent className="flex items-center gap-3 p-4">
+                <div className="rounded-lg p-2 bg-green-500/10">
+                  <DollarSign className="h-4 w-4 text-green-500" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-lg font-semibold leading-none tabular-nums">
+                    ${(usage?.estimatedCostUsd ?? 0).toFixed(2)}
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-1">Est. cost</p>
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="border-border/50">
+              <CardContent className="flex items-center gap-3 p-4">
+                <div className="rounded-lg p-2 bg-purple-500/10">
+                  <ArrowUpRight className="h-4 w-4 text-purple-500" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-lg font-semibold leading-none tabular-nums">
+                    {formatTokens(usage?.inputTokens ?? 0)}
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-1">Input tokens</p>
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="border-border/50">
+              <CardContent className="flex items-center gap-3 p-4">
+                <div className="rounded-lg p-2 bg-orange-500/10">
+                  <ArrowDownRight className="h-4 w-4 text-orange-500" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-lg font-semibold leading-none tabular-nums">
+                    {formatTokens(usage?.outputTokens ?? 0)}
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-1">Output tokens</p>
+                </div>
+              </CardContent>
+            </Card>
           </div>
-        </CardContent>
-      </Card>
 
-      {/* Quick tips */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Try saying</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-wrap gap-2">
-            {[
-              'Search the web for latest AI news',
-              'Generate an image of a sunset',
-              'Summarize this PDF',
-              'Connect my Gmail',
-              'Remind me every day at 9am',
-              'Remember that I prefer dark mode',
-            ].map((tip) => (
-              <span
-                key={tip}
-                className="rounded-full border bg-muted/50 px-3 py-1.5 text-xs text-muted-foreground"
-              >
-                {tip}
-              </span>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+          {/* Usage card with donut + chart + top-up + subscription */}
+          <UsageCard usage={usage} history={history} />
+
+          {/* Features grid */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Capabilities</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {features.map((f) => (
+                  <div key={f.label} className="flex items-start gap-3 rounded-lg border p-3">
+                    <f.icon className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                    <div>
+                      <p className="text-sm font-medium">{f.label}</p>
+                      <p className="text-xs text-muted-foreground">{f.desc}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Quick tips */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Try saying</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  'Search the web for latest AI news',
+                  'Generate an image of a sunset',
+                  'Summarize this PDF',
+                  'Connect my Gmail',
+                  'Remind me every day at 9am',
+                  'Remember that I prefer dark mode',
+                ].map((tip) => (
+                  <span
+                    key={tip}
+                    className="rounded-full border bg-muted/50 px-3 py-1.5 text-xs text-muted-foreground"
+                  >
+                    {tip}
+                  </span>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="sessions" className="mt-6">
+          <SessionHistoryCard />
+        </TabsContent>
+
+        <TabsContent value="tasks" className="mt-6">
+          {cronJobs && cronJobs.length > 0 ? (
+            <CronJobsCard jobs={cronJobs} />
+          ) : (
+            <Card>
+              <CardContent className="py-8 text-center text-sm text-muted-foreground">
+                No scheduled tasks yet. Ask your bot to "remind me every day at 9am" to create one.
+              </CardContent>
+            </Card>
+          )}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { mkdirSync, writeFileSync, chmodSync } from 'node:fs';
+import { mkdirSync, writeFileSync, chmodSync, chownSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -56,6 +56,15 @@ export class ZeroClawConfigService {
     const workspaceDir = join(deployDir, 'workspace');
     mkdirSync(configDir, { recursive: true, mode: 0o700 });
     mkdirSync(workspaceDir, { recursive: true });
+
+    // Bot containers run as uid 65534 (nobody) — ensure writable
+    try {
+      chownSync(deployDir, 65534, 65534);
+      chownSync(configDir, 65534, 65534);
+      chownSync(workspaceDir, 65534, 65534);
+    } catch {
+      // chown fails when not running as root (local dev) — safe to ignore
+    }
 
     // Shared screenshots volume — writable by Playwright sidecar (runs as uid 1001)
     const screenshotsDir = join(dataDir, '..', 'screenshots');
