@@ -6,9 +6,10 @@ export class CreateTopupDto {
   @IsIn([5, 10, 20])
   amount!: 5 | 10 | 20;
 
-  @ApiProperty()
+  @ApiPropertyOptional()
   @IsUUID()
-  deploymentId!: string;
+  @IsOptional()
+  deploymentId?: string;
 
   @ApiPropertyOptional()
   @IsString()

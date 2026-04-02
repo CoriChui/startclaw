@@ -333,10 +333,10 @@ export const billingApi = {
   createPortalSession(): Promise<{ url: string }> {
     return apiClient<{ url: string }>('/billing/portal', { method: 'POST' });
   },
-  createTopupSession(amount: 5 | 10 | 20, deploymentId: string): Promise<{ url: string }> {
+  createTopupSession(amount: 5 | 10 | 20, deploymentId?: string): Promise<{ url: string }> {
     return apiClient<{ url: string }>('/billing/topup', {
       method: 'POST',
-      body: { amount, deploymentId, ...getMetaCookies() },
+      body: { amount, ...(deploymentId ? { deploymentId } : {}), ...getMetaCookies() },
     });
   },
   getPaymentMethods(): Promise<PaymentMethodInfo[]> {
@@ -344,11 +344,11 @@ export const billingApi = {
   },
   instantTopup(
     amount: 5 | 10 | 20,
-    deploymentId: string,
+    deploymentId?: string,
   ): Promise<{ charged: boolean; amount: number }> {
     return apiClient<{ charged: boolean; amount: number }>('/billing/topup/instant', {
       method: 'POST',
-      body: { amount, deploymentId },
+      body: { amount, ...(deploymentId ? { deploymentId } : {}) },
     });
   },
 };
@@ -397,6 +397,15 @@ export const sharedBotApi = {
       inputTokens: number;
       outputTokens: number;
       estimatedCostUsd: number;
+      limitUsd: number;
+      bonusLimitUsd: number;
+      usagePercent: number;
+      subscription: {
+        status: string;
+        cancelAtPeriodEnd: boolean;
+        cancelAt: string | null;
+        currentPeriodEnd: string;
+      } | null;
     }>('/shared-bot/usage'),
   getUsageHistory: () =>
     apiClient<{ date: string; cost: number; messages: number }[]>('/shared-bot/usage/history'),

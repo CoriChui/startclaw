@@ -4,8 +4,8 @@ export class AuthUserSubscriptionDto {
   @ApiProperty()
   id!: string;
 
-  @ApiProperty()
-  deploymentId!: string;
+  @ApiPropertyOptional()
+  deploymentId!: string | null;
 
   @ApiProperty()
   cancelAtPeriodEnd!: boolean;

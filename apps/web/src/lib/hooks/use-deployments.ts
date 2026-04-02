@@ -85,7 +85,7 @@ export function useUpdateDeployment() {
 
 export function useCreateTopupSession() {
   return useMutation({
-    mutationFn: ({ amount, deploymentId }: { amount: 5 | 10 | 20; deploymentId: string }) =>
+    mutationFn: ({ amount, deploymentId }: { amount: 5 | 10 | 20; deploymentId?: string }) =>
       billingApi.createTopupSession(amount, deploymentId),
   });
 }
@@ -101,7 +101,7 @@ export function usePaymentMethods() {
 export function useInstantTopup() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ amount, deploymentId }: { amount: 5 | 10 | 20; deploymentId: string }) =>
+    mutationFn: ({ amount, deploymentId }: { amount: 5 | 10 | 20; deploymentId?: string }) =>
       billingApi.instantTopup(amount, deploymentId),
     onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({ queryKey: ['usage', variables.deploymentId] });

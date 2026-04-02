@@ -7,7 +7,7 @@ export interface JwtPayload {
 
 export interface AuthUserSubscription {
   id: string;
-  deploymentId: string;
+  deploymentId: string | null;
   cancelAtPeriodEnd: boolean;
   currentPeriodEnd: string;
   cancelAt: string | null;

@@ -113,7 +113,7 @@ model ApiKey {
 model Subscription {
   id                    String   @id @default(uuid()) @map("id")
   userId                String   @map("user_id")
-  deploymentId          String   @unique @map("deployment_id")
+  deploymentId          String?  @unique @map("deployment_id")
   stripeSubscriptionId  String   @unique @map("stripe_subscription_id")
   stripePriceId         String   @map("stripe_price_id")
   status                String   @map("status")
@@ -125,8 +125,8 @@ model Subscription {
   createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  user       User       @relation(fields: [userId], references: [id])
-  deployment Deployment @relation(fields: [deploymentId], references: [id])
+  user       User        @relation(fields: [userId], references: [id])
+  deployment Deployment? @relation(fields: [deploymentId], references: [id])
 
   @@index([userId])
   @@map("subscriptions")

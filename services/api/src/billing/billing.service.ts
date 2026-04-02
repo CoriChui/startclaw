@@ -532,21 +532,23 @@ export class BillingService {
         );
 
         // Release pool bot back to AVAILABLE if this deployment had one
-        try {
-          await this.prisma.botPoolEntry.updateMany({
-            where: { deploymentId: existingSub.deploymentId },
-            data: {
-              status: 'AVAILABLE',
-              deploymentId: null,
-              reservedFor: null,
-              reservedAt: null,
-              claimedAt: null,
-            },
-          });
-        } catch (e) {
-          this.logger.warn(
-            `Failed to release pool bot for deployment ${existingSub.deploymentId}: ${e instanceof Error ? e.message : String(e)}`,
-          );
+        if (existingSub.deploymentId) {
+          try {
+            await this.prisma.botPoolEntry.updateMany({
+              where: { deploymentId: existingSub.deploymentId },
+              data: {
+                status: 'AVAILABLE',
+                deploymentId: null,
+                reservedFor: null,
+                reservedAt: null,
+                claimedAt: null,
+              },
+            });
+          } catch (e) {
+            this.logger.warn(
+              `Failed to release pool bot for deployment ${existingSub.deploymentId}: ${e instanceof Error ? e.message : String(e)}`,
+            );
+          }
         }
 
         // Revoke shared bot pairing if user has one
@@ -558,13 +560,20 @@ export class BillingService {
           );
         }
 
-        try {
-          await this.deploymentsService.remove(user.id, existingSub.deploymentId);
-        } catch {
-          this.logger.warn(
-            `Failed to remove deployment ${existingSub.deploymentId} on cancellation`,
-          );
-          // remove() already deletes the subscription record; only clean up here if remove() failed
+        if (existingSub.deploymentId) {
+          try {
+            await this.deploymentsService.remove(user.id, existingSub.deploymentId);
+          } catch {
+            this.logger.warn(
+              `Failed to remove deployment ${existingSub.deploymentId} on cancellation`,
+            );
+            // remove() already deletes the subscription record; only clean up here if remove() failed
+            await this.prisma.subscription.deleteMany({
+              where: { id: existingSub.id },
+            });
+          }
+        } else {
+          // Shared bot subscription — no deployment to remove, just delete the subscription record
           await this.prisma.subscription.deleteMany({
             where: { id: existingSub.id },
           });
@@ -610,9 +619,20 @@ export class BillingService {
           },
         });
       } else {
-        this.logger.warn(
-          `No deployment found to link subscription ${stripeSubscription.id} for user ${user.id}`,
-        );
+        // Shared bot user — create subscription without deployment
+        await this.prisma.subscription.create({
+          data: {
+            userId: user.id,
+            stripeSubscriptionId: stripeSubscription.id,
+            stripePriceId: priceId,
+            status: stripeSubscription.status,
+            cancelAtPeriodEnd: isCanceling,
+            cancelAt,
+            currentPeriodStart: periodStart,
+            currentPeriodEnd: periodEnd,
+          },
+        });
+        this.logger.log(`Shared bot subscription created for user ${user.id}`);
       }
     } else {
       this.logger.warn(
@@ -669,13 +689,15 @@ export class BillingService {
   async createTopupCheckoutSession(
     userId: string,
     amount: 5 | 10 | 20,
-    deploymentId: string,
+    deploymentId: string | undefined,
     meta?: MetaContextDto,
   ): Promise<string> {
     // Validate deployment has active subscription
-    const subscription = await this.prisma.subscription.findUnique({
-      where: { deploymentId },
-    });
+    const subscription = deploymentId
+      ? await this.prisma.subscription.findUnique({ where: { deploymentId } })
+      : await this.prisma.subscription.findFirst({
+          where: { userId, deploymentId: null },
+        });
     if (!subscription || subscription.userId !== userId) {
       throw new BadRequestException({
         errors: [
@@ -709,9 +731,9 @@ export class BillingService {
     const topupMetadata: Record<string, string> = {
       type: 'topup',
       userId,
-      deploymentId,
       amount: String(amount),
     };
+    if (deploymentId) topupMetadata.deploymentId = deploymentId;
     if (meta?.fbp) topupMetadata.fbp = meta.fbp;
     if (meta?.fbc) topupMetadata.fbc = meta.fbc;
     if (meta?.clientIp) topupMetadata.clientIp = meta.clientIp;
@@ -744,7 +766,7 @@ export class BillingService {
   /** Handle completed top-up payment — increment bonus limit and auto-restart stopped bot. */
   private async handleTopupCompleted(session: Stripe.Checkout.Session): Promise<void> {
     const { deploymentId, amount, userId } = session.metadata ?? {};
-    if (!deploymentId || !amount || !userId) {
+    if (!amount || !userId) {
       this.logger.warn('Top-up session missing metadata');
       return;
     }
@@ -755,17 +777,27 @@ export class BillingService {
       return;
     }
 
-    await this.prisma.subscription.update({
-      where: { deploymentId },
-      data: { bonusLimitUsd: { increment: numericAmount } },
-    });
-
-    this.logger.log(`Top-up $${numericAmount} applied to deployment ${deploymentId}`);
-    await this.activityService.logEvent(
-      deploymentId,
-      'TOPUP',
-      `$${numericAmount} top-up credits added`,
-    );
+    if (deploymentId) {
+      await this.prisma.subscription.update({
+        where: { deploymentId },
+        data: { bonusLimitUsd: { increment: numericAmount } },
+      });
+      this.logger.log(`Top-up $${numericAmount} applied to deployment ${deploymentId}`);
+      await this.activityService.logEvent(
+        deploymentId,
+        'TOPUP',
+        `$${numericAmount} top-up credits added`,
+      );
+    } else {
+      // Shared bot subscription — look up by userId with no deploymentId
+      await this.prisma.subscription.updateMany({
+        where: { userId, deploymentId: null },
+        data: { bonusLimitUsd: { increment: numericAmount } },
+      });
+      this.logger.log(
+        `Top-up $${numericAmount} applied to shared bot subscription for user ${userId}`,
+      );
+    }
 
     // Send Purchase event to Meta Conversions API for top-up revenue
     const buyer = await this.prisma.user.findUnique({ where: { id: userId } });
@@ -814,18 +846,20 @@ export class BillingService {
       });
     }
 
-    // Auto-restart bot if it was stopped due to usage limit
-    const deployment = await this.prisma.deployment.findUnique({
-      where: { id: deploymentId },
-    });
-    if (deployment?.status === 'STOPPED') {
-      try {
-        await this.deploymentsService.restart(userId, deploymentId);
-        this.logger.log(`Auto-restarted deployment ${deploymentId} after top-up`);
-      } catch (error) {
-        this.logger.warn(
-          `Failed to auto-restart deployment ${deploymentId}: ${error instanceof Error ? error.message : String(error)}`,
-        );
+    // Auto-restart bot if it was stopped due to usage limit (only for deployments, not shared bot)
+    if (deploymentId) {
+      const deployment = await this.prisma.deployment.findUnique({
+        where: { id: deploymentId },
+      });
+      if (deployment?.status === 'STOPPED') {
+        try {
+          await this.deploymentsService.restart(userId, deploymentId);
+          this.logger.log(`Auto-restarted deployment ${deploymentId} after top-up`);
+        } catch (error) {
+          this.logger.warn(
+            `Failed to auto-restart deployment ${deploymentId}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
       }
     }
   }
@@ -862,13 +896,15 @@ export class BillingService {
   async createInstantTopup(
     userId: string,
     amount: 5 | 10 | 20,
-    deploymentId: string,
+    deploymentId: string | undefined,
     meta?: MetaContextDto,
   ): Promise<void> {
     // Validate deployment has active subscription
-    const subscription = await this.prisma.subscription.findUnique({
-      where: { deploymentId },
-    });
+    const subscription = deploymentId
+      ? await this.prisma.subscription.findUnique({ where: { deploymentId } })
+      : await this.prisma.subscription.findFirst({
+          where: { userId, deploymentId: null },
+        });
     if (!subscription || subscription.userId !== userId) {
       throw new BadRequestException({
         errors: [
@@ -920,6 +956,13 @@ export class BillingService {
     }
 
     // Create and confirm PaymentIntent server-side
+    const intentMetadata: Record<string, string> = {
+      type: 'topup',
+      userId,
+      amount: String(amount),
+    };
+    if (deploymentId) intentMetadata.deploymentId = deploymentId;
+
     const paymentIntent = await this.getStripe().paymentIntents.create({
       amount: amount * 100,
       currency: 'usd',
@@ -928,7 +971,7 @@ export class BillingService {
       confirm: true,
       off_session: true,
       description: `Top-up $${amount} credits`,
-      metadata: { type: 'topup', userId, deploymentId, amount: String(amount) },
+      metadata: intentMetadata,
     });
 
     if (
@@ -952,18 +995,22 @@ export class BillingService {
       });
     }
 
-    // Apply top-up credits
+    // Apply top-up credits (use subscription id resolved above)
     await this.prisma.subscription.update({
-      where: { deploymentId },
+      where: { id: subscription.id },
       data: { bonusLimitUsd: { increment: amount } },
     });
 
-    this.logger.log(`Instant top-up $${amount} applied to deployment ${deploymentId}`);
-    await this.activityService.logEvent(
-      deploymentId,
-      'TOPUP',
-      `$${amount} top-up credits added (instant)`,
+    this.logger.log(
+      `Instant top-up $${amount} applied to subscription ${subscription.id}${deploymentId ? ` (deployment ${deploymentId})` : ' (shared bot)'}`,
     );
+    if (deploymentId) {
+      await this.activityService.logEvent(
+        deploymentId,
+        'TOPUP',
+        `$${amount} top-up credits added (instant)`,
+      );
+    }
 
     // Fire analytics events
     if (user) {
@@ -986,18 +1033,20 @@ export class BillingService {
       });
     }
 
-    // Auto-restart bot if stopped due to usage limit
-    const deployment = await this.prisma.deployment.findUnique({
-      where: { id: deploymentId },
-    });
-    if (deployment?.status === 'STOPPED') {
-      try {
-        await this.deploymentsService.restart(userId, deploymentId);
-        this.logger.log(`Auto-restarted deployment ${deploymentId} after instant top-up`);
-      } catch (error) {
-        this.logger.warn(
-          `Failed to auto-restart deployment ${deploymentId}: ${error instanceof Error ? error.message : String(error)}`,
-        );
+    // Auto-restart bot if stopped due to usage limit (only for deployments, not shared bot)
+    if (deploymentId) {
+      const deployment = await this.prisma.deployment.findUnique({
+        where: { id: deploymentId },
+      });
+      if (deployment?.status === 'STOPPED') {
+        try {
+          await this.deploymentsService.restart(userId, deploymentId);
+          this.logger.log(`Auto-restarted deployment ${deploymentId} after instant top-up`);
+        } catch (error) {
+          this.logger.warn(
+            `Failed to auto-restart deployment ${deploymentId}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
       }
     }
   }

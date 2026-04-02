@@ -102,18 +102,53 @@ export class SharedBotService implements OnModuleInit {
     }
   }
 
-  /** Get usage summary for a shared bot user. */
+  /** Get usage summary with subscription limit info. */
   async getUsageSummary(userId: string): Promise<{
     messageCount: number;
     inputTokens: number;
     outputTokens: number;
     estimatedCostUsd: number;
+    limitUsd: number;
+    bonusLimitUsd: number;
+    usagePercent: number;
+    subscription: {
+      status: string;
+      cancelAtPeriodEnd: boolean;
+      cancelAt: string | null;
+      currentPeriodEnd: string;
+    } | null;
   }> {
     const pairing = await this.prisma.telegramPairing.findFirst({
       where: { userId, active: true },
     });
+
+    // Find the user's shared bot subscription (deploymentId is null)
+    const sub = await this.prisma.subscription.findFirst({
+      where: { userId, deploymentId: null, status: { in: ['active', 'past_due'] } },
+    });
+
+    const baseLimit = 3;
+    const bonusLimit = sub?.bonusLimitUsd ?? 0;
+    const totalLimit = baseLimit + bonusLimit;
+
     if (!pairing) {
-      return { messageCount: 0, inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0 };
+      return {
+        messageCount: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        estimatedCostUsd: 0,
+        limitUsd: totalLimit,
+        bonusLimitUsd: bonusLimit,
+        usagePercent: 0,
+        subscription: sub
+          ? {
+              status: sub.status,
+              cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
+              cancelAt: sub.cancelAt?.toISOString() ?? null,
+              currentPeriodEnd: sub.currentPeriodEnd.toISOString(),
+            }
+          : null,
+      };
     }
 
     const dataDir = process.env.SHARED_BOT_DATA_DIR || SHARED_BOT_DATA_DIR;
@@ -124,18 +159,23 @@ export class SharedBotService implements OnModuleInit {
     let outputTokens = 0;
     let estimatedCostUsd = 0;
 
+    // Only count costs within the current billing period
+    const periodStart = sub?.currentPeriodStart ?? new Date(0);
+
     try {
       const content = readFileSync(costsPath, 'utf-8');
       for (const line of content.split('\n').filter(Boolean)) {
         try {
           const record = JSON.parse(line) as Record<string, unknown>;
-          if (record.sender_id === pairing.chatId) {
-            messageCount++;
-            inputTokens += (record.input_tokens as number) || 0;
-            outputTokens += (record.output_tokens as number) || 0;
-            estimatedCostUsd +=
-              (record.cost_usd as number) || (record.total_cost_usd as number) || 0;
-          }
+          if (record.sender_id !== pairing.chatId) continue;
+
+          const ts = record.timestamp as string | undefined;
+          if (ts && new Date(ts) < periodStart) continue;
+
+          messageCount++;
+          inputTokens += (record.input_tokens as number) || 0;
+          outputTokens += (record.output_tokens as number) || 0;
+          estimatedCostUsd += (record.cost_usd as number) || (record.total_cost_usd as number) || 0;
         } catch {
           /* skip malformed lines */
         }
@@ -144,7 +184,23 @@ export class SharedBotService implements OnModuleInit {
       /* file may not exist yet */
     }
 
-    return { messageCount, inputTokens, outputTokens, estimatedCostUsd };
+    return {
+      messageCount,
+      inputTokens,
+      outputTokens,
+      estimatedCostUsd,
+      limitUsd: totalLimit,
+      bonusLimitUsd: bonusLimit,
+      usagePercent: totalLimit > 0 ? (estimatedCostUsd / totalLimit) * 100 : 0,
+      subscription: sub
+        ? {
+            status: sub.status,
+            cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
+            cancelAt: sub.cancelAt?.toISOString() ?? null,
+            currentPeriodEnd: sub.currentPeriodEnd.toISOString(),
+          }
+        : null,
+    };
   }
 
   /** Get daily usage history for a shared bot user. */
