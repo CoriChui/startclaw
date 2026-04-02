@@ -852,6 +852,7 @@ ${screenshotInstructions}
           telegram: {
             bot_token: params.platformToken,
             allowed_users: ['*'],
+            stream_mode: 'partial',
           },
         };
       case 'discord':
