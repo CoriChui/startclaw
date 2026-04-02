@@ -146,4 +146,46 @@ export class SharedBotService implements OnModuleInit {
 
     return { messageCount, inputTokens, outputTokens, estimatedCostUsd };
   }
+
+  /** Get daily usage history for a shared bot user. */
+  async getUsageHistory(
+    userId: string,
+  ): Promise<{ date: string; cost: number; messages: number }[]> {
+    const pairing = await this.prisma.telegramPairing.findFirst({
+      where: { userId, active: true },
+    });
+    if (!pairing) return [];
+
+    const dataDir = process.env.SHARED_BOT_DATA_DIR || SHARED_BOT_DATA_DIR;
+    const costsPath = join(dataDir, 'workspace', 'state', 'costs.jsonl');
+
+    const daily = new Map<string, { cost: number; messages: number }>();
+
+    try {
+      const content = readFileSync(costsPath, 'utf-8');
+      for (const line of content.split('\n').filter(Boolean)) {
+        try {
+          const record = JSON.parse(line) as Record<string, unknown>;
+          if (record.sender_id !== pairing.chatId) continue;
+
+          const ts = record.timestamp as string | undefined;
+          const date = ts ? ts.slice(0, 10) : new Date().toISOString().slice(0, 10);
+          const cost = (record.cost_usd as number) || (record.total_cost_usd as number) || 0;
+
+          const entry = daily.get(date) ?? { cost: 0, messages: 0 };
+          entry.cost += cost;
+          entry.messages += 1;
+          daily.set(date, entry);
+        } catch {
+          /* skip malformed lines */
+        }
+      }
+    } catch {
+      /* file may not exist yet */
+    }
+
+    return Array.from(daily.entries())
+      .map(([date, data]) => ({ date, ...data }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }
 }

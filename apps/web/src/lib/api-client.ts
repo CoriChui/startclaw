@@ -398,6 +398,8 @@ export const sharedBotApi = {
       outputTokens: number;
       estimatedCostUsd: number;
     }>('/shared-bot/usage'),
+  getUsageHistory: () =>
+    apiClient<{ date: string; cost: number; messages: number }[]>('/shared-bot/usage/history'),
 };
 
 export const adminApi = {

@@ -79,6 +79,18 @@ export class SharedBotController {
     return ApiResponseDto.ok(usage);
   }
 
+  /** Get daily usage history for chart. */
+  @Get('usage/history')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get daily usage history for shared bot user' })
+  @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 401 })
+  async getUsageHistory(@CurrentUser() user: User): Promise<ApiResponseDto<unknown>> {
+    const history = await this.sharedBotService.getUsageHistory(user.id);
+    return ApiResponseDto.ok(history);
+  }
+
   /** Callback from ZeroClaw after successful /start auth pairing. */
   @Post('paired')
   @HttpCode(200)
