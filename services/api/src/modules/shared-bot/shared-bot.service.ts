@@ -443,4 +443,158 @@ export class SharedBotService implements OnModuleInit {
       return false;
     }
   }
+
+  /** Get session history for a shared bot user from runtime-trace.jsonl. */
+  async getSessionHistory(
+    userId: string,
+    offset = 0,
+    limit = 50,
+  ): Promise<{
+    turns: {
+      turnId: string;
+      timestamp: string;
+      sender: string;
+      userMessage: string;
+      botResponse: string;
+      model: string;
+      inputTokens: number;
+      outputTokens: number;
+      durationMs: number;
+      toolCalls: {
+        tool: string;
+        arguments: string;
+        output: string;
+        success: boolean;
+        durationMs: number;
+      }[];
+      iterations: number;
+      success: boolean;
+    }[];
+    total: number;
+  }> {
+    const pairing = await this.prisma.telegramPairing.findFirst({
+      where: { userId, active: true },
+    });
+    if (!pairing) return { turns: [], total: 0 };
+
+    const dataDir = process.env.SHARED_BOT_DATA_DIR || SHARED_BOT_DATA_DIR;
+    const tracePath = join(dataDir, 'workspace', 'state', 'runtime-trace.jsonl');
+    if (!existsSync(tracePath)) return { turns: [], total: 0 };
+
+    const senderIds = this.resolveSenderAliases(dataDir, pairing.chatId);
+
+    interface TraceEvent {
+      event_type: string;
+      turn_id?: string;
+      timestamp?: string;
+      sender_id?: string;
+      payload?: Record<string, unknown>;
+    }
+
+    let content: string;
+    try {
+      content = readFileSync(tracePath, 'utf-8');
+    } catch {
+      return { turns: [], total: 0 };
+    }
+
+    const events: TraceEvent[] = [];
+    for (const line of content.split('\n').filter(Boolean)) {
+      try {
+        events.push(JSON.parse(line) as TraceEvent);
+      } catch {
+        continue;
+      }
+    }
+
+    // Parse turns sequentially (inbound → middle events → outbound)
+    interface Turn {
+      turnId: string;
+      timestamp: string;
+      sender: string;
+      userMessage: string;
+      botResponse: string;
+      model: string;
+      inputTokens: number;
+      outputTokens: number;
+      durationMs: number;
+      toolCalls: {
+        tool: string;
+        arguments: string;
+        output: string;
+        success: boolean;
+        durationMs: number;
+      }[];
+      iterations: number;
+      success: boolean;
+    }
+
+    const allTurns: Turn[] = [];
+    let curInbound: TraceEvent | null = null;
+    let curTurnId: string | null = null;
+    const curEvents: TraceEvent[] = [];
+
+    const flush = () => {
+      if (curInbound && curTurnId && curEvents.length > 0) {
+        const p = curInbound.payload ?? {};
+        const sender = (p.sender as string) ?? 'unknown';
+
+        if (senderIds.has(sender)) {
+          const llmResp = curEvents.find((e) => e.event_type === 'llm_response');
+          const finalResp = curEvents.find((e) => e.event_type === 'turn_final_response');
+          const toolStarts = curEvents.filter((e) => e.event_type === 'tool_call_start');
+          const toolResults = curEvents.filter((e) => e.event_type === 'tool_call_result');
+
+          allTurns.push({
+            turnId: curTurnId,
+            timestamp: curInbound.timestamp ?? new Date().toISOString(),
+            sender,
+            userMessage: (p.content_preview as string) ?? '',
+            botResponse:
+              (finalResp?.payload?.content as string) ??
+              (finalResp?.payload?.raw_response as string) ??
+              '',
+            model: (llmResp?.payload?.model as string) ?? 'unknown',
+            inputTokens: (llmResp?.payload?.input_tokens as number) ?? 0,
+            outputTokens: (llmResp?.payload?.output_tokens as number) ?? 0,
+            durationMs: (llmResp?.payload?.duration_ms as number) ?? 0,
+            toolCalls: toolStarts.map((s, i) => ({
+              tool: (s.payload?.tool_name as string) ?? 'unknown',
+              arguments: (s.payload?.arguments as string) ?? '',
+              output: (toolResults[i]?.payload?.output as string) ?? '',
+              success: toolResults[i]?.payload?.success !== false,
+              durationMs: (toolResults[i]?.payload?.duration_ms as number) ?? 0,
+            })),
+            iterations: (llmResp?.payload?.tool_call_count as number)
+              ? (llmResp!.payload!.tool_call_count as number) + 1
+              : 1,
+            success: finalResp?.payload?.success !== false,
+          });
+        }
+      }
+      curInbound = null;
+      curTurnId = null;
+      curEvents.length = 0;
+    };
+
+    for (const event of events) {
+      if (event.event_type === 'channel_message_inbound') {
+        flush();
+        curInbound = event;
+      } else if (event.event_type === 'channel_message_outbound') {
+        flush();
+      } else if (event.turn_id) {
+        if (!curTurnId) curTurnId = event.turn_id;
+        curEvents.push(event);
+      }
+    }
+    flush();
+
+    // Return newest first, paginated
+    allTurns.reverse();
+    const total = allTurns.length;
+    const paginated = allTurns.slice(offset, offset + limit);
+
+    return { turns: paginated, total };
+  }
 }

@@ -6,11 +6,14 @@ import {
   Delete,
   Body,
   Param,
+  Query,
   Headers,
   HttpCode,
   UseGuards,
   Logger,
   ForbiddenException,
+  DefaultValuePipe,
+  ParseIntPipe,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
@@ -124,6 +127,27 @@ export class SharedBotController {
   ): Promise<ApiResponseDto<unknown>> {
     const ok = await this.sharedBotService.deleteCronJob(user.id, jobId);
     return ApiResponseDto.ok({ ok });
+  }
+
+  /** Get session conversation history. */
+  @Get('history')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get session history for shared bot user' })
+  @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 401 })
+  async getHistory(
+    @Query('offset', new DefaultValuePipe(0), ParseIntPipe) offset: number,
+    @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit: number,
+    @CurrentUser() user: User,
+  ): Promise<ApiResponseDto<unknown>> {
+    const clampedLimit = Math.min(limit, 100);
+    const { turns, total } = await this.sharedBotService.getSessionHistory(
+      user.id,
+      offset,
+      clampedLimit,
+    );
+    return ApiResponseDto.paginated(turns, total, offset, clampedLimit);
   }
 
   /** Get daily usage history for chart. */

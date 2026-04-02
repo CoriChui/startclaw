@@ -19,10 +19,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import { AreaChart, Area, Tooltip, ResponsiveContainer, XAxis, YAxis } from 'recharts';
+import Markdown from 'react-markdown';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { sharedBotApi, ApiClientError } from '@/lib/api-client';
+import type { SessionTurnResponse } from '@startclaw/shared';
 import {
   useCreateTopupSession,
   useCreatePortalSession,
@@ -192,6 +194,9 @@ export function SharedBotDashboard({ botUsername }: { botUsername?: string }) {
 
       {/* Scheduled tasks */}
       {cronJobs && cronJobs.length > 0 && <CronJobsCard jobs={cronJobs} />}
+
+      {/* Session history */}
+      <SessionHistoryCard />
 
       {/* Features grid */}
       <Card>
@@ -494,6 +499,130 @@ function UsageCard({
       </CardContent>
     </Card>
   );
+}
+
+function SessionHistoryCard() {
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const { data: turns, isLoading } = useQuery({
+    queryKey: ['shared-bot-history'],
+    queryFn: () => sharedBotApi.getSessionHistory({ limit: 20 }),
+    refetchInterval: 30_000,
+  });
+
+  if (isLoading) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Recent Sessions</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="flex justify-center py-8">
+            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  if (!turns || turns.length === 0) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Recent Sessions</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="text-center py-6 text-sm text-muted-foreground">
+            Your conversation history will appear here
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Recent Sessions</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {turns.map((turn: SessionTurnResponse) => {
+          const isOpen = expanded === turn.turnId;
+          const toolCount = (turn.toolCalls as unknown[])?.length ?? 0;
+          const ago = formatTimeAgo(turn.timestamp);
+          return (
+            <div
+              key={turn.turnId}
+              className="rounded-lg border p-3 cursor-pointer hover:bg-muted/30 transition-colors"
+              onClick={() => setExpanded(isOpen ? null : turn.turnId)}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium truncate">{turn.userMessage || '...'}</p>
+                  {!isOpen && (
+                    <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">
+                      {turn.botResponse?.slice(0, 120) || '...'}
+                    </p>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 text-xs text-muted-foreground shrink-0">
+                  {toolCount > 0 && (
+                    <span className="flex items-center gap-0.5">
+                      <Wrench className="h-3 w-3" />
+                      {toolCount}
+                    </span>
+                  )}
+                  <span>{ago}</span>
+                </div>
+              </div>
+              {isOpen && (
+                <div className="mt-3 pt-3 border-t space-y-2">
+                  <div className="prose prose-sm prose-invert max-w-none text-sm">
+                    <Markdown>{turn.botResponse || '*No response*'}</Markdown>
+                  </div>
+                  <div className="flex gap-3 text-[10px] text-muted-foreground pt-2">
+                    <span>{formatTokens(turn.inputTokens)} in</span>
+                    <span>{formatTokens(turn.outputTokens)} out</span>
+                    <span>{turn.model}</span>
+                    {turn.durationMs > 0 && <span>{(turn.durationMs / 1000).toFixed(1)}s</span>}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </CardContent>
+    </Card>
+  );
+}
+
+function Wrench(props: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="24"
+      height="24"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...props}
+    >
+      <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+    </svg>
+  );
+}
+
+function formatTimeAgo(iso: string): string {
+  const ms = Date.now() - new Date(iso).getTime();
+  const min = Math.floor(ms / 60_000);
+  if (min < 1) return 'now';
+  if (min < 60) return `${min}m`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h`;
+  const d = Math.floor(hr / 24);
+  return `${d}d`;
 }
 
 type CronJobItem = Awaited<ReturnType<typeof sharedBotApi.getCronJobs>>[number];

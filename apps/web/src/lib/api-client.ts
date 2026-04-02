@@ -409,6 +409,13 @@ export const sharedBotApi = {
     }>('/shared-bot/usage'),
   getUsageHistory: () =>
     apiClient<{ date: string; cost: number; messages: number }[]>('/shared-bot/usage/history'),
+  getSessionHistory: (params?: { offset?: number; limit?: number }) => {
+    const sp = new URLSearchParams();
+    if (params?.offset != null) sp.set('offset', String(params.offset));
+    if (params?.limit != null) sp.set('limit', String(params.limit));
+    const qs = sp.toString();
+    return apiClient<SessionTurnResponse[]>(`/shared-bot/history${qs ? `?${qs}` : ''}`);
+  },
   getCronJobs: () =>
     apiClient<
       {
