@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'node:crypto';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { RedisService } from '../../common/redis.service.js';
@@ -154,25 +154,7 @@ export class SharedBotService implements OnModuleInit {
     const dataDir = process.env.SHARED_BOT_DATA_DIR || SHARED_BOT_DATA_DIR;
     const costsPath = join(dataDir, 'workspace', 'state', 'costs.jsonl');
 
-    // Resolve sender aliases — ZeroClaw uses username (e.g. "Kaon_88") not chat_id ("561250562")
-    // Look up from session filenames: telegram_{chatId}_{username}.jsonl
-    const senderIds = new Set<string>([pairing.chatId]);
-    try {
-      const sessionsDir = join(dataDir, 'workspace', 'sessions');
-      const { readdirSync } = await import('node:fs');
-      for (const f of readdirSync(sessionsDir)) {
-        if (f.includes(pairing.chatId) && f.endsWith('.jsonl')) {
-          // Extract username from telegram_{chatId}_{username}.jsonl
-          const parts = f.replace('.jsonl', '').split('_');
-          const chatIdIdx = parts.indexOf(pairing.chatId);
-          if (chatIdIdx >= 0 && chatIdIdx + 1 < parts.length) {
-            senderIds.add(parts.slice(chatIdIdx + 1).join('_'));
-          }
-        }
-      }
-    } catch {
-      /* sessions dir may not exist */
-    }
+    const senderIds = this.resolveSenderAliases(dataDir, pairing.chatId);
 
     let messageCount = 0;
     let inputTokens = 0;
@@ -257,7 +239,6 @@ export class SharedBotService implements OnModuleInit {
     const senderIds = new Set<string>([pairing.chatId]);
     try {
       const sessionsDir = join(dataDir, 'workspace', 'sessions');
-      const { readdirSync } = await import('node:fs');
       for (const f of readdirSync(sessionsDir)) {
         if (f.includes(pairing.chatId) && f.endsWith('.jsonl')) {
           const parts = f.replace('.jsonl', '').split('_');
@@ -332,13 +313,19 @@ export class SharedBotService implements OnModuleInit {
     const dbPath = join(dataDir, 'workspace', 'cron', 'jobs.db');
     if (!existsSync(dbPath)) return [];
 
+    // Resolve sender aliases (username vs chat_id)
+    const senderIds = this.resolveSenderAliases(dataDir, pairing.chatId);
+
     try {
       const Database = (await import('better-sqlite3')).default;
       const db = new Database(dbPath, { readonly: true });
       try {
+        const placeholders = [...senderIds].map(() => '?').join(',');
         const rows = db
-          .prepare('SELECT * FROM cron_jobs WHERE owner_id = ? OR owner_id IS NULL')
-          .all(pairing.chatId) as Array<{
+          .prepare(
+            `SELECT * FROM cron_jobs WHERE owner_id IN (${placeholders}) OR owner_id IS NULL`,
+          )
+          .all(...senderIds) as Array<{
           id: string;
           name: string | null;
           expression: string;
@@ -369,5 +356,25 @@ export class SharedBotService implements OnModuleInit {
       );
       return [];
     }
+  }
+
+  /** Resolve sender aliases — maps chat_id to usernames found in session filenames. */
+  private resolveSenderAliases(dataDir: string, chatId: string): Set<string> {
+    const ids = new Set<string>([chatId]);
+    try {
+      const sessionsDir = join(dataDir, 'workspace', 'sessions');
+      for (const f of readdirSync(sessionsDir)) {
+        if (f.includes(chatId) && f.endsWith('.jsonl')) {
+          const parts = f.replace('.jsonl', '').split('_');
+          const idx = parts.indexOf(chatId);
+          if (idx >= 0 && idx + 1 < parts.length) {
+            ids.add(parts.slice(idx + 1).join('_'));
+          }
+        }
+      }
+    } catch {
+      /* sessions dir may not exist */
+    }
+    return ids;
   }
 }
