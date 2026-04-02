@@ -122,10 +122,23 @@ export class SharedBotService implements OnModuleInit {
       where: { userId, active: true },
     });
 
-    // Find the user's shared bot subscription (deploymentId is null)
-    const sub = await this.prisma.subscription.findFirst({
-      where: { userId, deploymentId: null, status: { in: ['active', 'past_due'] } },
+    // Find the user's shared bot subscription. Primary lookup is deploymentId=null (correct).
+    // Fallback: any active subscription for the user, in case the webhook incorrectly linked
+    // the subscription to an old deployment (race condition before type='shared' fix was applied).
+    const ACTIVE_STATUSES = ['active', 'past_due', 'trialing', 'incomplete'] as const;
+    let sub = await this.prisma.subscription.findFirst({
+      where: {
+        userId,
+        deploymentId: null,
+        status: { in: [...ACTIVE_STATUSES] },
+      },
     });
+    if (!sub) {
+      sub = await this.prisma.subscription.findFirst({
+        where: { userId, status: { in: [...ACTIVE_STATUSES] } },
+        orderBy: { createdAt: 'desc' },
+      });
+    }
 
     const baseLimit = 3;
     const bonusLimit = sub?.bonusLimitUsd ?? 0;

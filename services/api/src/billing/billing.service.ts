@@ -278,7 +278,12 @@ export class BillingService {
             }
           }
 
-          await this.upsertSubscription(subscription, deploymentId, checkoutUserId);
+          await this.upsertSubscription(
+            subscription,
+            deploymentId,
+            checkoutUserId,
+            session.metadata?.type === 'shared',
+          );
 
           // Copy tracking metadata to subscription so Zapier can read it
           const trackingMeta: Record<string, string> = {};
@@ -470,6 +475,7 @@ export class BillingService {
     stripeSubscription: Stripe.Subscription,
     deploymentId?: string,
     checkoutUserId?: string,
+    isShared?: boolean,
   ): Promise<void> {
     const customerId =
       typeof stripeSubscription.customer === 'string'
@@ -595,14 +601,17 @@ export class BillingService {
         },
       });
     } else if (checkoutUserId) {
-      // Fallback: link to most recent deployment without a subscription
-      const unlinkedDeployment = await this.prisma.deployment.findFirst({
-        where: {
-          userId: checkoutUserId,
-          subscription: null,
-        },
-        orderBy: { createdAt: 'desc' },
-      });
+      // For shared bot purchases, skip the unlinked-deployment fallback — always create
+      // a subscription with deploymentId=null so the shared bot dashboard can find it.
+      const unlinkedDeployment =
+        !isShared &&
+        (await this.prisma.deployment.findFirst({
+          where: {
+            userId: checkoutUserId,
+            subscription: null,
+          },
+          orderBy: { createdAt: 'desc' },
+        }));
 
       if (unlinkedDeployment) {
         await this.prisma.subscription.create({
