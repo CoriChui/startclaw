@@ -15,7 +15,9 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { useQuery } from '@tanstack/react-query';
 import { useSessionHistory } from '@/lib/hooks/use-deployments';
+import { sharedBotApi } from '@/lib/api-client';
 import type { SessionTurnResponse, SessionToolCall } from '@startclaw/shared';
 
 const PAGE_SIZE = 50;
@@ -496,6 +498,97 @@ export function HistoryTab({ deploymentId }: { deploymentId: string }) {
         </Button>
         <span className="text-xs text-muted-foreground">
           Showing {offset + 1}–{offset + turns.length}
+        </span>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!hasMore}
+          onClick={() => setOffset(offset + PAGE_SIZE)}
+        >
+          Next
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Shared bot variant — uses /shared-bot/history endpoint instead of /deployments/:id/history. */
+export function SharedBotHistoryTab() {
+  const [offset, setOffset] = useState(0);
+  const {
+    data: turns,
+    isLoading,
+    refetch,
+    isFetching,
+  } = useQuery<SessionTurnResponse[]>({
+    queryKey: ['shared-bot-history', PAGE_SIZE, offset],
+    queryFn: () => sharedBotApi.getSessionHistory({ limit: PAGE_SIZE, offset }),
+    refetchInterval: 30_000,
+  });
+
+  const sessions = useMemo(() => {
+    if (!turns || turns.length === 0) return [];
+    return groupIntoSessions(turns);
+  }, [turns]);
+
+  const hasInProgress = turns?.some((t) => t.inProgress);
+
+  if (isLoading) {
+    return (
+      <div className="flex justify-center py-12">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  if (!turns || turns.length === 0) {
+    return (
+      <div>
+        <div className="flex justify-end mb-4">
+          <Button variant="ghost" size="sm" onClick={() => refetch()} disabled={isFetching}>
+            <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${isFetching ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+        </div>
+        <p className="text-sm text-muted-foreground text-center py-12">
+          No conversation history yet. Chat with your bot in Telegram to see sessions here.
+        </p>
+      </div>
+    );
+  }
+
+  const hasMore = turns.length === PAGE_SIZE;
+
+  return (
+    <div className="space-y-8">
+      <div className="flex items-center justify-end">
+        {hasInProgress && (
+          <span className="text-xs text-yellow-500 flex items-center gap-1 mr-auto">
+            <Loader2 className="h-3 w-3 animate-spin" />
+            Bot is processing a message...
+          </span>
+        )}
+        <Button variant="ghost" size="sm" onClick={() => refetch()} disabled={isFetching}>
+          <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${isFetching ? 'animate-spin' : ''}`} />
+          Refresh
+        </Button>
+      </div>
+
+      {sessions.map((session, si) => (
+        <SessionBlock key={session.id} session={session} index={si} />
+      ))}
+
+      <div className="flex items-center justify-center gap-3 pt-2">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={offset === 0}
+          onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+        >
+          Previous
+        </Button>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {offset + 1}–{offset + turns.length}
         </span>
         <Button
           variant="outline"
