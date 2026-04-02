@@ -162,6 +162,10 @@ export class SharedBotService implements OnModuleInit {
     // Only count costs within the current billing period
     const periodStart = sub?.currentPeriodStart ?? new Date(0);
 
+    // Haiku pricing: $0.80/M input, $4/M output
+    const INPUT_COST_PER_TOKEN = 0.8 / 1_000_000;
+    const OUTPUT_COST_PER_TOKEN = 4.0 / 1_000_000;
+
     try {
       const content = readFileSync(costsPath, 'utf-8');
       for (const line of content.split('\n').filter(Boolean)) {
@@ -169,21 +173,27 @@ export class SharedBotService implements OnModuleInit {
           const record = JSON.parse(line) as Record<string, unknown>;
           const usage = (record.usage ?? record) as Record<string, unknown>;
 
-          // sender_id may be chat_id or username — match either
+          // Only count records with a matching sender_id
           const senderId = (record.sender_id ?? usage.sender_id) as string | undefined;
-          if (senderId !== pairing.chatId && senderId !== pairing.chatId) {
-            // Also try matching session files which use username
-            // For now, include records without sender_id (legacy) for the only paired user
-            if (senderId) continue;
-          }
+          if (!senderId) continue; // skip legacy records without sender_id
+          if (senderId !== pairing.chatId) continue;
 
           const ts = (usage.timestamp ?? record.timestamp) as string | undefined;
           if (ts && new Date(ts) < periodStart) continue;
 
+          const inTok = (usage.input_tokens as number) || 0;
+          const outTok = (usage.output_tokens as number) || 0;
+
           messageCount++;
-          inputTokens += (usage.input_tokens as number) || 0;
-          outputTokens += (usage.output_tokens as number) || 0;
-          estimatedCostUsd += (usage.cost_usd as number) || (usage.total_cost_usd as number) || 0;
+          inputTokens += inTok;
+          outputTokens += outTok;
+
+          // Use reported cost if non-zero, otherwise calculate from tokens
+          const reportedCost = (usage.cost_usd as number) || (usage.total_cost_usd as number) || 0;
+          estimatedCostUsd +=
+            reportedCost > 0
+              ? reportedCost
+              : inTok * INPUT_COST_PER_TOKEN + outTok * OUTPUT_COST_PER_TOKEN;
         } catch {
           /* skip malformed lines */
         }
@@ -227,16 +237,23 @@ export class SharedBotService implements OnModuleInit {
 
     try {
       const content = readFileSync(costsPath, 'utf-8');
+      const INPUT_COST = 0.8 / 1_000_000;
+      const OUTPUT_COST = 4.0 / 1_000_000;
+
       for (const line of content.split('\n').filter(Boolean)) {
         try {
           const record = JSON.parse(line) as Record<string, unknown>;
           const usage = (record.usage ?? record) as Record<string, unknown>;
           const senderId = (record.sender_id ?? usage.sender_id) as string | undefined;
-          if (senderId && senderId !== pairing.chatId) continue;
+          if (!senderId || senderId !== pairing.chatId) continue;
 
           const ts = (usage.timestamp ?? record.timestamp) as string | undefined;
           const date = ts ? ts.slice(0, 10) : new Date().toISOString().slice(0, 10);
-          const cost = (usage.cost_usd as number) || (usage.total_cost_usd as number) || 0;
+
+          const inTok = (usage.input_tokens as number) || 0;
+          const outTok = (usage.output_tokens as number) || 0;
+          const reportedCost = (usage.cost_usd as number) || (usage.total_cost_usd as number) || 0;
+          const cost = reportedCost > 0 ? reportedCost : inTok * INPUT_COST + outTok * OUTPUT_COST;
 
           const entry = daily.get(date) ?? { cost: 0, messages: 0 };
           entry.cost += cost;
