@@ -1,6 +1,16 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Loader2, LogOut, Rocket, Sparkles } from 'lucide-react';
+import {
+  ArrowRight,
+  Loader2,
+  LogOut,
+  Globe,
+  Zap,
+  Shield,
+  Puzzle,
+  Server,
+  Star,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/auth-context';
 import { useDeployments, useCreateCheckoutSession } from '@/lib/hooks/use-deployments';
@@ -21,7 +31,6 @@ export default function ActivatePage() {
     }
   }, [isAuthLoading, isAuthenticated, navigate]);
 
-  // If user already has active bots, go to dashboard
   const activeBots = deployments?.filter((d) => d.status !== 'PENDING_PAYMENT') ?? [];
   useEffect(() => {
     if (!isDeploymentsLoading && activeBots.length > 0) {
@@ -35,7 +44,7 @@ export default function ActivatePage() {
     fbq('track', 'InitiateCheckout', {
       currency: 'USD',
       value: 15.0,
-      content_name: 'Pool Bot',
+      content_name: 'Shared Bot',
       content_type: 'product',
       num_items: 1,
     });
@@ -68,8 +77,11 @@ export default function ActivatePage() {
   return (
     <div className="min-h-dvh bg-background flex flex-col">
       {/* Header */}
-      <header className="flex items-center justify-between px-6 h-14 shrink-0">
-        <span className="text-[15px] font-semibold tracking-tight">StartClaw</span>
+      <header className="flex items-center justify-between px-6 h-14 shrink-0 border-b border-border/40">
+        <div className="flex items-center gap-2">
+          <img src="/logo.png" alt="StartClaw" className="h-5 w-5" />
+          <span className="text-[15px] font-semibold tracking-tight">StartClaw</span>
+        </div>
         <Button
           variant="ghost"
           size="sm"
@@ -83,51 +95,92 @@ export default function ActivatePage() {
 
       {/* Main */}
       <div className="flex-1 flex items-start sm:items-center justify-center px-4 pb-12 pt-8 sm:pt-0">
-        <div className="w-full max-w-[480px]">
+        <div className="w-full max-w-[520px]">
           {/* Welcome */}
-          <div className="mb-8">
-            <h1 className="text-[24px] sm:text-[28px] font-semibold tracking-tight leading-tight">
-              {firstName ? `Welcome, ${firstName}` : 'Activate your AI bot'}
+          <div className="mb-8 text-center">
+            <h1 className="text-[26px] sm:text-[32px] font-semibold tracking-tight leading-tight">
+              {firstName ? `Welcome, ${firstName}` : 'Your AI assistant awaits'}
             </h1>
-            <p className="text-[14px] text-muted-foreground mt-2 leading-relaxed">
-              Get your personal AI assistant on Telegram in under 60 seconds
+            <p className="text-[15px] text-muted-foreground mt-2 leading-relaxed">
+              Get OpenClaw live in Telegram — no setup, no servers, no API keys.
             </p>
           </div>
 
-          {/* Activation card */}
-          <div className="rounded-2xl border border-border/60 bg-card shadow-sm overflow-hidden">
-            <div className="h-1 bg-gradient-to-r from-primary/80 via-primary to-primary/80" />
+          {/* Card */}
+          <div className="rounded-2xl border border-border/60 bg-card/80 backdrop-blur-sm shadow-lg overflow-hidden">
+            <div className="h-[3px] bg-gradient-to-r from-primary via-blue-400 to-primary" />
 
             <div className="p-6 sm:p-8">
-              <div className="flex items-start gap-4 mb-6">
-                <div className="flex items-center justify-center h-12 w-12 rounded-xl bg-primary/10 shrink-0">
-                  <Rocket className="h-6 w-6 text-primary" />
-                </div>
-                <div>
-                  <h2 className="text-lg font-semibold tracking-tight">Quick setup</h2>
-                  <p className="text-sm text-muted-foreground mt-0.5">
-                    One click &mdash; we handle everything
-                  </p>
-                </div>
+              {/* Headline */}
+              <div className="mb-6">
+                <h2 className="text-lg font-semibold tracking-tight">
+                  Activate your assistant in one click
+                </h2>
+                <p className="text-sm text-muted-foreground mt-1">
+                  Everything is hosted, configured, and ready to go.
+                </p>
               </div>
 
-              <div className="space-y-3 mb-8">
+              {/* Features */}
+              <div className="space-y-3.5 mb-7">
                 {[
-                  'Personal AI assistant powered by Claude',
-                  'Web browsing, file analysis, image generation',
-                  'App integrations (Gmail, Google Drive, Slack, etc.)',
-                  'Works instantly — no setup required',
+                  {
+                    icon: Zap,
+                    text: 'Launch in Telegram instantly — no API keys, no setup',
+                  },
+                  {
+                    icon: Shield,
+                    text: '90% lower API usage with our compaction engine',
+                  },
+                  {
+                    icon: Globe,
+                    text: 'Works across real browser flows, even on difficult sites',
+                  },
+                  {
+                    icon: Puzzle,
+                    text: '1,000+ integrations: Google, Notion, Salesforce, and more',
+                  },
+                  {
+                    icon: Server,
+                    text: 'Hosted, managed, and ready to work',
+                  },
                 ].map((feature) => (
-                  <div key={feature} className="flex items-center gap-3">
-                    <Sparkles className="h-4 w-4 text-primary/70 shrink-0" />
-                    <span className="text-sm text-muted-foreground">{feature}</span>
+                  <div key={feature.text} className="flex items-start gap-3">
+                    <feature.icon className="h-4 w-4 text-primary mt-0.5 shrink-0" />
+                    <span className="text-[13.5px] text-foreground/80 leading-snug">
+                      {feature.text}
+                    </span>
                   </div>
                 ))}
               </div>
 
+              {/* Trust row */}
+              <div className="flex items-center gap-3 mb-6 px-3 py-2.5 rounded-lg bg-muted/40 border border-border/40">
+                <div className="flex -space-x-1.5">
+                  {['A', 'M', 'K'].map((initial, i) => (
+                    <div
+                      key={initial}
+                      className="h-6 w-6 rounded-full border-2 border-card flex items-center justify-center text-[10px] font-medium bg-primary/20 text-primary"
+                      style={{ zIndex: 3 - i }}
+                    >
+                      {initial}
+                    </div>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1">
+                  {[1, 2, 3, 4, 5].map((i) => (
+                    <Star key={i} className="h-3 w-3 fill-yellow-400 text-yellow-400" />
+                  ))}
+                </div>
+                <span className="text-[11px] text-muted-foreground">
+                  "Browser tasks just work — even on sites that block bots"
+                </span>
+              </div>
+
+              {/* CTA */}
               <Button
                 size="lg"
-                className="w-full h-12 text-[15px] font-medium"
+                className="w-full h-12 text-[15px] font-semibold bg-primary hover:bg-primary/90 shadow-md shadow-primary/20"
                 disabled={isRedirecting}
                 onClick={() => void handleActivate()}
               >
@@ -138,7 +191,7 @@ export default function ActivatePage() {
                   </>
                 ) : (
                   <>
-                    Activate &mdash; $15/mo
+                    Launch my assistant &mdash; $15/month
                     <ArrowRight className="ml-2 h-4 w-4" />
                   </>
                 )}
@@ -146,17 +199,17 @@ export default function ActivatePage() {
             </div>
           </div>
 
-          {/* Advanced setup link */}
-          <div className="text-center mt-6">
-            <button
-              type="button"
-              className="text-sm text-muted-foreground hover:text-foreground transition-colors inline-flex items-center gap-1.5"
+          {/* Advanced setup */}
+          <div className="mt-6 flex justify-center">
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-[13px] px-5"
               onClick={() => navigate('/onboard?advanced')}
             >
-              Have your own bot token?
-              <span className="underline underline-offset-2">Advanced setup</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
+              Have your own bot token? Use advanced setup
+              <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+            </Button>
           </div>
         </div>
       </div>
