@@ -559,7 +559,7 @@ export class SharedBotService implements OnModuleInit {
             outputTokens: (llmResp?.payload?.output_tokens as number) ?? 0,
             durationMs: (llmResp?.payload?.duration_ms as number) ?? 0,
             toolCalls: toolStarts.map((s, i) => ({
-              tool: (s.payload?.tool_name as string) ?? 'unknown',
+              tool: (s.payload?.tool as string) ?? (s.payload?.tool_name as string) ?? 'unknown',
               arguments: (s.payload?.arguments as string) ?? '',
               output: (toolResults[i]?.payload?.output as string) ?? '',
               success: toolResults[i]?.payload?.success !== false,

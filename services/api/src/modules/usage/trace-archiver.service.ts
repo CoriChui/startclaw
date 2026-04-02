@@ -24,6 +24,7 @@ interface TraceEvent {
     total_elapsed_ms?: number;
     content?: string;
     raw_response?: string;
+    tool?: string;
     tool_name?: string;
     arguments?: string;
     output?: string;
@@ -121,7 +122,7 @@ export class TraceArchiverService {
       const toolCalls = toolStarts.map((start, i) => {
         const result = toolResults[i];
         return {
-          tool: start.payload?.tool_name ?? 'unknown',
+          tool: start.payload?.tool ?? start.payload?.tool_name ?? 'unknown',
           arguments: start.payload?.arguments ?? '',
           output: result?.payload?.output ?? '',
           success: result?.payload?.success !== false,
@@ -264,7 +265,7 @@ export class TraceArchiverService {
         const toolCalls = toolStarts.map((start, i) => {
           const result = toolResults[i];
           return {
-            tool: start.payload?.tool_name ?? 'unknown',
+            tool: start.payload?.tool ?? start.payload?.tool_name ?? 'unknown',
             arguments: start.payload?.arguments ?? '',
             output: result?.payload?.output ?? '',
             success: result?.payload?.success !== false,
