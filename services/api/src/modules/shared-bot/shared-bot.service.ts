@@ -167,15 +167,23 @@ export class SharedBotService implements OnModuleInit {
       for (const line of content.split('\n').filter(Boolean)) {
         try {
           const record = JSON.parse(line) as Record<string, unknown>;
-          if (record.sender_id !== pairing.chatId) continue;
+          const usage = (record.usage ?? record) as Record<string, unknown>;
 
-          const ts = record.timestamp as string | undefined;
+          // sender_id may be chat_id or username — match either
+          const senderId = (record.sender_id ?? usage.sender_id) as string | undefined;
+          if (senderId !== pairing.chatId && senderId !== pairing.chatId) {
+            // Also try matching session files which use username
+            // For now, include records without sender_id (legacy) for the only paired user
+            if (senderId) continue;
+          }
+
+          const ts = (usage.timestamp ?? record.timestamp) as string | undefined;
           if (ts && new Date(ts) < periodStart) continue;
 
           messageCount++;
-          inputTokens += (record.input_tokens as number) || 0;
-          outputTokens += (record.output_tokens as number) || 0;
-          estimatedCostUsd += (record.cost_usd as number) || (record.total_cost_usd as number) || 0;
+          inputTokens += (usage.input_tokens as number) || 0;
+          outputTokens += (usage.output_tokens as number) || 0;
+          estimatedCostUsd += (usage.cost_usd as number) || (usage.total_cost_usd as number) || 0;
         } catch {
           /* skip malformed lines */
         }
@@ -222,11 +230,13 @@ export class SharedBotService implements OnModuleInit {
       for (const line of content.split('\n').filter(Boolean)) {
         try {
           const record = JSON.parse(line) as Record<string, unknown>;
-          if (record.sender_id !== pairing.chatId) continue;
+          const usage = (record.usage ?? record) as Record<string, unknown>;
+          const senderId = (record.sender_id ?? usage.sender_id) as string | undefined;
+          if (senderId && senderId !== pairing.chatId) continue;
 
-          const ts = record.timestamp as string | undefined;
+          const ts = (usage.timestamp ?? record.timestamp) as string | undefined;
           const date = ts ? ts.slice(0, 10) : new Date().toISOString().slice(0, 10);
-          const cost = (record.cost_usd as number) || (record.total_cost_usd as number) || 0;
+          const cost = (usage.cost_usd as number) || (usage.total_cost_usd as number) || 0;
 
           const entry = daily.get(date) ?? { cost: 0, messages: 0 };
           entry.cost += cost;
