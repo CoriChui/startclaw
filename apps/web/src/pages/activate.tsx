@@ -200,16 +200,20 @@ export default function ActivatePage() {
           </div>
 
           {/* Advanced setup */}
-          <div className="mt-6 flex justify-center">
-            <Button
-              variant="outline"
-              size="sm"
-              className="text-[13px] px-5"
+          <div className="mt-5">
+            <button
+              type="button"
+              className="w-full rounded-xl border border-border/60 bg-card/50 hover:bg-card transition-colors p-4 flex items-center justify-between group"
               onClick={() => navigate('/onboard?advanced')}
             >
-              Have your own bot token? Use advanced setup
-              <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
-            </Button>
+              <div className="text-left">
+                <p className="text-sm font-medium text-foreground">Have your own bot token?</p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Use advanced setup for full customization
+                </p>
+              </div>
+              <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors shrink-0" />
+            </button>
           </div>
         </div>
       </div>
