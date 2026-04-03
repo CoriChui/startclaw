@@ -154,9 +154,9 @@ export default function ActivatePage() {
                 ))}
               </div>
 
-              {/* Trust reviews */}
-              <div className="mb-6 space-y-2">
-                {[
+              {/* Trust review */}
+              {(() => {
+                const reviews = [
                   {
                     name: 'Bryan M.',
                     role: 'Marketing',
@@ -170,27 +170,33 @@ export default function ActivatePage() {
                   {
                     name: 'Alex R.',
                     role: 'Developer',
-                    text: 'Finally an AI bot that actually browses the web properly. Even handles login flows.',
+                    text: 'Finally a bot that actually browses the web properly. Even handles login flows.',
                   },
-                ].map((r) => (
-                  <div
-                    key={r.name}
-                    className="flex gap-3 rounded-lg bg-muted/50 border border-border px-3 py-2.5"
-                  >
+                  {
+                    name: 'David L.',
+                    role: 'Operations',
+                    text: 'Set up automated reports in minutes. Saves me 2 hours every morning.',
+                  },
+                ];
+                const r = reviews[Math.floor(Date.now() / 86400000) % reviews.length];
+                return (
+                  <div className="flex gap-3 mb-6 rounded-lg bg-muted/50 border border-border px-3 py-3">
                     <div className="flex items-center gap-0.5 shrink-0 mt-0.5">
                       {[1, 2, 3, 4, 5].map((i) => (
                         <Star key={i} className="h-2.5 w-2.5 fill-yellow-400 text-yellow-400" />
                       ))}
                     </div>
                     <div className="min-w-0">
-                      <p className="text-[12px] text-muted-foreground leading-snug">{r.text}</p>
+                      <p className="text-[12px] text-muted-foreground leading-snug">
+                        &ldquo;{r.text}&rdquo;
+                      </p>
                       <p className="text-[10px] text-muted-foreground/50 mt-1">
                         {r.name}, {r.role}
                       </p>
                     </div>
                   </div>
-                ))}
-              </div>
+                );
+              })()}
 
               {/* CTA */}
               <Button
@@ -215,16 +221,13 @@ export default function ActivatePage() {
           </div>
 
           {/* Advanced setup */}
-          <div className="mt-4 text-center">
-            <span className="text-xs text-muted-foreground">or</span>
-          </div>
           <Button
-            variant="outline"
+            variant="secondary"
             size="lg"
-            className="w-full h-12 text-[14px] font-medium mt-2"
+            className="w-full h-12 text-[14px] font-medium mt-4"
             onClick={() => navigate('/onboard?advanced')}
           >
-            Advanced setup — bring your own bot token
+            Or use advanced setup with your own bot token
             <ArrowRight className="ml-2 h-4 w-4" />
           </Button>
         </div>
