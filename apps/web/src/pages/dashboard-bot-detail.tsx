@@ -166,7 +166,7 @@ export default function BotDetailPage() {
 
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between mb-8">
           <div className="space-y-2">
-            <h1 className="text-2xl font-bold tracking-tight">{deployment.botName}</h1>
+            <h1 className="text-2xl font-display font-bold tracking-tight">{deployment.botName}</h1>
             <div className="flex flex-wrap items-center gap-2">
               <PlatformBadge platform={deployment.platform} />
               <StatusBadge status={deployment.status} />
@@ -239,12 +239,24 @@ export default function BotDetailPage() {
 
         <Tabs defaultValue="overview">
           <TabsList>
-            <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="settings">Settings</TabsTrigger>
-            <TabsTrigger value="skills">Skills</TabsTrigger>
-            <TabsTrigger value="history">Sessions</TabsTrigger>
-            <TabsTrigger value="scheduled-tasks">Tasks</TabsTrigger>
-            <TabsTrigger value="activity">Activity</TabsTrigger>
+            <TabsTrigger value="overview" className="font-display font-medium">
+              Overview
+            </TabsTrigger>
+            <TabsTrigger value="settings" className="font-display font-medium">
+              Settings
+            </TabsTrigger>
+            <TabsTrigger value="skills" className="font-display font-medium">
+              Skills
+            </TabsTrigger>
+            <TabsTrigger value="history" className="font-display font-medium">
+              Sessions
+            </TabsTrigger>
+            <TabsTrigger value="scheduled-tasks" className="font-display font-medium">
+              Tasks
+            </TabsTrigger>
+            <TabsTrigger value="activity" className="font-display font-medium">
+              Activity
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="overview" className="mt-6 space-y-6">
