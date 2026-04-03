@@ -74,7 +74,7 @@ export default function OnboardPage() {
     <div className="min-h-dvh bg-background flex flex-col">
       {/* Header */}
       <header className="flex items-center justify-between px-6 h-14 shrink-0">
-        <span className="text-[15px] font-semibold tracking-tight">StartClaw</span>
+        <span className="text-[15px] font-display font-semibold tracking-tight">StartClaw</span>
         <Button
           variant="ghost"
           size="sm"
@@ -100,7 +100,7 @@ export default function OnboardPage() {
 
           {/* Welcome */}
           <div className="mb-8">
-            <h1 className="text-[24px] sm:text-[28px] font-semibold tracking-tight leading-tight">
+            <h1 className="text-[24px] sm:text-[28px] font-display font-semibold tracking-tight leading-tight">
               {user?.name ? `Hey, ${user.name.split(' ')[0]}` : 'Deploy your first bot'}
             </h1>
             <p className="text-[14px] text-muted-foreground mt-2 leading-relaxed">

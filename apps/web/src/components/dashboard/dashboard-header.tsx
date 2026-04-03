@@ -15,7 +15,7 @@ export function DashboardHeader({ title }: DashboardHeaderProps) {
         <Menu className="h-5 w-5" />
         <span className="sr-only">Toggle sidebar</span>
       </Button>
-      <h1 className="text-lg font-semibold truncate">{title}</h1>
+      <h1 className="text-lg font-display font-semibold text-foreground truncate">{title}</h1>
     </header>
   );
 }

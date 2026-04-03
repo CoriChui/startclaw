@@ -44,7 +44,7 @@ export function SidebarMobile() {
         <div className="flex h-16 items-center px-6 shrink-0">
           <Link
             to="/dashboard"
-            className="flex items-center gap-2 text-lg font-bold tracking-tight"
+            className="flex items-center gap-2 text-lg font-display font-semibold text-foreground"
             onClick={close}
           >
             <img src="/logo.png" alt="StartClaw" width={28} height={28} />
@@ -61,8 +61,8 @@ export function SidebarMobile() {
               className={cn(
                 'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
                 isActive(item.href)
-                  ? 'bg-accent text-accent-foreground'
-                  : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
+                  ? 'bg-accent text-foreground'
+                  : 'text-muted-foreground hover:bg-accent hover:text-foreground',
               )}
             >
               <item.icon className="h-4 w-4" />
@@ -77,7 +77,9 @@ export function SidebarMobile() {
               {initials}
             </div>
             <div className="flex-1 truncate">
-              <p className="truncate text-sm font-medium">{user?.name || user?.email}</p>
+              <p className="truncate text-sm font-medium text-foreground">
+                {user?.name || user?.email}
+              </p>
               <Badge variant="secondary" className="mt-0.5 text-xs">
                 {(user?.activeSubscriptionCount ?? 0) > 0
                   ? `${user?.activeSubscriptionCount} bot(s)`

@@ -28,7 +28,10 @@ export function Sidebar() {
   return (
     <aside className="hidden w-64 shrink-0 border-r border-border bg-card md:flex md:flex-col">
       <div className="flex h-16 items-center px-6">
-        <Link to="/dashboard" className="flex items-center gap-2 text-lg font-bold tracking-tight">
+        <Link
+          to="/dashboard"
+          className="flex items-center gap-2 text-lg font-display font-semibold text-foreground"
+        >
           <img src="/logo.png" alt="StartClaw" width={28} height={28} />
           StartClaw
         </Link>
@@ -43,8 +46,8 @@ export function Sidebar() {
               className={cn(
                 'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
                 isActive(item.href)
-                  ? 'bg-accent text-accent-foreground'
-                  : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
+                  ? 'bg-accent text-foreground'
+                  : 'text-muted-foreground hover:bg-accent hover:text-foreground',
               )}
             >
               <item.icon className="h-4 w-4" />
@@ -57,7 +60,9 @@ export function Sidebar() {
       <div className="border-t border-border p-4">
         <div className="flex items-center gap-3">
           <div className="flex-1 min-w-0">
-            {user?.name && <p className="truncate text-sm font-medium">{user.name}</p>}
+            {user?.name && (
+              <p className="truncate text-sm font-medium text-foreground">{user.name}</p>
+            )}
             <p className="truncate text-xs text-muted-foreground">{user?.email}</p>
           </div>
           <ThemeToggle />
