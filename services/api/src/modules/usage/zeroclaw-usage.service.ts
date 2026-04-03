@@ -128,41 +128,15 @@ export class ZeroClawUsageService {
   /**
    * Purge stale 'daily' and 'conversation' memories older than maxAgeHours.
    *
-   * Bots accumulate "site X is blocked" and old conversation memories that
-   * poison future attempts. This runs alongside usage collection to keep
-   * the memory database clean without requiring ZeroClaw code changes.
+   * DISABLED: Opening brain.db from the API (host process) while ZeroClaw holds
+   * it open inside a Docker container causes WAL/SHM file deletion on close —
+   * file locks don't propagate through Docker Desktop's gRPC-FUSE filesystem.
+   * This breaks all subsequent SQLite opens inside the container (cron agents,
+   * memory stats, self-test). ZeroClaw's built-in memory hygiene handles stale
+   * memory cleanup internally.
    */
-  async purgeStaleMemories(deploymentId: string, maxAgeHours = 24): Promise<number> {
-    const dataDir = this.configService.get('zeroclaw.dataDir', { infer: true });
-    const dbPath = join(dataDir, deploymentId, 'workspace', 'memory', 'brain.db');
-
-    if (!existsSync(dbPath)) return 0;
-
-    try {
-      // Use better-sqlite3 directly instead of shelling out to sqlite3 CLI
-      // (sqlite3 binary is not installed in the API container)
-      const { default: Database } = await import('better-sqlite3');
-      const db = new Database(dbPath);
-      try {
-        const cutoff = new Date(Date.now() - maxAgeHours * 60 * 60 * 1000).toISOString();
-        const result = db
-          .prepare(
-            `DELETE FROM memories WHERE category IN ('daily', 'conversation') AND created_at < ?`,
-          )
-          .run(cutoff);
-        const purged = result.changes;
-        if (purged > 0) {
-          this.logger.log(`Purged ${purged} stale memories for deployment ${deploymentId}`);
-        }
-        return purged;
-      } finally {
-        db.close();
-      }
-    } catch (error) {
-      this.logger.warn(
-        `Failed to purge memories for ${deploymentId}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-      return 0;
-    }
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async purgeStaleMemories(_deploymentId: string, _maxAgeHours = 24): Promise<number> {
+    return 0;
   }
 }

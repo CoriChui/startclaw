@@ -409,6 +409,9 @@ export class SharedBotService implements OnModuleInit {
       const Database = (await import('better-sqlite3')).default;
       const db = new Database(dbPath);
       try {
+        // ZeroClaw uses WAL mode — must match to avoid deleting WAL/SHM on close
+        db.pragma('journal_mode = WAL');
+        db.pragma('busy_timeout = 5000');
         const result = db
           .prepare(
             `UPDATE cron_jobs SET enabled = ? WHERE id = ? AND (owner_id IN (${placeholders}) OR owner_id IS NULL)`,
@@ -442,6 +445,9 @@ export class SharedBotService implements OnModuleInit {
       const Database = (await import('better-sqlite3')).default;
       const db = new Database(dbPath);
       try {
+        // ZeroClaw uses WAL mode — must match to avoid deleting WAL/SHM on close
+        db.pragma('journal_mode = WAL');
+        db.pragma('busy_timeout = 5000');
         const result = db
           .prepare(
             `DELETE FROM cron_jobs WHERE id = ? AND (owner_id IN (${placeholders}) OR owner_id IS NULL)`,

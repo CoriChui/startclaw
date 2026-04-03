@@ -86,7 +86,7 @@ export default function BotsPage() {
     return (
       <>
         <DashboardHeader title="Dashboard" />
-        <SharedBotDashboard botUsername="startclaw_p3v8_bot" />
+        <SharedBotDashboard botUsername="start_claw_one_bot" />
       </>
     );
   }
