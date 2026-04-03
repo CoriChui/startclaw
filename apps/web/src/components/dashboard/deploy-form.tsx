@@ -807,7 +807,12 @@ export function DeployForm({
         <div className="flex-1" />
 
         {step < 2 ? (
-          <Button type="button" onClick={handleNext} size="lg" className="min-w-[140px]">
+          <Button
+            type="button"
+            onClick={handleNext}
+            size="lg"
+            className="w-full sm:w-auto sm:min-w-[180px]"
+          >
             Continue
             <ArrowRight className="ml-2 h-4 w-4" />
           </Button>
@@ -817,7 +822,7 @@ export function DeployForm({
             disabled={isSubmitting}
             onClick={() => void handleSubmit(onSubmit)()}
             size="lg"
-            className="min-w-[180px] relative overflow-hidden"
+            className="w-full sm:w-auto sm:min-w-[180px] relative overflow-hidden"
           >
             {isSubmitting ? (
               <>
