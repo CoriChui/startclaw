@@ -154,27 +154,42 @@ export default function ActivatePage() {
                 ))}
               </div>
 
-              {/* Trust row */}
-              <div className="flex items-center gap-3 mb-6 px-3 py-2.5 rounded-lg bg-muted border border-border">
-                <div className="flex -space-x-1.5">
-                  {['A', 'M', 'K'].map((initial, i) => (
-                    <div
-                      key={initial}
-                      className="h-6 w-6 rounded-full border-2 border-card flex items-center justify-center text-[10px] font-medium bg-primary/20 text-primary"
-                      style={{ zIndex: 3 - i }}
-                    >
-                      {initial}
+              {/* Trust reviews */}
+              <div className="mb-6 space-y-2">
+                {[
+                  {
+                    name: 'Bryan M.',
+                    role: 'Marketing',
+                    text: 'Connected Gmail and set up a daily digest in 2 minutes. Browser tasks work everywhere.',
+                  },
+                  {
+                    name: 'Sarah K.',
+                    role: 'Founder',
+                    text: 'Replaced 3 separate tools. The app integrations alone are worth it.',
+                  },
+                  {
+                    name: 'Alex R.',
+                    role: 'Developer',
+                    text: 'Finally an AI bot that actually browses the web properly. Even handles login flows.',
+                  },
+                ].map((r) => (
+                  <div
+                    key={r.name}
+                    className="flex gap-3 rounded-lg bg-muted/50 border border-border px-3 py-2.5"
+                  >
+                    <div className="flex items-center gap-0.5 shrink-0 mt-0.5">
+                      {[1, 2, 3, 4, 5].map((i) => (
+                        <Star key={i} className="h-2.5 w-2.5 fill-yellow-400 text-yellow-400" />
+                      ))}
                     </div>
-                  ))}
-                </div>
-                <div className="flex items-center gap-1">
-                  {[1, 2, 3, 4, 5].map((i) => (
-                    <Star key={i} className="h-3 w-3 fill-primary text-primary" />
-                  ))}
-                </div>
-                <span className="text-[11px] text-muted-foreground">
-                  "Browser tasks just work — even on sites that block bots"
-                </span>
+                    <div className="min-w-0">
+                      <p className="text-[12px] text-muted-foreground leading-snug">{r.text}</p>
+                      <p className="text-[10px] text-muted-foreground/50 mt-1">
+                        {r.name}, {r.role}
+                      </p>
+                    </div>
+                  </div>
+                ))}
               </div>
 
               {/* CTA */}
@@ -200,21 +215,18 @@ export default function ActivatePage() {
           </div>
 
           {/* Advanced setup */}
-          <div className="mt-5">
-            <button
-              type="button"
-              className="w-full rounded-xl border border-border bg-card hover:bg-muted transition-colors p-4 flex items-center justify-between group"
-              onClick={() => navigate('/onboard?advanced')}
-            >
-              <div className="text-left">
-                <p className="text-sm font-medium text-foreground">Have your own bot token?</p>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Use advanced setup for full customization
-                </p>
-              </div>
-              <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors shrink-0" />
-            </button>
+          <div className="mt-4 text-center">
+            <span className="text-xs text-muted-foreground">or</span>
           </div>
+          <Button
+            variant="outline"
+            size="lg"
+            className="w-full h-12 text-[14px] font-medium mt-2"
+            onClick={() => navigate('/onboard?advanced')}
+          >
+            Advanced setup — bring your own bot token
+            <ArrowRight className="ml-2 h-4 w-4" />
+          </Button>
         </div>
       </div>
     </div>
