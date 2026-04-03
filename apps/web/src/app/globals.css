@@ -48,6 +48,9 @@ html {
     --input: 180 8% 88%;
     --ring: 221 83% 53%;
     --radius: 0.5rem;
+    --warm: 35 70% 52%;
+    --warm-foreground: 30 10% 15%;
+    --warm-muted: 30 15% 90%;
   }
 
   .dark {
@@ -70,6 +73,9 @@ html {
     --border: 220 12% 12%;
     --input: 220 12% 12%;
     --ring: 217 91% 60%;
+    --warm: 35 65% 58%;
+    --warm-foreground: 0 0% 100%;
+    --warm-muted: 30 10% 18%;
   }
 }
 

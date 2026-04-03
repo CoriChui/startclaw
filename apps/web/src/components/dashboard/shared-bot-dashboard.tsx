@@ -30,16 +30,6 @@ import {
   useInstantTopup,
 } from '@/lib/hooks/use-deployments';
 
-/*
- * Warm palette:
- *   amber-gold  #d4a055 / amber-400
- *   honey       #c4956a / amber-500
- *   terracotta  #c07a5a
- *   sage        #8a9a7b
- *   clay        #a0856e
- *   base        stone-950 / #0c0a09
- */
-
 /* ─── Helpers ───────────────────────────────────────────── */
 
 function formatTokens(n: number): string {
@@ -48,24 +38,10 @@ function formatTokens(n: number): string {
   return String(n);
 }
 
-/* ─── Warm glass panel ──────────────────────────────────── */
+/* ─── Panel — semantic card wrapper ─────────────────────── */
 
-function Panel({
-  children,
-  className = '',
-  glow,
-}: {
-  children: React.ReactNode;
-  className?: string;
-  glow?: boolean;
-}) {
-  return (
-    <div
-      className={`relative rounded-2xl border border-amber-900/[0.12] bg-gradient-to-b from-stone-900/40 to-stone-950/60 ${glow ? 'shadow-[0_0_40px_rgba(212,160,85,0.04)]' : ''} ${className}`}
-    >
-      {children}
-    </div>
-  );
+function Panel({ children, className = '' }: { children: React.ReactNode; className?: string }) {
+  return <div className={`rounded-xl border border-border bg-card ${className}`}>{children}</div>;
 }
 
 /* ─── Donut ─────────────────────────────────────────────── */
@@ -85,8 +61,7 @@ function DonutProgress({ percent, size = 92 }: { percent: number; size?: number 
           cy={size / 2}
           r={radius}
           fill="none"
-          stroke="currentColor"
-          className="text-amber-900/15"
+          className="stroke-warm/10"
           strokeWidth={strokeWidth}
         />
         <circle
@@ -94,69 +69,32 @@ function DonutProgress({ percent, size = 92 }: { percent: number; size?: number 
           cy={size / 2}
           r={radius}
           fill="none"
-          stroke="url(#donutWarm)"
+          className="stroke-warm transition-all duration-1000 ease-out"
           strokeWidth={strokeWidth}
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={offset}
-          className="transition-all duration-1000 ease-out"
         />
-        <defs>
-          <linearGradient id="donutWarm" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#d4a055" />
-            <stop offset="100%" stopColor="#c4956a" />
-          </linearGradient>
-        </defs>
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-base font-bold leading-none text-amber-100/90 tabular-nums">
+        <span className="text-base font-bold leading-none text-foreground tabular-nums">
           {clamped.toFixed(0)}%
         </span>
-        <span className="text-[9px] text-stone-500 mt-0.5">used</span>
+        <span className="text-[9px] text-muted-foreground mt-0.5">used</span>
       </div>
     </div>
   );
 }
 
-/* ─── Features ──────────────────────────────────────────── */
+/* ─── Features — 3 warm tones only ──────────────────────── */
 
 const features = [
-  {
-    icon: Globe,
-    label: 'Web Browsing',
-    desc: 'Search & extract any website',
-    accent: 'bg-sky-900/30 text-sky-300/70',
-  },
-  {
-    icon: Image,
-    label: 'Image Generation',
-    desc: 'Create images from text',
-    accent: 'bg-violet-900/30 text-violet-300/70',
-  },
-  {
-    icon: FileText,
-    label: 'Documents',
-    desc: 'Read PDFs & spreadsheets',
-    accent: 'bg-amber-900/30 text-amber-300/70',
-  },
-  {
-    icon: Mail,
-    label: 'App Integrations',
-    desc: 'Gmail, Slack, Google Drive',
-    accent: 'bg-emerald-900/30 text-emerald-300/70',
-  },
-  {
-    icon: Clock,
-    label: 'Scheduled Tasks',
-    desc: 'Reminders & recurring jobs',
-    accent: 'bg-rose-900/30 text-rose-300/70',
-  },
-  {
-    icon: Brain,
-    label: 'Long-term Memory',
-    desc: 'Remembers your preferences',
-    accent: 'bg-indigo-900/30 text-indigo-300/70',
-  },
+  { icon: Globe, label: 'Web Browsing', desc: 'Search & extract any website' },
+  { icon: Image, label: 'Image Generation', desc: 'Create images from text' },
+  { icon: FileText, label: 'Documents', desc: 'Read PDFs & spreadsheets' },
+  { icon: Mail, label: 'App Integrations', desc: 'Gmail, Slack, Google Drive' },
+  { icon: Clock, label: 'Scheduled Tasks', desc: 'Reminders & recurring jobs' },
+  { icon: Brain, label: 'Long-term Memory', desc: 'Remembers your preferences' },
 ];
 
 /* ─── Main Dashboard ────────────────────────────────────── */
@@ -183,25 +121,24 @@ export function SharedBotDashboard({ botUsername }: { botUsername?: string }) {
   const telegramUrl = botUsername ? `https://t.me/${botUsername}` : '#';
 
   return (
-    <div className="p-4 sm:p-6 space-y-5 max-w-4xl mx-auto">
+    <div className="p-4 sm:p-6 space-y-4 max-w-4xl mx-auto">
       {/* ── Status bar ────────────────────────────── */}
-      <Panel className="p-4 flex items-center justify-between" glow>
+      <Panel className="p-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="relative flex h-10 w-10 items-center justify-center">
-            <div className="absolute inset-0 rounded-full bg-amber-500/8 animate-ping [animation-duration:3s]" />
-            <div className="relative h-2.5 w-2.5 rounded-full bg-amber-400 shadow-[0_0_12px_rgba(212,160,85,0.5)]" />
+          <div className="relative flex h-8 w-8 items-center justify-center">
+            <div className="absolute inset-0 rounded-full bg-warm/10 animate-ping [animation-duration:3s]" />
+            <div className="relative h-2 w-2 rounded-full bg-warm shadow-[0_0_8px_hsl(var(--warm))]" />
           </div>
           <div>
-            <p className="text-[14px] font-medium text-stone-100">Your assistant is active</p>
-            <p className="text-[12px] text-stone-500">Ready in Telegram</p>
+            <p className="text-sm font-medium text-foreground">Your assistant is active</p>
+            <p className="text-xs text-muted-foreground">Ready in Telegram</p>
           </div>
         </div>
         <a
           href={telegramUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-[13px] font-medium text-stone-900 transition-all duration-300 hover:brightness-110"
-          style={{ background: 'linear-gradient(135deg, #d4a055, #c4956a)' }}
+          className="inline-flex items-center gap-2 rounded-lg bg-warm px-4 py-2 text-[13px] font-medium text-warm-foreground hover:brightness-110 transition-all"
         >
           <ExternalLink className="h-3.5 w-3.5" />
           Open in Telegram
@@ -210,49 +147,33 @@ export function SharedBotDashboard({ botUsername }: { botUsername?: string }) {
 
       {/* ── Tabs ──────────────────────────────────── */}
       <Tabs defaultValue="overview">
-        <TabsList className="bg-stone-900/50 border border-amber-900/10">
+        <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="sessions">Sessions</TabsTrigger>
           <TabsTrigger value="tasks">Tasks</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="overview" className="mt-5 space-y-5">
-          {/* ── Stat pills ────────────────────────── */}
+        <TabsContent value="overview" className="mt-4 space-y-4">
+          {/* ── Stat cards ────────────────────────── */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {[
-              {
-                label: 'Messages',
-                value: usage?.messageCount ?? 0,
-                icon: MessageCircle,
-                color: 'text-amber-400/70',
-              },
+              { label: 'Messages', value: usage?.messageCount ?? 0, icon: MessageCircle },
               {
                 label: 'Usage',
                 value: `$${(usage?.estimatedCostUsd ?? 0).toFixed(2)}`,
                 icon: TrendingUp,
-                color: 'text-emerald-400/70',
               },
-              {
-                label: 'Input',
-                value: formatTokens(usage?.inputTokens ?? 0),
-                icon: Sparkles,
-                color: 'text-sky-400/70',
-              },
-              {
-                label: 'Output',
-                value: formatTokens(usage?.outputTokens ?? 0),
-                icon: Sparkles,
-                color: 'text-violet-400/70',
-              },
+              { label: 'Input', value: formatTokens(usage?.inputTokens ?? 0), icon: Sparkles },
+              { label: 'Output', value: formatTokens(usage?.outputTokens ?? 0), icon: Sparkles },
             ].map((s) => (
               <Panel key={s.label} className="p-4">
                 <div className="flex items-center gap-3">
-                  <s.icon className={`h-4 w-4 ${s.color}`} />
+                  <s.icon className="h-4 w-4 text-warm/60" />
                   <div>
-                    <p className="text-[17px] font-semibold text-stone-100 tabular-nums leading-none">
+                    <p className="text-lg font-semibold text-foreground tabular-nums leading-none">
                       {s.value}
                     </p>
-                    <p className="text-[11px] text-stone-500 mt-1">{s.label}</p>
+                    <p className="text-[11px] text-muted-foreground mt-1">{s.label}</p>
                   </div>
                 </div>
               </Panel>
@@ -263,33 +184,33 @@ export function SharedBotDashboard({ botUsername }: { botUsername?: string }) {
           <UsageCard usage={usage} history={history} />
 
           {/* ── Capabilities ──────────────────────── */}
-          <Panel className="p-5 sm:p-6">
-            <p className="text-[13px] font-medium text-stone-400 mb-4">
-              What your assistant can do
+          <Panel className="p-6">
+            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-4">
+              Capabilities
             </p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {features.map((f) => (
                 <div
                   key={f.label}
-                  className="group rounded-xl border border-amber-900/[0.08] bg-stone-900/30 hover:bg-stone-900/50 p-3.5 transition-all duration-300"
+                  className="group rounded-lg border border-border bg-muted/30 hover:bg-muted/60 p-3 transition-colors"
                 >
-                  <div
-                    className={`inline-flex h-8 w-8 items-center justify-center rounded-lg ${f.accent} mb-2.5`}
-                  >
-                    <f.icon className="h-4 w-4" />
+                  <div className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-warm/10 mb-3">
+                    <f.icon className="h-4 w-4 text-warm/70" />
                   </div>
-                  <p className="text-[13px] font-medium text-stone-300 group-hover:text-stone-100 transition-colors">
+                  <p className="text-[13px] font-medium text-foreground/80 group-hover:text-foreground transition-colors">
                     {f.label}
                   </p>
-                  <p className="text-[11px] text-stone-600 mt-0.5">{f.desc}</p>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">{f.desc}</p>
                 </div>
               ))}
             </div>
           </Panel>
 
           {/* ── Tips ──────────────────────────────── */}
-          <Panel className="p-5 sm:p-6">
-            <p className="text-[13px] font-medium text-stone-400 mb-3">Try saying</p>
+          <Panel className="p-6">
+            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-3">
+              Try saying
+            </p>
             <div className="flex flex-wrap gap-2">
               {[
                 'Search the web for latest AI news',
@@ -301,7 +222,7 @@ export function SharedBotDashboard({ botUsername }: { botUsername?: string }) {
               ].map((tip) => (
                 <span
                   key={tip}
-                  className="rounded-full border border-amber-900/10 bg-stone-900/40 px-3.5 py-1.5 text-[11px] text-stone-500 hover:text-stone-300 hover:border-amber-900/20 transition-all duration-300 cursor-default"
+                  className="rounded-lg border border-border bg-muted/30 px-3 py-1.5 text-[11px] text-muted-foreground hover:text-foreground/70 hover:bg-muted/60 transition-colors cursor-default"
                 >
                   {tip}
                 </span>
@@ -310,18 +231,18 @@ export function SharedBotDashboard({ botUsername }: { botUsername?: string }) {
           </Panel>
         </TabsContent>
 
-        <TabsContent value="sessions" className="mt-5">
+        <TabsContent value="sessions" className="mt-4">
           <SharedBotHistoryTab />
         </TabsContent>
 
-        <TabsContent value="tasks" className="mt-5">
+        <TabsContent value="tasks" className="mt-4">
           {cronJobs && cronJobs.length > 0 ? (
             <CronJobsCard jobs={cronJobs} />
           ) : (
             <Panel className="py-12 text-center">
-              <Clock className="h-5 w-5 text-stone-700 mx-auto mb-3" />
-              <p className="text-[13px] text-stone-500">No scheduled tasks yet</p>
-              <p className="text-[11px] text-stone-600 mt-1">
+              <Clock className="h-5 w-5 text-muted-foreground/30 mx-auto mb-3" />
+              <p className="text-sm text-muted-foreground">No scheduled tasks yet</p>
+              <p className="text-xs text-muted-foreground/60 mt-1">
                 Ask your bot "remind me every day at 9am"
               </p>
             </Panel>
@@ -398,50 +319,49 @@ function UsageCard({
   }
 
   return (
-    <Panel className="p-5 sm:p-6 space-y-5" glow>
+    <Panel className="p-6 space-y-6">
       {/* Donut + cost */}
       {usage && (
-        <div className="flex items-center gap-5">
+        <div className="flex items-center gap-6">
           <DonutProgress percent={usage.usagePercent} />
           <div className="space-y-1">
             <div className="flex items-baseline gap-1.5">
               <span
                 className={`text-2xl font-bold tabular-nums ${
                   usage.usagePercent >= 100
-                    ? 'text-red-400'
+                    ? 'text-destructive'
                     : usage.usagePercent >= 80
-                      ? 'text-amber-400'
-                      : 'text-stone-100'
+                      ? 'text-warm'
+                      : 'text-foreground'
                 }`}
               >
                 ${usage.estimatedCostUsd.toFixed(2)}
               </span>
-              <span className="text-[13px] text-stone-500">
+              <span className="text-sm text-muted-foreground">
                 / ${baseLimit}
                 {usage.bonusLimitUsd > 0 && (
-                  <span className="text-amber-500/70 ml-1">+${usage.bonusLimitUsd}</span>
+                  <span className="text-warm ml-1">+${usage.bonusLimitUsd}</span>
                 )}
               </span>
             </div>
-            <p className="text-[11px] text-stone-600">Current billing period</p>
+            <p className="text-xs text-muted-foreground">Current billing period</p>
           </div>
         </div>
       )}
 
       {/* Token pills */}
       {usage && (usage.inputTokens > 0 || usage.outputTokens > 0) && (
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-3 gap-3">
           {[
             { label: 'Input', value: formatTokens(usage.inputTokens) },
             { label: 'Output', value: formatTokens(usage.outputTokens) },
             { label: 'Messages', value: String(usage.messageCount) },
           ].map((t) => (
-            <div
-              key={t.label}
-              className="rounded-xl bg-stone-900/50 border border-amber-900/[0.08] px-3 py-2.5 text-center"
-            >
-              <p className="text-[13px] font-semibold tabular-nums text-stone-300">{t.value}</p>
-              <p className="text-[9px] text-stone-600 mt-0.5 uppercase tracking-wider">{t.label}</p>
+            <div key={t.label} className="rounded-lg bg-muted/50 px-3 py-2.5 text-center">
+              <p className="text-sm font-semibold tabular-nums text-foreground/80">{t.value}</p>
+              <p className="text-[9px] text-muted-foreground mt-0.5 uppercase tracking-wider">
+                {t.label}
+              </p>
             </div>
           ))}
         </div>
@@ -449,24 +369,24 @@ function UsageCard({
 
       {/* Chart */}
       {!history || history.length === 0 || !hasNonZeroCost ? (
-        <div className="h-[80px] w-full flex items-center justify-center rounded-xl border border-dashed border-amber-900/10">
-          <span className="text-[11px] text-stone-600">
+        <div className="h-20 w-full flex items-center justify-center rounded-lg border border-dashed border-border">
+          <span className="text-xs text-muted-foreground">
             Chart appears after your first conversation
           </span>
         </div>
       ) : (
-        <div className="h-[120px] w-full">
+        <div className="h-28 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={history}>
               <defs>
-                <linearGradient id="warmGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#d4a055" stopOpacity={0.2} />
-                  <stop offset="100%" stopColor="#d4a055" stopOpacity={0} />
+                <linearGradient id="warmAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="hsl(var(--warm))" stopOpacity={0.2} />
+                  <stop offset="100%" stopColor="hsl(var(--warm))" stopOpacity={0} />
                 </linearGradient>
               </defs>
               <XAxis
                 dataKey="date"
-                tick={{ fontSize: 10, fill: 'rgb(120,113,108)' }}
+                tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }}
                 tickLine={false}
                 axisLine={false}
                 tickFormatter={(d: string) => {
@@ -480,14 +400,14 @@ function UsageCard({
               <Tooltip
                 wrapperStyle={{ outline: 'none' }}
                 contentStyle={{
-                  backgroundColor: 'rgb(12,10,9)',
-                  border: '1px solid rgba(212,160,85,0.12)',
-                  borderRadius: '12px',
+                  backgroundColor: 'hsl(var(--card))',
+                  border: '1px solid hsl(var(--border))',
+                  borderRadius: '8px',
                   fontSize: '12px',
-                  color: 'rgb(214,211,209)',
-                  padding: '8px 14px',
+                  color: 'hsl(var(--foreground))',
+                  padding: '8px 12px',
                 }}
-                cursor={{ stroke: 'rgba(212,160,85,0.1)', strokeDasharray: '4 4' }}
+                cursor={{ stroke: 'hsl(var(--warm) / 0.2)', strokeDasharray: '4 4' }}
                 formatter={(value: number | undefined) => [`$${(value ?? 0).toFixed(4)}`, 'Cost']}
                 labelFormatter={(_label: ReactNode, payload) => {
                   const date = payload?.[0]?.payload?.date as string | undefined;
@@ -501,9 +421,9 @@ function UsageCard({
               <Area
                 type="monotone"
                 dataKey="cost"
-                stroke="#d4a055"
+                stroke="hsl(var(--warm))"
                 strokeWidth={2}
-                fill="url(#warmGrad)"
+                fill="url(#warmAreaGrad)"
               />
             </AreaChart>
           </ResponsiveContainer>
@@ -512,29 +432,31 @@ function UsageCard({
 
       {/* Top-up */}
       {hasSub && (
-        <div className="pt-4 border-t border-amber-900/[0.08] space-y-3">
+        <div className="pt-4 border-t border-border space-y-3">
           <div className="flex items-center justify-between">
-            <p className="text-[11px] font-medium text-stone-500 uppercase tracking-wider">
+            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
               Add credits
             </p>
             {card && (
-              <span className="text-[10px] text-stone-600 flex items-center gap-1">
+              <span className="text-[10px] text-muted-foreground flex items-center gap-1">
                 <CreditCard className="h-3 w-3" />
                 {card.brand} ****{card.last4}
               </span>
             )}
           </div>
-          {topupError && <p className="text-[11px] text-red-400">{topupError}</p>}
+          {topupError && <p className="text-xs text-destructive">{topupError}</p>}
           {topupSuccess && (
-            <p className="text-[11px] text-amber-400 flex items-center gap-1">
+            <p className="text-xs text-warm flex items-center gap-1">
               <Check className="h-3 w-3" />${topupSuccess} added
             </p>
           )}
           <div className="flex gap-2">
             {([5, 10, 20] as const).map((amount) => (
-              <button
+              <Button
                 key={amount}
-                className="rounded-lg border border-amber-900/[0.12] bg-stone-900/50 hover:bg-stone-800/60 px-4 py-2 text-[12px] font-medium text-stone-400 hover:text-amber-200 transition-all duration-300 disabled:opacity-30"
+                variant="outline"
+                size="sm"
+                className="text-xs hover:text-warm hover:border-warm/30"
                 disabled={topupMutation.isPending || instantTopupMutation.isPending}
                 onClick={() => handleTopup(amount)}
               >
@@ -543,7 +465,7 @@ function UsageCard({
                 ) : (
                   `+$${amount}`
                 )}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
@@ -551,10 +473,10 @@ function UsageCard({
 
       {/* Subscription */}
       {usage?.subscription && (
-        <div className="pt-4 border-t border-amber-900/[0.08] flex items-center justify-between">
+        <div className="pt-4 border-t border-border flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <span className="text-[13px] font-medium text-stone-300">$15/mo</span>
-            <span className="text-[11px] text-stone-600 flex items-center gap-1">
+            <span className="text-sm font-medium text-foreground/80">$15/mo</span>
+            <span className="text-xs text-muted-foreground flex items-center gap-1">
               <Calendar className="h-3 w-3" />
               {usage.subscription.cancelAtPeriodEnd
                 ? `Cancels ${new Date(usage.subscription.cancelAt ?? usage.subscription.currentPeriodEnd).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
@@ -562,7 +484,7 @@ function UsageCard({
             </span>
           </div>
           <button
-            className="text-[11px] text-stone-500 hover:text-amber-300 flex items-center gap-1 transition-colors"
+            className="text-xs text-muted-foreground hover:text-warm flex items-center gap-1 transition-colors"
             disabled={portalMutation.isPending}
             onClick={handleManage}
           >
@@ -599,23 +521,27 @@ function CronJobsCard({ jobs }: { jobs: CronJobItem[] }) {
   });
 
   return (
-    <Panel className="p-5 sm:p-6">
-      <p className="text-[13px] font-medium text-stone-400 mb-4">Scheduled Tasks</p>
+    <Panel className="p-6">
+      <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-4">
+        Scheduled Tasks
+      </p>
       <div className="space-y-2">
         {jobs.map((job) => (
           <div
             key={job.id}
-            className="flex items-center justify-between rounded-xl border border-amber-900/[0.08] bg-stone-900/30 p-3.5 gap-3"
+            className="flex items-center justify-between rounded-lg border border-border p-3 gap-3"
           >
             <div className="flex items-center gap-3 min-w-0 flex-1">
               <Clock
-                className={`h-4 w-4 shrink-0 ${job.enabled ? 'text-amber-400/60' : 'text-stone-700'}`}
+                className={`h-4 w-4 shrink-0 ${job.enabled ? 'text-warm/60' : 'text-muted-foreground/30'}`}
               />
               <div className="min-w-0">
-                <p className="text-[13px] font-medium text-stone-300 truncate">
+                <p className="text-[13px] font-medium text-foreground/80 truncate">
                   {job.name || job.prompt?.slice(0, 50) || 'Unnamed task'}
                 </p>
-                <p className="text-[11px] text-stone-600">{job.schedule || job.expression}</p>
+                <p className="text-[11px] text-muted-foreground">
+                  {job.schedule || job.expression}
+                </p>
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -629,7 +555,7 @@ function CronJobsCard({ jobs }: { jobs: CronJobItem[] }) {
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-7 w-7 text-stone-700 hover:text-red-400"
+                className="h-7 w-7 text-muted-foreground/30 hover:text-destructive"
                 disabled={deleteMutation.isPending}
                 onClick={() => {
                   if (confirm('Delete this scheduled task?')) {
@@ -643,7 +569,7 @@ function CronJobsCard({ jobs }: { jobs: CronJobItem[] }) {
           </div>
         ))}
       </div>
-      <p className="text-[10px] text-stone-700 mt-4">
+      <p className="text-[10px] text-muted-foreground/50 mt-4">
         Create tasks by chatting — say "remind me every day at 9am to check email"
       </p>
     </Panel>

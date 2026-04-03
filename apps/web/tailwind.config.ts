@@ -40,6 +40,11 @@ const config: Config = {
           DEFAULT: 'hsl(var(--card))',
           foreground: 'hsl(var(--card-foreground))',
         },
+        warm: {
+          DEFAULT: 'hsl(var(--warm))',
+          foreground: 'hsl(var(--warm-foreground))',
+          muted: 'hsl(var(--warm-muted))',
+        },
       },
       fontFamily: {
         sans: ['"General Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
