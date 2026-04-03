@@ -178,7 +178,7 @@ export default function ActivatePage() {
                     text: 'Set up automated reports in minutes. Saves me 2 hours every morning.',
                   },
                 ];
-                const r = reviews[Math.floor(Date.now() / 86400000) % reviews.length];
+                const r = reviews[Math.floor(Math.random() * reviews.length)];
                 return (
                   <div className="flex gap-3 mb-6 rounded-lg bg-muted/50 border border-border px-3 py-3">
                     <div className="flex items-center gap-0.5 shrink-0 mt-0.5">
