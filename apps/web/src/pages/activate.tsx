@@ -160,40 +160,52 @@ export default function ActivatePage() {
                   {
                     name: 'Bryan M.',
                     role: 'Marketing',
+                    stars: 5,
                     text: 'Connected Gmail and set up a daily digest in 2 minutes. Browser tasks work everywhere.',
                   },
                   {
                     name: 'Sarah K.',
                     role: 'Founder',
+                    stars: 5,
                     text: 'Replaced 3 separate tools. The app integrations alone are worth it.',
                   },
                   {
                     name: 'Alex R.',
                     role: 'Developer',
+                    stars: 4.5,
                     text: 'Finally a bot that actually browses the web properly. Even handles login flows.',
                   },
                   {
                     name: 'David L.',
                     role: 'Operations',
+                    stars: 5,
                     text: 'Set up automated reports in minutes. Saves me 2 hours every morning.',
                   },
                 ];
                 const r = reviews[Math.floor(Math.random() * reviews.length)];
+                const fullStars = Math.floor(r.stars);
+                const hasHalf = r.stars % 1 !== 0;
                 return (
-                  <div className="flex gap-3 mb-6 rounded-lg bg-muted/50 border border-border px-3 py-3">
-                    <div className="flex items-center gap-0.5 shrink-0 mt-0.5">
-                      {[1, 2, 3, 4, 5].map((i) => (
-                        <Star key={i} className="h-2.5 w-2.5 fill-yellow-400 text-yellow-400" />
+                  <div className="mb-6 rounded-lg bg-muted/50 border border-border px-4 py-3 space-y-2">
+                    <div className="flex items-center gap-0.5">
+                      {Array.from({ length: fullStars }).map((_, i) => (
+                        <Star key={i} className="h-3 w-3 fill-yellow-400 text-yellow-400" />
                       ))}
+                      {hasHalf && (
+                        <span className="relative inline-block h-3 w-3">
+                          <Star className="absolute inset-0 h-3 w-3 text-yellow-400/30" />
+                          <span className="absolute inset-0 overflow-hidden w-[50%]">
+                            <Star className="h-3 w-3 fill-yellow-400 text-yellow-400" />
+                          </span>
+                        </span>
+                      )}
                     </div>
-                    <div className="min-w-0">
-                      <p className="text-[12px] text-muted-foreground leading-snug">
-                        &ldquo;{r.text}&rdquo;
-                      </p>
-                      <p className="text-[10px] text-muted-foreground/50 mt-1">
-                        {r.name}, {r.role}
-                      </p>
-                    </div>
+                    <p className="text-[12px] text-muted-foreground leading-snug">
+                      &ldquo;{r.text}&rdquo;
+                    </p>
+                    <p className="text-[10px] text-muted-foreground/50">
+                      {r.name}, {r.role}
+                    </p>
                   </div>
                 );
               })()}
