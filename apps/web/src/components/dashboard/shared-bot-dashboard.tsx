@@ -61,7 +61,7 @@ function DonutProgress({ percent, size = 92 }: { percent: number; size?: number 
           cy={size / 2}
           r={radius}
           fill="none"
-          className="stroke-warm/10"
+          className="stroke-primary/10"
           strokeWidth={strokeWidth}
         />
         <circle
@@ -69,7 +69,7 @@ function DonutProgress({ percent, size = 92 }: { percent: number; size?: number 
           cy={size / 2}
           r={radius}
           fill="none"
-          className="stroke-warm transition-all duration-1000 ease-out"
+          className="stroke-primary transition-all duration-1000 ease-out"
           strokeWidth={strokeWidth}
           strokeLinecap="round"
           strokeDasharray={circumference}
@@ -126,8 +126,8 @@ export function SharedBotDashboard({ botUsername }: { botUsername?: string }) {
       <Panel className="p-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="relative flex h-8 w-8 items-center justify-center">
-            <div className="absolute inset-0 rounded-full bg-warm/10 animate-ping [animation-duration:3s]" />
-            <div className="relative h-2 w-2 rounded-full bg-warm shadow-[0_0_8px_hsl(var(--warm))]" />
+            <div className="absolute inset-0 rounded-full bg-primary/10 animate-ping [animation-duration:3s]" />
+            <div className="relative h-2 w-2 rounded-full bg-primary shadow-[0_0_8px_hsl(var(--primary))]" />
           </div>
           <div>
             <p className="text-sm font-display font-semibold text-foreground">
@@ -140,7 +140,7 @@ export function SharedBotDashboard({ botUsername }: { botUsername?: string }) {
           href={telegramUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 rounded-lg bg-warm px-4 py-2 text-[13px] font-medium text-warm-foreground hover:brightness-110 transition-all"
+          className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-[13px] font-medium text-primary-foreground hover:brightness-110 transition-all"
         >
           <ExternalLink className="h-3.5 w-3.5" />
           Open in Telegram
@@ -170,7 +170,7 @@ export function SharedBotDashboard({ botUsername }: { botUsername?: string }) {
             ].map((s) => (
               <Panel key={s.label} className="p-4">
                 <div className="flex items-center gap-3">
-                  <s.icon className="h-4 w-4 text-warm/60" />
+                  <s.icon className="h-4 w-4 text-primary/60" />
                   <div>
                     <p className="text-lg font-display font-bold text-foreground tabular-nums leading-none">
                       {s.value}
@@ -196,8 +196,8 @@ export function SharedBotDashboard({ botUsername }: { botUsername?: string }) {
                   key={f.label}
                   className="group rounded-lg border border-border bg-muted/30 hover:bg-muted/60 p-3 transition-colors"
                 >
-                  <div className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-warm/10 mb-3">
-                    <f.icon className="h-4 w-4 text-warm/70" />
+                  <div className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 mb-3">
+                    <f.icon className="h-4 w-4 text-primary/70" />
                   </div>
                   <p className="text-[13px] font-medium text-foreground/80 group-hover:text-foreground transition-colors">
                     {f.label}
@@ -333,7 +333,7 @@ function UsageCard({
                   usage.usagePercent >= 100
                     ? 'text-destructive'
                     : usage.usagePercent >= 80
-                      ? 'text-warm'
+                      ? 'text-primary'
                       : 'text-foreground'
                 }`}
               >
@@ -342,7 +342,7 @@ function UsageCard({
               <span className="text-sm text-muted-foreground">
                 / ${baseLimit}
                 {usage.bonusLimitUsd > 0 && (
-                  <span className="text-warm ml-1">+${usage.bonusLimitUsd}</span>
+                  <span className="text-primary ml-1">+${usage.bonusLimitUsd}</span>
                 )}
               </span>
             </div>
@@ -383,9 +383,9 @@ function UsageCard({
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={history}>
               <defs>
-                <linearGradient id="warmAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="hsl(var(--warm))" stopOpacity={0.2} />
-                  <stop offset="100%" stopColor="hsl(var(--warm))" stopOpacity={0} />
+                <linearGradient id="primaryAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.2} />
+                  <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0} />
                 </linearGradient>
               </defs>
               <XAxis
@@ -411,7 +411,7 @@ function UsageCard({
                   color: 'hsl(var(--foreground))',
                   padding: '8px 12px',
                 }}
-                cursor={{ stroke: 'hsl(var(--warm) / 0.2)', strokeDasharray: '4 4' }}
+                cursor={{ stroke: 'hsl(var(--primary) / 0.2)', strokeDasharray: '4 4' }}
                 formatter={(value: number | undefined) => [`$${(value ?? 0).toFixed(4)}`, 'Cost']}
                 labelFormatter={(_label: ReactNode, payload) => {
                   const date = payload?.[0]?.payload?.date as string | undefined;
@@ -425,9 +425,9 @@ function UsageCard({
               <Area
                 type="monotone"
                 dataKey="cost"
-                stroke="hsl(var(--warm))"
+                stroke="hsl(var(--primary))"
                 strokeWidth={2}
-                fill="url(#warmAreaGrad)"
+                fill="url(#primaryAreaGrad)"
               />
             </AreaChart>
           </ResponsiveContainer>
@@ -450,7 +450,7 @@ function UsageCard({
           </div>
           {topupError && <p className="text-xs text-destructive">{topupError}</p>}
           {topupSuccess && (
-            <p className="text-xs text-warm flex items-center gap-1">
+            <p className="text-xs text-primary flex items-center gap-1">
               <Check className="h-3 w-3" />${topupSuccess} added
             </p>
           )}
@@ -460,7 +460,7 @@ function UsageCard({
                 key={amount}
                 variant="outline"
                 size="sm"
-                className="text-xs hover:text-warm hover:border-warm/30"
+                className="text-xs hover:text-primary hover:border-primary/30"
                 disabled={topupMutation.isPending || instantTopupMutation.isPending}
                 onClick={() => handleTopup(amount)}
               >
@@ -488,7 +488,7 @@ function UsageCard({
             </span>
           </div>
           <button
-            className="text-xs text-muted-foreground hover:text-warm flex items-center gap-1 transition-colors"
+            className="text-xs text-muted-foreground hover:text-primary flex items-center gap-1 transition-colors"
             disabled={portalMutation.isPending}
             onClick={handleManage}
           >
@@ -537,7 +537,7 @@ function CronJobsCard({ jobs }: { jobs: CronJobItem[] }) {
           >
             <div className="flex items-center gap-3 min-w-0 flex-1">
               <Clock
-                className={`h-4 w-4 shrink-0 ${job.enabled ? 'text-warm/60' : 'text-muted-foreground/30'}`}
+                className={`h-4 w-4 shrink-0 ${job.enabled ? 'text-primary/60' : 'text-muted-foreground/30'}`}
               />
               <div className="min-w-0">
                 <p className="text-[13px] font-medium text-foreground/80 truncate">
