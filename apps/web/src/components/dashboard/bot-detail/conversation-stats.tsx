@@ -26,8 +26,8 @@ const statConfig = [
     key: 'users' as const,
     label: 'Users',
     icon: Users,
-    color: 'text-emerald-500',
-    bg: 'bg-emerald-500/10',
+    color: 'text-primary',
+    bg: 'bg-primary/10',
   },
   {
     key: 'sessions' as const,
@@ -40,8 +40,8 @@ const statConfig = [
     key: 'lastActive' as const,
     label: 'Last Active',
     icon: Clock,
-    color: 'text-emerald-500',
-    bg: 'bg-emerald-500/10',
+    color: 'text-primary',
+    bg: 'bg-primary/10',
   },
 ];
 
