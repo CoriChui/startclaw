@@ -77,7 +77,7 @@ function DonutProgress({ percent, size = 92 }: { percent: number; size?: number 
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-base font-bold leading-none text-foreground tabular-nums">
+        <span className="text-base font-display font-bold leading-none text-foreground tabular-nums">
           {clamped.toFixed(0)}%
         </span>
         <span className="text-[9px] text-muted-foreground mt-0.5">used</span>
@@ -130,7 +130,9 @@ export function SharedBotDashboard({ botUsername }: { botUsername?: string }) {
             <div className="relative h-2 w-2 rounded-full bg-warm shadow-[0_0_8px_hsl(var(--warm))]" />
           </div>
           <div>
-            <p className="text-sm font-medium text-foreground">Your assistant is active</p>
+            <p className="text-sm font-display font-semibold text-foreground">
+              Your assistant is active
+            </p>
             <p className="text-xs text-muted-foreground">Ready in Telegram</p>
           </div>
         </div>
@@ -170,10 +172,10 @@ export function SharedBotDashboard({ botUsername }: { botUsername?: string }) {
                 <div className="flex items-center gap-3">
                   <s.icon className="h-4 w-4 text-warm/60" />
                   <div>
-                    <p className="text-lg font-semibold text-foreground tabular-nums leading-none">
+                    <p className="text-lg font-display font-bold text-foreground tabular-nums leading-none">
                       {s.value}
                     </p>
-                    <p className="text-[11px] text-muted-foreground mt-1">{s.label}</p>
+                    <p className="text-[11px] font-medium text-muted-foreground mt-1">{s.label}</p>
                   </div>
                 </div>
               </Panel>
@@ -185,7 +187,7 @@ export function SharedBotDashboard({ botUsername }: { botUsername?: string }) {
 
           {/* ── Capabilities ──────────────────────── */}
           <Panel className="p-6">
-            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-4">
+            <p className="text-xs font-display font-semibold text-muted-foreground uppercase tracking-wider mb-4">
               Capabilities
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -208,7 +210,7 @@ export function SharedBotDashboard({ botUsername }: { botUsername?: string }) {
 
           {/* ── Tips ──────────────────────────────── */}
           <Panel className="p-6">
-            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-3">
+            <p className="text-xs font-display font-semibold text-muted-foreground uppercase tracking-wider mb-3">
               Try saying
             </p>
             <div className="flex flex-wrap gap-2">
@@ -327,7 +329,7 @@ function UsageCard({
           <div className="space-y-1">
             <div className="flex items-baseline gap-1.5">
               <span
-                className={`text-2xl font-bold tabular-nums ${
+                className={`text-2xl font-display font-bold tabular-nums ${
                   usage.usagePercent >= 100
                     ? 'text-destructive'
                     : usage.usagePercent >= 80
@@ -358,7 +360,9 @@ function UsageCard({
             { label: 'Messages', value: String(usage.messageCount) },
           ].map((t) => (
             <div key={t.label} className="rounded-lg bg-muted/50 px-3 py-2.5 text-center">
-              <p className="text-sm font-semibold tabular-nums text-foreground/80">{t.value}</p>
+              <p className="text-sm font-display font-semibold tabular-nums text-foreground/80">
+                {t.value}
+              </p>
               <p className="text-[9px] text-muted-foreground mt-0.5 uppercase tracking-wider">
                 {t.label}
               </p>
@@ -522,7 +526,7 @@ function CronJobsCard({ jobs }: { jobs: CronJobItem[] }) {
 
   return (
     <Panel className="p-6">
-      <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-4">
+      <p className="text-xs font-display font-semibold text-muted-foreground uppercase tracking-wider mb-4">
         Scheduled Tasks
       </p>
       <div className="space-y-2">
