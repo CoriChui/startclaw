@@ -119,7 +119,7 @@ services:
       - ZEROCLAW_WORKSPACE=/zeroclaw-data/workspace
       - ZEROCLAW_ALLOW_PUBLIC_BIND=true
     volumes:
-      - ${SHARED_BOT_DATA_DIR:-./services/api/data/shared-bot}:/zeroclaw-data
+      - ${SHARED_BOT_DATA_DIR:-/var/lib/startclaw/shared-bot}:/zeroclaw-data
       - ${SCREENSHOTS_DIR:-./services/api/data/screenshots}:/zeroclaw-data/workspace/screenshots
     networks:
       - zeroclaw-internal
@@ -171,6 +171,7 @@ services:
       DATABASE_URL: postgresql://startclaw:${POSTGRES_PASSWORD}@postgres:5432/startclaw_db
       NODE_ENV: production
       ZEROCLAW_DATA_DIR: /var/lib/startclaw/bots
+      SHARED_BOT_DATA_DIR: /var/lib/startclaw/shared-bot
     ports:
       - '3000:3000'
       - '3002:3002' # Playground WebSocket server
@@ -179,6 +180,8 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       # Bind mount for bot data — must match the host path used by bot containers
       - /var/lib/startclaw/bots:/var/lib/startclaw/bots
+      # Shared bot data — config + workspace shared between API and shared-bot container
+      - /var/lib/startclaw/shared-bot:/var/lib/startclaw/shared-bot
       # Shared screenshots volume — sidecar writes, API serves via /api/screenshots
       - /var/lib/startclaw/screenshots:/var/lib/startclaw/screenshots:ro
     networks:

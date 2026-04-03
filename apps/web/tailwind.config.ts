@@ -47,7 +47,7 @@ const config: Config = {
         },
       },
       fontFamily: {
-        sans: ['"General Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        sans: ['"Clash Display"', '"General Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
         display: ['"Clash Display"', '"General Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },
       borderRadius: {

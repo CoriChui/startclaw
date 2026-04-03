@@ -15,6 +15,7 @@ import MiniAppAssistPage from '@/pages/miniapp-assist';
 import OnboardPage from '@/pages/onboard';
 import ActivatePage from '@/pages/activate';
 import PlaygroundPage from '@/pages/playground';
+import ThankYouPage from '@/pages/thank-you';
 
 function FadeOnNavigate({ children }: { children: React.ReactNode }) {
   const location = useLocation();
@@ -57,6 +58,7 @@ export function AppRoutes() {
         <Route path="/activate" element={<ActivatePage />} />
         <Route path="/onboard" element={<OnboardPage />} />
         <Route path="/playground" element={<PlaygroundPage />} />
+        <Route path="/thank-you" element={<ThankYouPage />} />
         <Route path="/miniapp/:deploymentId" element={<MiniAppHistoryPage />} />
         <Route path="/miniapp/:deploymentId/assist" element={<MiniAppAssistPage />} />
         <Route path="/dashboard" element={<DashboardLayout />}>

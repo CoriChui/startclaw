@@ -131,7 +131,7 @@ export class BillingService {
       line_items: [{ price: priceId, quantity: 1 }],
       allow_promotion_codes: true,
       phone_number_collection: { enabled: true },
-      success_url: `${this.frontendUrl}/dashboard?checkout=success&session_id={CHECKOUT_SESSION_ID}&amount=${planPrice / 100}`,
+      success_url: `${this.frontendUrl}/thank-you?checkout=success&session_id={CHECKOUT_SESSION_ID}&amount=${planPrice / 100}`,
       cancel_url: `${this.frontendUrl}/dashboard${deploymentId ? `?checkout=cancelled&deploymentId=${deploymentId}` : ''}`,
       metadata,
     });
@@ -756,7 +756,7 @@ export class BillingService {
       mode: 'payment',
       line_items: [{ price: priceId, quantity: 1 }],
       phone_number_collection: { enabled: true },
-      success_url: `${this.frontendUrl}/dashboard?checkout=topup_success&session_id={CHECKOUT_SESSION_ID}&amount=${amount}`,
+      success_url: `${this.frontendUrl}/thank-you?checkout=topup_success&session_id={CHECKOUT_SESSION_ID}&amount=${amount}`,
       cancel_url: `${this.frontendUrl}/dashboard`,
       metadata: topupMetadata,
     });
