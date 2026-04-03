@@ -67,7 +67,7 @@ export default function ActivatePage() {
   if (isAuthLoading || isDeploymentsLoading) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-background">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground/50" />
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
     );
   }
@@ -77,15 +77,15 @@ export default function ActivatePage() {
   return (
     <div className="min-h-dvh bg-background flex flex-col">
       {/* Header */}
-      <header className="flex items-center justify-between px-6 h-14 shrink-0 border-b border-border/40">
+      <header className="flex items-center justify-between px-6 h-14 shrink-0 border-b border-border">
         <div className="flex items-center gap-2">
           <img src="/logo.png" alt="StartClaw" className="h-5 w-5" />
-          <span className="text-[15px] font-semibold tracking-tight">StartClaw</span>
+          <span className="text-[15px] font-display font-semibold tracking-tight">StartClaw</span>
         </div>
         <Button
           variant="ghost"
           size="sm"
-          className="text-muted-foreground/60 hover:text-foreground text-[13px]"
+          className="text-muted-foreground hover:text-foreground text-[13px]"
           onClick={logout}
         >
           <LogOut className="mr-1.5 h-3.5 w-3.5" />
@@ -98,7 +98,7 @@ export default function ActivatePage() {
         <div className="w-full max-w-[520px]">
           {/* Welcome */}
           <div className="mb-8 text-center">
-            <h1 className="text-[26px] sm:text-[32px] font-semibold tracking-tight leading-tight">
+            <h1 className="text-[26px] sm:text-[32px] font-display font-bold tracking-tight leading-tight text-foreground">
               {firstName ? `Welcome, ${firstName}` : 'Your AI assistant awaits'}
             </h1>
             <p className="text-[15px] text-muted-foreground mt-2 leading-relaxed">
@@ -107,13 +107,13 @@ export default function ActivatePage() {
           </div>
 
           {/* Card */}
-          <div className="rounded-2xl border border-border/60 bg-card/80 backdrop-blur-sm shadow-lg overflow-hidden">
-            <div className="h-[3px] bg-gradient-to-r from-primary via-blue-400 to-primary" />
+          <div className="rounded-xl border border-border bg-card shadow-lg overflow-hidden">
+            <div className="h-[3px] bg-gradient-to-r from-primary to-primary/60" />
 
             <div className="p-6 sm:p-8">
               {/* Headline */}
               <div className="mb-6">
-                <h2 className="text-lg font-semibold tracking-tight">
+                <h2 className="text-lg font-display font-semibold tracking-tight text-foreground">
                   Activate your assistant in one click
                 </h2>
                 <p className="text-sm text-muted-foreground mt-1">
@@ -147,7 +147,7 @@ export default function ActivatePage() {
                 ].map((feature) => (
                   <div key={feature.text} className="flex items-start gap-3">
                     <feature.icon className="h-4 w-4 text-primary mt-0.5 shrink-0" />
-                    <span className="text-[13.5px] text-foreground/80 leading-snug">
+                    <span className="text-[13.5px] text-muted-foreground leading-snug">
                       {feature.text}
                     </span>
                   </div>
@@ -155,7 +155,7 @@ export default function ActivatePage() {
               </div>
 
               {/* Trust row */}
-              <div className="flex items-center gap-3 mb-6 px-3 py-2.5 rounded-lg bg-muted/40 border border-border/40">
+              <div className="flex items-center gap-3 mb-6 px-3 py-2.5 rounded-lg bg-muted border border-border">
                 <div className="flex -space-x-1.5">
                   {['A', 'M', 'K'].map((initial, i) => (
                     <div
@@ -169,7 +169,7 @@ export default function ActivatePage() {
                 </div>
                 <div className="flex items-center gap-1">
                   {[1, 2, 3, 4, 5].map((i) => (
-                    <Star key={i} className="h-3 w-3 fill-yellow-400 text-yellow-400" />
+                    <Star key={i} className="h-3 w-3 fill-primary text-primary" />
                   ))}
                 </div>
                 <span className="text-[11px] text-muted-foreground">
@@ -180,7 +180,7 @@ export default function ActivatePage() {
               {/* CTA */}
               <Button
                 size="lg"
-                className="w-full h-12 text-[15px] font-semibold bg-primary hover:bg-primary/90 shadow-md shadow-primary/20"
+                className="w-full h-12 text-[15px] font-semibold bg-primary hover:bg-primary/90 shadow-md shadow-[0_0_8px_hsl(var(--primary)/0.3)]"
                 disabled={isRedirecting}
                 onClick={() => void handleActivate()}
               >
@@ -203,7 +203,7 @@ export default function ActivatePage() {
           <div className="mt-5">
             <button
               type="button"
-              className="w-full rounded-xl border border-border/60 bg-card/50 hover:bg-card transition-colors p-4 flex items-center justify-between group"
+              className="w-full rounded-xl border border-border bg-card hover:bg-muted transition-colors p-4 flex items-center justify-between group"
               onClick={() => navigate('/onboard?advanced')}
             >
               <div className="text-left">
