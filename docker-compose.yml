@@ -137,11 +137,8 @@ services:
     build: services/trend-pipeline
     container_name: trend-pipeline
     restart: always
+    env_file: services/trend-pipeline/.env
     environment:
-      - TELEGRAM_BOT_TOKEN=${TREND_TELEGRAM_BOT_TOKEN:-}
-      - TELEGRAM_CHAT_ID=${TREND_TELEGRAM_CHAT_ID:-}
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
-      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
       - CRON_SCHEDULE=0 */6 * * *
       - DATA_DIR=/data
     volumes:
