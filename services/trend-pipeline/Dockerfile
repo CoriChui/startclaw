@@ -13,3 +13,4 @@ COPY --from=builder /app/node_modules node_modules/
 COPY --from=builder /app/package.json .
 ENV NODE_ENV=production
 CMD ["node", "dist/index.js"]
+# v0.1.0
