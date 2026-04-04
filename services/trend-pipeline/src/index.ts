@@ -2,6 +2,9 @@ import cron from 'node-cron';
 import { collectGitHub } from './collectors/github.js';
 import { collectArxiv } from './collectors/arxiv.js';
 import { collectHuggingFace } from './collectors/huggingface.js';
+import { collectHackerNews } from './collectors/hackernews.js';
+import { collectReddit } from './collectors/reddit.js';
+import { collectProductHunt } from './collectors/producthunt.js';
 import { buildDigest } from './digest.js';
 import { sendTelegram } from './telegram.js';
 
@@ -15,7 +18,14 @@ async function runPipeline(): Promise<void> {
   console.log('='.repeat(60));
 
   // Collect from all sources in parallel
-  const results = await Promise.allSettled([collectGitHub(), collectArxiv(), collectHuggingFace()]);
+  const results = await Promise.allSettled([
+    collectGitHub(),
+    collectArxiv(),
+    collectHuggingFace(),
+    collectHackerNews(),
+    collectReddit(),
+    collectProductHunt(),
+  ]);
 
   for (const r of results) {
     if (r.status === 'rejected') {

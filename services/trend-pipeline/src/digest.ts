@@ -6,7 +6,10 @@ export function buildDigest(hours = 24): { text: string; itemCount: number } | n
   const github = getRecentItemsBySource('github', hours, 5);
   const arxiv = getRecentItemsBySource('arxiv', hours, 5);
   const hf = getRecentItemsBySource('huggingface', hours, 5);
-  const items = [...github, ...arxiv, ...hf];
+  const hn = getRecentItemsBySource('hackernews', hours, 5);
+  const reddit = getRecentItemsBySource('reddit', hours, 5);
+  const ph = getRecentItemsBySource('producthunt', hours, 3);
+  const items = [...github, ...arxiv, ...hf, ...hn, ...reddit, ...ph];
   if (items.length === 0) return null;
 
   const sections: string[] = [];
@@ -90,6 +93,59 @@ export function buildDigest(hours = 24): { text: string; itemCount: number } | n
     }
   }
 
+  // Hacker News
+  if (hn.length > 0) {
+    sections.push('━━━━━━━━━━━━━━━━━━━━');
+    sections.push('🔶 <b>HACKER NEWS</b>');
+    sections.push('');
+    for (const h of hn) {
+      const meta = (h.metadata ?? {}) as { points?: number; comments?: number; hnUrl?: string };
+      const pts = meta.points ?? h.score;
+      const comments = meta.comments ?? 0;
+      const hnLink = meta.hnUrl ? ` · <a href="${meta.hnUrl}">discuss</a>` : '';
+      sections.push(`<b>→ <a href="${h.url}">${truncate(h.title, 90)}</a></b>`);
+      sections.push(`  ▲${pts} · 💬${comments}${hnLink}`);
+      sections.push('');
+    }
+  }
+
+  // Reddit
+  if (reddit.length > 0) {
+    sections.push('━━━━━━━━━━━━━━━━━━━━');
+    sections.push('🟠 <b>REDDIT</b>');
+    sections.push('');
+    for (const r of reddit) {
+      const meta = (r.metadata ?? {}) as {
+        subreddit?: string;
+        upvotes?: number;
+        comments?: number;
+        redditUrl?: string;
+      };
+      const sub = meta.subreddit ? `r/${meta.subreddit}` : '';
+      const ups = meta.upvotes ?? r.score;
+      const comments = meta.comments ?? 0;
+      sections.push(`<b>→ ${truncate(r.title, 90)}</b>`);
+      sections.push(`  ▲${ups} · 💬${comments} · ${sub}`);
+      if (r.description) sections.push(`  <i>${truncate(r.description, 120)}</i>`);
+      sections.push('');
+    }
+  }
+
+  // Product Hunt
+  if (ph.length > 0) {
+    sections.push('━━━━━━━━━━━━━━━━━━━━');
+    sections.push('🐱 <b>PRODUCT HUNT</b>');
+    sections.push('');
+    for (const p of ph) {
+      const meta = (p.metadata ?? {}) as { votes?: number; comments?: number };
+      const votes = meta.votes ?? p.score;
+      sections.push(`<b>→ <a href="${p.url}">${p.title}</a></b>`);
+      if (p.description) sections.push(`  ${truncate(p.description, 100)}`);
+      if (votes > 0) sections.push(`  ▲${votes}`);
+      sections.push('');
+    }
+  }
+
   // Convergence signal
   const convergence = findConvergence(items);
   if (convergence.length > 0) {
@@ -97,17 +153,23 @@ export function buildDigest(hours = 24): { text: string; itemCount: number } | n
     sections.push('🎯 <b>CONVERGENCE</b>');
     sections.push('<i>Same topic trending across multiple sources:</i>');
     sections.push('');
+    const srcEmoji: Record<string, string> = {
+      github: '📈',
+      arxiv: '📄',
+      huggingface: '🤗',
+      hackernews: '🔶',
+      reddit: '🟠',
+      producthunt: '🐱',
+    };
     for (const c of convergence) {
-      const srcs = c.sources
-        .map((s) => (s === 'github' ? '📈' : s === 'arxiv' ? '📄' : '🤗'))
-        .join('');
+      const srcs = c.sources.map((s) => srcEmoji[s] ?? '•').join('');
       sections.push(`  ${srcs} <b>${c.keyword}</b> — ${c.count} signals`);
     }
     sections.push('');
   }
 
   sections.push('━━━━━━━━━━━━━━━━━━━━');
-  sections.push('<i>Sources: GitHub Trending · arXiv (cs.AI/LG/CL) · HuggingFace</i>');
+  sections.push('<i>Sources: GitHub · arXiv · HuggingFace · HN · Reddit · Product Hunt</i>');
 
   const text = sections.join('\n');
 

@@ -46,7 +46,7 @@ export function getDb(): Database.Database {
 
 export interface TrendItem {
   id: string;
-  source: 'github' | 'arxiv' | 'huggingface';
+  source: 'github' | 'arxiv' | 'huggingface' | 'hackernews' | 'reddit' | 'producthunt';
   title: string;
   url: string;
   description?: string;
