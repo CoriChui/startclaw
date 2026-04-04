@@ -132,6 +132,29 @@ services:
           memory: 512M
           cpus: '1.0'
 
+  # ── AI Trend Pipeline (separate service, own schedule) ───────
+  trend-pipeline:
+    build: services/trend-pipeline
+    container_name: trend-pipeline
+    restart: always
+    environment:
+      - TELEGRAM_BOT_TOKEN=${TREND_TELEGRAM_BOT_TOKEN:-}
+      - TELEGRAM_CHAT_ID=${TREND_TELEGRAM_CHAT_ID:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
+      - CRON_SCHEDULE=0 */6 * * *
+      - DATA_DIR=/data
+    volumes:
+      - trend-pipeline-data:/data
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: '0.25'
+    profiles:
+      - production
+      - trends
+
   # ── Portainer (production only) ──────────────────────────────
   #
   # Usage:
@@ -195,6 +218,7 @@ volumes:
   pgdata:
   portainer_data:
   redis-data:
+  trend-pipeline-data:
 
 # ── Networks ───────────────────────────────────────────────────
 # startclaw-internal: shared by postgres + api.
