@@ -79,4 +79,26 @@ stripe:
 
 # Build shared ZeroClaw image locally
 build-shared-bot:
-    cd zeroclaw && docker build -f Dockerfile.local --target runtime -t zeroclaw:shared .
+    cd zeroclaw && docker build -f Dockerfile.local --target runtime -t zeroclaw:local-dev -t zeroclaw:shared .
+
+# ── Trend Pipeline ────────────────────────────────────────
+
+# Run trend pipeline once (collect + digest preview)
+trends:
+    cd services/trend-pipeline && npx tsx src/index.ts --once
+
+# Start trend pipeline as Docker service (runs every 6h)
+trends-up:
+    docker compose --profile trends up -d trend-pipeline
+
+# Stop trend pipeline
+trends-down:
+    docker compose --profile trends stop trend-pipeline
+
+# Rebuild trend pipeline Docker image
+trends-build:
+    docker compose --profile trends build trend-pipeline
+
+# View trend pipeline logs
+trends-logs:
+    docker logs trend-pipeline -f --tail 50
