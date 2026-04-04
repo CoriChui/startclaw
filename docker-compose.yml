@@ -139,7 +139,7 @@ services:
     restart: always
     env_file: services/trend-pipeline/.env
     environment:
-      - CRON_SCHEDULE=0 */6 * * *
+      - CRON_SCHEDULE=0 5,13 * * *
       - DATA_DIR=/data
     volumes:
       - trend-pipeline-data:/data
