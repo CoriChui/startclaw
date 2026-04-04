@@ -24,14 +24,18 @@ interface GHRepo {
 
 /** Collect trending AI repos from GitHub (created in last 7 days, sorted by stars). */
 export async function collectGitHub(): Promise<TrendItem[]> {
-  console.log('[GitHub] Collecting trending AI repos...');
+  console.log('[GitHub] Collecting trending repos...');
 
   const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString().split('T')[0];
   const queries = [
+    // AI/ML
     `created:>${weekAgo} topic:ai stars:>50`,
     `created:>${weekAgo} topic:llm stars:>50`,
     `created:>${weekAgo} topic:machine-learning stars:>50`,
-    `created:>${weekAgo} (agent OR rag OR "language model") in:description stars:>100`,
+    `created:>${weekAgo} (agent OR rag OR "language model" OR "code assistant") in:description stars:>100`,
+    // Dev tools & infra
+    `created:>${weekAgo} topic:developer-tools stars:>100`,
+    `created:>${weekAgo} topic:cli stars:>200`,
   ];
 
   const seen = new Set<string>();

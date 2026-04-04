@@ -1,126 +1,109 @@
 import { upsertItem, type TrendItem } from '../db.js';
 
-/**
- * Collect trending AI products from Product Hunt.
- * Uses the unofficial RSS/embed API — no auth needed.
- */
-export async function collectProductHunt(): Promise<TrendItem[]> {
-  console.log('[PH] Collecting AI product launches...');
-  const items: TrendItem[] = [];
+const PH_API = 'https://api.producthunt.com/v2/api/graphql';
+const PH_API_KEY = process.env.PH_API_KEY || 'REDACTED';
+const PH_API_SECRET = process.env.PH_API_SECRET || 'REDACTED';
 
-  try {
-    // Product Hunt topics page for AI — returns HTML but we can scrape the API-like endpoint
-    const res = await fetch(
-      'https://www.producthunt.com/api/v2/posts?topic=artificial-intelligence&order=votes_count&period=daily',
-      {
-        headers: {
-          Accept: 'application/json',
-          'User-Agent': 'trend-pipeline/0.1',
-        },
-      },
-    );
+let accessToken: string | null = null;
 
-    // PH may block unauthenticated API calls — fall back to scraping the topic page
-    if (!res.ok) {
-      return await collectPHFallback();
-    }
+async function getToken(): Promise<string> {
+  if (accessToken) return accessToken;
 
-    const data = (await res.json()) as {
-      posts: Array<{
-        id: number;
-        name: string;
-        tagline: string;
-        url: string;
-        votes_count: number;
-        comments_count: number;
-        topics: Array<{ name: string }>;
-      }>;
-    };
+  const res = await fetch('https://api.producthunt.com/v2/oauth/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_id: PH_API_KEY,
+      client_secret: PH_API_SECRET,
+      grant_type: 'client_credentials',
+    }),
+  });
 
-    for (const post of (data.posts ?? []).slice(0, 10)) {
-      const item: TrendItem = {
-        id: `ph:${post.id}`,
-        source: 'producthunt' as TrendItem['source'],
-        title: post.name,
-        url: post.url,
-        description: post.tagline,
-        score: post.votes_count,
-        tags: post.topics?.map((t) => t.name).slice(0, 3),
-        metadata: {
-          votes: post.votes_count,
-          comments: post.comments_count,
-        },
-      };
-      items.push(item);
-      upsertItem(item);
-    }
-  } catch (e) {
-    console.warn(`[PH] API failed: ${e instanceof Error ? e.message : String(e)}`);
-    return await collectPHFallback();
-  }
-
-  console.log(`[PH] Collected ${items.length} products`);
-  return items;
+  if (!res.ok) throw new Error(`PH token failed: ${res.status}`);
+  const data = (await res.json()) as { access_token: string };
+  accessToken = data.access_token;
+  return accessToken;
 }
 
-/** Fallback: scrape Product Hunt daily top from their embed/feed endpoint. */
-async function collectPHFallback(): Promise<TrendItem[]> {
+interface PHNode {
+  id: string;
+  name: string;
+  tagline: string;
+  url: string;
+  votesCount: number;
+  commentsCount: number;
+  topics: { edges: Array<{ node: { name: string } }> };
+}
+
+/** Collect today's top products from Product Hunt via GraphQL API. */
+export async function collectProductHunt(): Promise<TrendItem[]> {
+  console.log('[PH] Collecting product launches...');
   const items: TrendItem[] = [];
 
   try {
-    // PH has an RSS-like endpoint at /feed
-    const res = await fetch('https://www.producthunt.com/feed?category=ai', {
-      headers: { 'User-Agent': 'trend-pipeline/0.1' },
+    const token = await getToken();
+
+    const query = `{
+      posts(order: VOTES, first: 15) {
+        edges {
+          node {
+            id
+            name
+            tagline
+            url
+            votesCount
+            commentsCount
+            topics(first: 3) {
+              edges { node { name } }
+            }
+          }
+        }
+      }
+    }`;
+
+    const res = await fetch(PH_API, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ query }),
     });
 
     if (!res.ok) {
-      console.warn(`[PH] Fallback also failed (${res.status}) — skipping`);
+      console.warn(`[PH] GraphQL returned ${res.status}`);
       return items;
     }
 
-    // Try parsing as RSS/Atom
-    const text = await res.text();
+    const data = (await res.json()) as {
+      data: { posts: { edges: Array<{ node: PHNode }> } };
+    };
 
-    // Extract items from RSS XML
-    const entries = text.split('<item>').slice(1, 11);
-    for (const entry of entries) {
-      const getTitle = entry.match(/<title><!\[CDATA\[(.*?)\]\]><\/title>/);
-      const getLink = entry.match(/<link>(.*?)<\/link>/);
-      const getDesc = entry.match(/<description><!\[CDATA\[(.*?)\]\]><\/description>/s);
-
-      if (!getTitle || !getLink) continue;
-
-      const title = getTitle[1].trim();
-      const url = getLink[1].trim();
-      const desc = getDesc?.[1]
-        ?.replace(/<[^>]+>/g, '')
-        .trim()
-        .slice(0, 150);
-
-      // Only keep AI-related
-      const text = `${title} ${desc ?? ''}`.toLowerCase();
-      const isAI = ['ai', 'llm', 'gpt', 'agent', 'machine learning', 'automation', 'chatbot'].some(
-        (kw) => text.includes(kw),
-      );
-      if (!isAI) continue;
+    for (const edge of data.data.posts.edges) {
+      const p = edge.node;
+      const topics = p.topics.edges.map((e) => e.node.name);
 
       const item: TrendItem = {
-        id: `ph:${url.split('/').pop() ?? title}`,
+        id: `ph:${p.id}`,
         source: 'producthunt' as TrendItem['source'],
-        title,
-        url,
-        description: desc,
-        score: 0,
-        tags: ['product-hunt'],
-        metadata: {},
+        title: p.name,
+        url: p.url,
+        description: p.tagline,
+        score: p.votesCount,
+        tags: topics.slice(0, 3),
+        metadata: {
+          votes: p.votesCount,
+          comments: p.commentsCount,
+          topics,
+        },
       };
       items.push(item);
       upsertItem(item);
     }
   } catch (e) {
-    console.warn(`[PH] Fallback error: ${e instanceof Error ? e.message : String(e)}`);
+    console.warn(`[PH] Error: ${e instanceof Error ? e.message : String(e)}`);
   }
 
-  console.log(`[PH] Collected ${items.length} products (fallback)`);
+  console.log(`[PH] Collected ${items.length} products`);
   return items;
 }

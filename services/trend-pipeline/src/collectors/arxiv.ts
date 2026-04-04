@@ -10,38 +10,76 @@ const RSS_FEEDS = [
 ];
 
 const SIGNAL_KEYWORDS = [
+  // Agentic
   'agent',
   'agents',
   'tool use',
   'function calling',
+  'computer use',
+  'browser use',
+  'mcp',
+  // Retrieval
   'rag',
   'retrieval',
   'grounding',
+  // Reasoning
   'reasoning',
   'chain of thought',
+  'tree of thought',
   'planning',
+  'reflection',
+  'test-time compute',
+  // Architecture
   'mixture of experts',
   'moe',
+  'transformer',
+  'attention',
+  'state space',
+  // Optimization
   'quantization',
   'pruning',
   'distillation',
+  'speculative decoding',
+  'kv cache',
+  'flash attention',
+  'paged attention',
+  // Multimodal
   'multimodal',
   'vision language',
+  'video generation',
+  'tts',
+  'voice agent',
+  // Eval & data
   'benchmark',
   'evaluation',
   'evals',
-  'scaling',
-  'inference',
-  'serving',
+  'synthetic data',
+  'contamination',
+  // Training
   'fine-tuning',
   'alignment',
   'rlhf',
   'dpo',
+  'grpo',
+  // Serving
+  'scaling',
+  'inference',
+  'serving',
+  'vllm',
+  'sglang',
+  // Coding
   'code generation',
   'coding',
-  'transformer',
-  'attention',
+  'swe-bench',
+  'code agent',
+  // Edge
+  'on-device',
+  'gguf',
+  'llama.cpp',
+  'mlx',
+  // Other
   'world model',
+  'diffusion',
 ];
 
 const LABS = ['openai', 'google', 'deepmind', 'anthropic', 'meta', 'microsoft', 'nvidia', 'apple'];
