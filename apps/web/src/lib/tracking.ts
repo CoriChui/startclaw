@@ -14,7 +14,8 @@ export const CONVERSION_LABELS = {
 export function trackPageView(url: string): void {
   if (!analyticsEnabled) return;
   if (typeof gtag === 'function') {
-    gtag('config', GA4_ID, { page_path: url });
+    // Push page_view event to dataLayer — GTM handles GA4 config
+    gtag('event', 'page_view', { send_to: GA4_ID, page_path: url });
   }
   if (typeof fbq === 'function') {
     fbq('track', 'PageView');
@@ -55,9 +56,9 @@ export function identifyUser(email: string, userId: string, name?: string | null
     gtag('set', 'user_data', { email });
   }
 
-  // GA4 — cross-device attribution via user_id
+  // GA4 — cross-device attribution via user_id (set, not config — avoids duplicate tag)
   if (typeof gtag === 'function') {
-    gtag('config', GA4_ID, { user_id: userId });
+    gtag('set', { user_id: userId });
   }
 }
 
@@ -103,7 +104,7 @@ export function trackOnboardingFunnel(
 export function clearUserData(): void {
   if (!analyticsEnabled) return;
   if (typeof gtag === 'function') {
-    gtag('config', GA4_ID, { user_id: undefined });
+    gtag('set', { user_id: undefined });
   }
   try {
     localStorage.removeItem(USER_EMAIL_KEY);
