@@ -79,6 +79,36 @@ export function upsertItem(item: TrendItem): void {
   );
 }
 
+export function getRecentItemsBySource(source: string, hours = 24, limit = 10): TrendItem[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT * FROM items
+       WHERE source = ?
+         AND (first_seen_at >= datetime('now', '-' || ? || ' hours')
+              OR updated_at >= datetime('now', '-' || ? || ' hours'))
+       ORDER BY score DESC
+       LIMIT ?`,
+    )
+    .all(source, hours, hours, limit) as Array<Record<string, unknown>>;
+
+  return rows.map((r) => {
+    const row = r as Record<string, string | number | null>;
+    return {
+      id: String(row.id),
+      source: String(row.source) as TrendItem['source'],
+      title: String(row.title),
+      url: String(row.url),
+      description: row.description ? String(row.description) : undefined,
+      score: Number(row.score),
+      tags: row.tags ? (JSON.parse(String(row.tags)) as string[]) : undefined,
+      metadata: row.metadata
+        ? (JSON.parse(String(row.metadata)) as Record<string, unknown>)
+        : undefined,
+    };
+  });
+}
+
 export function getRecentItems(hours = 24): TrendItem[] {
   const db = getDb();
   const rows = db

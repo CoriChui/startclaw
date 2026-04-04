@@ -1,13 +1,13 @@
-import { getRecentItems, saveDigest, type TrendItem } from './db.js';
+import { getRecentItemsBySource, saveDigest, type TrendItem } from './db.js';
 
 /** Format a Telegram-ready digest from recent items. */
 export function buildDigest(hours = 24): { text: string; itemCount: number } | null {
-  const items = getRecentItems(hours);
+  // Query each source separately — scores aren't comparable across sources
+  const github = getRecentItemsBySource('github', hours, 5);
+  const arxiv = getRecentItemsBySource('arxiv', hours, 5);
+  const hf = getRecentItemsBySource('huggingface', hours, 5);
+  const items = [...github, ...arxiv, ...hf];
   if (items.length === 0) return null;
-
-  const github = items.filter((i) => i.source === 'github').slice(0, 5);
-  const arxiv = items.filter((i) => i.source === 'arxiv').slice(0, 5);
-  const hf = items.filter((i) => i.source === 'huggingface').slice(0, 5);
 
   const sections: string[] = [];
   const date = new Date().toLocaleDateString('en-US', {
