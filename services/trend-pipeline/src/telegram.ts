@@ -1,45 +1,83 @@
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN ?? '';
 const CHAT_ID = process.env.TELEGRAM_CHAT_ID ?? '';
+const GROUP_CHAT_ID = process.env.TELEGRAM_GROUP_CHAT_ID ?? '';
+const GROUP_THREAD_ID = process.env.TELEGRAM_GROUP_THREAD_ID ?? '';
 
-/** Send a message via Telegram Bot API (HTML parse mode). */
+interface Destination {
+  chatId: string;
+  threadId?: number;
+  label: string;
+}
+
+function getDestinations(): Destination[] {
+  const dests: Destination[] = [];
+  if (CHAT_ID) {
+    dests.push({ chatId: CHAT_ID, label: 'DM' });
+  }
+  if (GROUP_CHAT_ID) {
+    dests.push({
+      chatId: GROUP_CHAT_ID,
+      threadId: GROUP_THREAD_ID ? Number(GROUP_THREAD_ID) : undefined,
+      label: 'group',
+    });
+  }
+  return dests;
+}
+
+/** Send a message to all configured Telegram destinations. */
 export async function sendTelegram(text: string): Promise<boolean> {
-  if (!BOT_TOKEN || !CHAT_ID) {
-    console.warn('[Telegram] BOT_TOKEN or CHAT_ID not set — skipping');
+  if (!BOT_TOKEN) {
+    console.warn('[Telegram] BOT_TOKEN not set — skipping');
     console.log('\n--- DIGEST PREVIEW ---\n');
     console.log(text.replace(/<[^>]+>/g, ''));
     console.log('\n--- END PREVIEW ---\n');
     return false;
   }
 
-  // Telegram has 4096 char limit — split if needed
-  const chunks = splitMessage(text, 4000);
+  const destinations = getDestinations();
+  if (destinations.length === 0) {
+    console.warn('[Telegram] No CHAT_ID or GROUP_CHAT_ID set — skipping');
+    return false;
+  }
 
-  for (const chunk of chunks) {
-    try {
-      const res = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          chat_id: CHAT_ID,
+  const chunks = splitMessage(text, 4000);
+  let allOk = true;
+
+  for (const dest of destinations) {
+    for (const chunk of chunks) {
+      try {
+        const body: Record<string, unknown> = {
+          chat_id: dest.chatId,
           text: chunk,
           parse_mode: 'HTML',
           disable_web_page_preview: true,
-        }),
-      });
+        };
+        if (dest.threadId) {
+          body.message_thread_id = dest.threadId;
+        }
 
-      if (!res.ok) {
-        const err = await res.text();
-        console.error(`[Telegram] Send failed: ${res.status} ${err}`);
-        return false;
+        const res = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+
+        if (!res.ok) {
+          const err = await res.text();
+          console.error(`[Telegram] Send to ${dest.label} failed: ${res.status} ${err}`);
+          allOk = false;
+        }
+      } catch (e) {
+        console.error(
+          `[Telegram] Error (${dest.label}): ${e instanceof Error ? e.message : String(e)}`,
+        );
+        allOk = false;
       }
-    } catch (e) {
-      console.error(`[Telegram] Error: ${e instanceof Error ? e.message : String(e)}`);
-      return false;
     }
+    console.log(`[Telegram] Sent to ${dest.label} (${chunks.length} msg)`);
   }
 
-  console.log(`[Telegram] Digest sent (${chunks.length} message(s))`);
-  return true;
+  return allOk;
 }
 
 function splitMessage(text: string, maxLen: number): string[] {
