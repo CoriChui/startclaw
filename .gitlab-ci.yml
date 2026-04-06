@@ -291,7 +291,6 @@ deploy-trend-pipeline:
     - |
       cat > /opt/startclaw/services/trend-pipeline/.env << 'ENVEOF'
       TELEGRAM_BOT_TOKEN=REDACTED
-      TELEGRAM_CHAT_ID=561250562
       TELEGRAM_GROUP_CHAT_ID=-1001234567890
       TELEGRAM_GROUP_THREAD_ID=REDACTED
       GITHUB_TOKEN=${GITHUB_TOKEN:-}
