@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="preconnect" href="https://api.fontshare.com" crossorigin>
+<link href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600,700&f[]=clash-display@500,600,700&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:hsl(220 16% 5.5%);--fg:hsl(210 20% 92%);
+  --card:hsl(220 14% 7.5%);--card-h:hsl(220 14% 9%);
+  --primary:hsl(217 91% 60%);--primary-fg:#fff;
+  --muted:hsl(220 12% 11%);--muted-fg:hsl(215 12% 48%);
+  --border:hsl(220 12% 12%);--border-h:hsl(217 91% 60%/.4);
+  --destructive:hsl(0 72% 51%);
+  --green:#22c55e;--yellow:#eab308;--orange:#f97316;
+  --r:0.75rem;--rs:0.5rem;
+  --fd:'Clash Display',sans-serif;--fb:'General Sans',-apple-system,sans-serif;
+}
+html,body{background:transparent;font-family:var(--fb);color:var(--fg);-webkit-font-smoothing:antialiased;overflow:visible}
+
+/* Scene — padding so phone shadow doesn't get cut off */
+.scene{position:relative;width:1080px;height:680px;margin:0 auto;padding:20px 30px 30px 20px}
+.glow{position:absolute;border-radius:50%;filter:blur(100px);pointer-events:none;z-index:-1}
+.glow-1{width:350px;height:350px;background:hsl(217 91% 60%/.06);top:-80px;left:-60px}
+.glow-2{width:250px;height:250px;background:hsl(217 91% 60%/.04);bottom:0;right:40px}
+
+/* Browser */
+.browser{position:absolute;top:20px;left:20px;width:840px;height:580px;background:var(--bg);border-radius:16px;border:1px solid hsl(220 12% 18%);overflow:hidden;box-shadow:0 0 0 1px hsl(0 0% 100%/.04),0 2px 8px hsl(0 0% 0%/.35);opacity:0;transform:translateY(20px) scale(.98);animation:up .6s cubic-bezier(.16,1,.3,1) .1s forwards}
+@keyframes up{to{opacity:1;transform:none}}
+
+.chrome{height:42px;background:hsl(220 16% 4%);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 16px}
+.dots{display:flex;gap:7px}
+.dot{width:11px;height:11px;border-radius:50%}.dot-r{background:#ff5f57}.dot-y{background:#febc2e}.dot-g{background:#28c840}
+.url{flex:1;max-width:380px;margin:0 auto;height:26px;background:hsl(0 0% 100%/.05);border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px;color:hsl(0 0% 100%/.3);font-weight:500}
+.url svg{width:11px;height:11px;margin-right:5px;opacity:.4}
+
+/* Views */
+.dash{padding:24px 28px;height:calc(100% - 42px);overflow-y:auto;overflow-x:hidden}
+.dash::-webkit-scrollbar{width:0}
+.view{display:none}.view.active{display:block}
+
+/* ── LIST VIEW ── */
+.list-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}
+.list-title{font-family:var(--fd);font-size:19px;font-weight:600;letter-spacing:-.02em}
+.count{margin-left:10px;padding:1px 8px;border-radius:100px;background:var(--muted);font-size:12px;font-weight:500;color:var(--muted-fg);font-variant-numeric:tabular-nums}
+.deploy-btn{display:inline-flex;align-items:center;gap:6px;padding:8px 16px;background:var(--primary);color:var(--primary-fg);border:none;border-radius:var(--rs);font-size:13px;font-weight:600;font-family:var(--fb);cursor:pointer;transition:filter .15s}
+.deploy-btn:hover{filter:brightness(1.1)}
+.deploy-btn svg{width:14px;height:14px}
+
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:18px;cursor:pointer;transition:all .2s;opacity:0;transform:translateY(12px)}
+.card:hover{border-color:var(--border-h);box-shadow:0 2px 8px hsl(0 0% 0%/.15);background:var(--card-h)}
+.card.vis{animation:ci .5s cubic-bezier(.16,1,.3,1) forwards}
+@keyframes ci{to{opacity:1;transform:none}}
+
+.card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:14px}
+.bot-name{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.b{display:inline-flex;align-items:center;padding:2px 8px;border-radius:100px;font-size:11px;font-weight:600;white-space:nowrap;border:1px solid;flex-shrink:0}
+.b-run{background:hsl(142 71% 45%/.1);color:var(--green);border-color:hsl(142 71% 45%/.2)}
+.b-dep{background:hsl(48 96% 53%/.1);color:var(--yellow);border-color:hsl(48 96% 53%/.2)}
+
+.card-mid{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.pb{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border:1px solid var(--border);border-radius:100px;font-size:11px;font-weight:500}
+.pb svg{width:12px;height:12px}
+.model{font-size:11px;color:var(--muted-fg)}
+.card-bot{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--muted-fg)}
+.usg{display:flex;align-items:center;gap:3px}
+.usg svg{width:11px;height:11px}
+.usg-w{color:var(--yellow)}
+
+/* ── DETAIL VIEW ── */
+.detail-back{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:500;color:var(--muted-fg);cursor:pointer;margin-bottom:16px;transition:color .15s;background:none;border:none;font-family:var(--fb)}
+.detail-back:hover{color:var(--fg)}
+.detail-back svg{width:15px;height:15px}
+
+.detail-title-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+.detail-name{font-family:var(--fd);font-size:19px;font-weight:600;letter-spacing:-.02em}
+
+/* Status bar */
+.sbar{background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:14px 18px;display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.sbar-l{display:flex;align-items:center;gap:12px}
+.pdot{position:relative;display:flex;align-items:center;justify-content:center;width:28px;height:28px}
+.pdot::before{content:'';position:absolute;inset:0;border-radius:50%;background:hsl(217 91% 60%/.1);animation:ping 3s ease-in-out infinite}
+@keyframes ping{0%,100%{transform:scale(1);opacity:.6}50%{transform:scale(1.6);opacity:0}}
+.pdot::after{content:'';position:relative;width:8px;height:8px;border-radius:50%;background:var(--primary);box-shadow:0 0 8px var(--primary)}
+.sbar-txt strong{display:block;font-family:var(--fd);font-size:13px;font-weight:600}
+.sbar-txt span{font-size:11px;color:var(--muted-fg)}
+.tg-btn{display:inline-flex;align-items:center;gap:6px;padding:7px 14px;background:var(--primary);color:var(--primary-fg);border:none;border-radius:var(--rs);font-size:12px;font-weight:600;font-family:var(--fb);cursor:pointer;transition:filter .15s}
+.tg-btn:hover{filter:brightness(1.1)}
+.tg-btn svg{width:13px;height:13px}
+
+/* Tabs */
+.tabs{display:flex;gap:4px;background:hsl(0 0% 100%/.03);border-radius:var(--rs);padding:3px;margin-bottom:14px;width:fit-content}
+.tab{padding:6px 14px;border-radius:6px;font-size:12px;font-weight:500;color:var(--muted-fg);cursor:pointer;transition:all .15s;border:none;background:none;font-family:var(--fb)}
+.tab:hover{color:var(--fg)}
+.tab.on{background:hsl(0 0% 100%/.08);color:var(--fg)}
+.tab-body{display:none}.tab-body.on{display:block}
+
+/* Stat row */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+.stat{background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:14px}
+.stat-row{display:flex;align-items:center;gap:10px}
+.stat-row svg{width:15px;height:15px;color:hsl(217 91% 60%/.6);flex-shrink:0}
+.stat-val{font-family:var(--fd);font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+.stat-lbl{font-size:10px;font-weight:500;color:var(--muted-fg);margin-top:3px}
+
+/* Usage panel */
+.usage-panel{background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:18px;margin-bottom:14px}
+.usage-top{display:flex;align-items:center;gap:18px;margin-bottom:16px}
+
+/* Donut */
+.donut{position:relative;width:80px;height:80px;flex-shrink:0}
+.donut svg{transform:rotate(-90deg)}
+.donut-bg{stroke:hsl(217 91% 60%/.1);fill:none;stroke-width:6}
+.donut-fg{stroke:var(--primary);fill:none;stroke-width:6;stroke-linecap:round;transition:stroke-dashoffset 1s ease}
+.donut-txt{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.donut-pct{font-family:var(--fd);font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
+.donut-sub{font-size:8px;color:var(--muted-fg);margin-top:1px}
+
+.cost-big{font-family:var(--fd);font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.cost-lim{font-size:13px;color:var(--muted-fg);margin-left:4px}
+.cost-lbl{font-size:11px;color:var(--muted-fg);margin-top:2px}
+
+/* Token pills */
+.pills{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
+.pill{background:var(--muted);border-radius:var(--rs);padding:8px;text-align:center}
+.pill-val{font-family:var(--fd);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;color:hsl(0 0% 100%/.8)}
+.pill-lbl{font-size:8px;color:var(--muted-fg);text-transform:uppercase;letter-spacing:.05em;margin-top:2px}
+
+/* Area chart */
+.chart{height:80px;width:100%;position:relative;overflow:hidden;border-radius:var(--rs)}
+.chart svg{width:100%;height:100%}
+
+/* Capabilities */
+.cap-title{font-family:var(--fd);font-size:10px;font-weight:600;color:var(--muted-fg);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px}
+.cap-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
+.cap{background:var(--card);border:1px solid var(--border);border-radius:var(--rs);padding:10px;transition:all .15s;cursor:default}
+.cap:hover{background:var(--card-h);border-color:hsl(217 91% 60%/.15)}
+.cap-ic{width:28px;height:28px;border-radius:7px;background:hsl(217 91% 60%/.1);display:flex;align-items:center;justify-content:center;margin-bottom:6px}
+.cap-ic svg{width:14px;height:14px;color:var(--primary);opacity:.7}
+.cap-nm{font-size:12px;font-weight:500;color:hsl(0 0% 100%/.7)}
+.cap-ds{font-size:10px;color:var(--muted-fg);margin-top:2px}
+
+/* Tips */
+.tips-title{font-family:var(--fd);font-size:10px;font-weight:600;color:var(--muted-fg);text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px}
+.tips{display:flex;flex-wrap:wrap;gap:6px}
+.tip{padding:5px 10px;border:1px solid var(--border);border-radius:var(--rs);font-size:10px;color:var(--muted-fg);background:hsl(0 0% 100%/.02);cursor:default;transition:all .15s}
+.tip:hover{background:var(--muted);color:hsl(0 0% 100%/.6)}
+
+/* Sessions */
+.sess{background:var(--card);border:1px solid var(--border);border-radius:var(--r);overflow:hidden}
+.sess-row{display:flex;align-items:center;padding:12px 16px;border-bottom:1px solid var(--border);transition:background .15s;cursor:pointer}
+.sess-row:last-child{border-bottom:none}
+.sess-row:hover{background:var(--card-h)}
+.sess-av{width:28px;height:28px;border-radius:50%;background:var(--muted);display:flex;align-items:center;justify-content:center;margin-right:12px;flex-shrink:0}
+.sess-av svg{width:14px;height:14px;color:var(--muted-fg)}
+.sess-nm{font-size:13px;font-weight:500}
+.sess-msg{font-size:11px;color:var(--muted-fg);margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px}
+.sess-meta{margin-left:auto;text-align:right;flex-shrink:0}
+.sess-time{font-size:10px;color:var(--muted-fg)}
+.sess-cnt{font-size:10px;color:hsl(217 91% 60%/.7)}
+
+/* Tasks list */
+.task-list{background:var(--card);border:1px solid var(--border);border-radius:var(--r);overflow:hidden}
+.task-row{display:flex;align-items:center;padding:12px 16px;border-bottom:1px solid var(--border);gap:12px;transition:background .15s}
+.task-row:last-child{border-bottom:none}
+.task-row:hover{background:var(--card-h)}
+.task-icon{width:30px;height:30px;border-radius:7px;background:hsl(217 91% 60%/.1);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.task-icon svg{width:14px;height:14px;color:var(--primary);opacity:.7}
+.task-info{flex:1;min-width:0}
+.task-nm{font-size:13px;font-weight:500}
+.task-meta{font-size:11px;color:var(--muted-fg);margin-top:1px}
+
+/* Switch */
+.switch{width:32px;height:18px;border-radius:9px;background:var(--muted);position:relative;cursor:pointer;transition:background .2s;flex-shrink:0;border:1px solid var(--border)}
+.switch.on{background:var(--primary);border-color:var(--primary)}
+.switch-knob{position:absolute;top:1px;left:1px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .2s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.switch.on .switch-knob{transform:translateX(14px)}
+
+/* Installed skills card */
+.installed-card{background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:16px;margin-bottom:18px}
+.installed-title{font-size:14px;font-weight:600;margin-bottom:12px}
+.install-form{display:flex;gap:8px;margin-bottom:14px}
+.install-form input{flex:1}
+.install-btn{display:inline-flex;align-items:center;gap:5px;flex-shrink:0;padding:8px 14px}
+.install-btn svg{width:13px;height:13px}
+.installed-list{display:flex;flex-direction:column;gap:6px}
+.installed-row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--rs);transition:background .15s}
+.installed-row:hover{background:hsl(0 0% 100%/.02)}
+.ins-info{flex:1;min-width:0}
+.ins-name-row{display:flex;align-items:center;gap:8px}
+.ins-name{font-size:13px;font-weight:500;color:var(--fg)}
+.ins-ver{font-size:10px;color:var(--muted-fg);font-variant-numeric:tabular-nums}
+.ins-desc{font-size:11px;color:var(--muted-fg);margin-top:2px;line-height:1.4}
+.ins-del{background:none;border:none;color:var(--destructive);opacity:.5;cursor:pointer;padding:4px;border-radius:4px;transition:all .15s;flex-shrink:0}
+.ins-del:hover{opacity:1;background:hsl(0 72% 51%/.1)}
+.ins-del svg{width:14px;height:14px}
+
+/* Marketplace */
+.market{background:transparent}
+.market-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.market-title{font-size:14px;font-weight:600;color:var(--fg)}
+.market-count{font-size:11px;font-weight:400;color:var(--muted-fg);margin-left:8px}
+.market-search{position:relative;margin-bottom:10px}
+.market-search svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);width:13px;height:13px;color:var(--muted-fg);pointer-events:none}
+.market-search input{padding-left:32px}
+.cat-pills{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+.cat-pill{padding:4px 11px;border:1px solid var(--border);border-radius:100px;font-size:10.5px;font-weight:500;color:var(--muted-fg);cursor:pointer;transition:all .15s;background:transparent}
+.cat-pill:hover{border-color:hsl(0 0% 100%/.18);color:var(--fg)}
+.cat-pill.on{background:var(--primary);color:var(--primary-fg);border-color:var(--primary)}
+.market-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.mk-card{position:relative;text-align:left;background:var(--card);border:1px solid var(--border);border-radius:var(--rs);padding:11px 12px;cursor:pointer;transition:all .15s;font-family:var(--fb);color:inherit}
+.mk-card:hover{border-color:hsl(0 0% 100%/.18)}
+.mk-card.selected{border-color:var(--primary);background:hsl(217 91% 60%/.05);box-shadow:0 0 0 1px var(--primary)}
+.mk-card.installed{opacity:.5;cursor:not-allowed;background:hsl(0 0% 100%/.02)}
+.mk-card.installed:hover{border-color:var(--border)}
+.mk-name{font-size:12.5px;font-weight:500;color:var(--fg);margin-bottom:3px}
+.mk-desc{font-size:10.5px;color:var(--muted-fg);line-height:1.4;margin-bottom:6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.mk-author{font-size:10px;color:var(--muted-fg)}
+.mk-foot{display:flex;align-items:center;gap:8px}
+.mk-badge{font-size:9px;font-weight:600;padding:1px 6px;border-radius:100px;background:var(--muted);color:var(--muted-fg);text-transform:uppercase;letter-spacing:.04em}
+.mk-check{position:absolute;top:8px;right:8px;width:14px;height:14px;color:var(--primary)}
+
+/* Settings — real form layout */
+.settings-form{display:flex;flex-direction:column;gap:18px;max-width:560px}
+.field{display:flex;flex-direction:column;gap:6px}
+.field-lbl{font-size:13px;font-weight:500;color:var(--fg);display:flex;align-items:center;gap:4px}
+.field-opt{font-size:11px;font-weight:400;color:var(--muted-fg)}
+.field-help{font-size:11px;color:var(--muted-fg);margin:-2px 0 4px;line-height:1.4}
+.char-count{font-size:10px;color:var(--muted-fg);text-align:right;margin-top:2px;font-variant-numeric:tabular-nums}
+
+.field-section{margin-top:8px;padding-top:18px;border-top:1px solid var(--border)}
+.section-title{font-size:13px;font-weight:600;color:var(--fg);margin-bottom:4px}
+
+/* Real inputs */
+.set-input-real{width:100%;padding:8px 12px;background:transparent;border:1px solid var(--border);border-radius:var(--rs);font-size:12.5px;font-weight:400;font-family:var(--fb);color:var(--fg);outline:none;transition:border-color .15s,background .15s;-webkit-appearance:none;appearance:none}
+.set-input-real::placeholder{color:hsl(0 0% 100%/.25)}
+.set-input-real:hover{border-color:hsl(0 0% 100%/.18)}
+.set-input-real:focus{border-color:var(--primary);background:hsl(217 91% 60%/.04)}
+
+/* Select wrapper with chevron */
+.set-select-wrap{position:relative}
+.set-select-wrap select{padding-right:32px;cursor:pointer}
+.set-select-wrap select option{background:var(--bg);color:var(--fg)}
+.set-select-wrap svg{position:absolute;right:10px;top:50%;transform:translateY(-50%);width:13px;height:13px;color:var(--muted-fg);pointer-events:none}
+
+/* Textarea */
+.set-textarea-real{resize:vertical;line-height:1.5;color:hsl(0 0% 100%/.9);font-family:var(--fb);min-height:60px;max-height:140px}
+
+/* Model grid */
+.model-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.model-card{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 8px;border:1px solid var(--border);border-radius:var(--rs);cursor:pointer;transition:all .15s;background:transparent;text-align:center}
+.model-card:hover{border-color:hsl(0 0% 100%/.18)}
+.model-card.on{border-color:var(--primary);background:hsl(217 91% 60%/.05)}
+.model-card input{display:none}
+.m-name{font-size:12.5px;font-weight:500;color:var(--fg)}
+.model-card.on .m-name{color:var(--primary)}
+.m-prov{font-size:10px;color:var(--muted-fg)}
+
+/* Form actions */
+.form-actions{margin-top:8px}
+.btn-primary{padding:9px 20px;border-radius:var(--rs);font-size:12.5px;font-weight:600;font-family:var(--fb);cursor:pointer;transition:filter .15s;border:none;background:var(--primary);color:var(--primary-fg)}
+.btn-primary:hover{filter:brightness(1.1)}
+.btn-primary:disabled{opacity:.5;cursor:not-allowed}
+
+/* ── Phone ── */
+.phone{position:absolute;right:30px;bottom:40px;width:240px;height:490px;background:#000;border-radius:38px;border:3px solid #2a2a2a;overflow:hidden;box-shadow:0 0 0 1px hsl(0 0% 100%/.05),0 4px 12px hsl(0 0% 0%/.4);opacity:0;transform:translateY(24px) translateX(8px);animation:up .6s cubic-bezier(.16,1,.3,1) .5s forwards}
+.ph-island{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:84px;height:26px;background:#000;border-radius:18px;z-index:10}
+.ph-screen{height:100%;background:var(--bg);display:flex;flex-direction:column}
+.ps{display:flex;align-items:center;justify-content:space-between;padding:14px 22px 0;height:46px;flex-shrink:0}
+.ps-t{font-size:14px;font-weight:700;color:#fff}
+.ps-i{display:flex;gap:4px;align-items:center}
+.ps-i svg{width:14px;height:14px;color:#fff}
+.tgh{display:flex;align-items:center;padding:10px 14px 8px;gap:8px;border-bottom:1px solid var(--border);flex-shrink:0}
+.tgh-back{color:var(--primary);display:flex}
+.tgh-back svg{width:16px;height:16px}
+.tgh-av{width:26px;height:26px;border-radius:50%;background:hsl(217 91% 60%/.15);display:flex;align-items:center;justify-content:center}
+.tgh-av svg{width:13px;height:13px;color:var(--primary)}
+.tgh-nm{font-size:13px;font-weight:600}
+.tgh-on{font-size:9px;color:var(--primary)}
+.chat{flex:1;padding:8px 10px;display:flex;flex-direction:column;gap:5px;overflow-y:auto;overflow-x:hidden;scroll-behavior:smooth}
+.chat::-webkit-scrollbar{width:0}
+.m{max-width:85%;padding:6px 10px;border-radius:12px;font-size:11px;line-height:1.4;opacity:0;transform:translateY(6px) scale(.96)}
+.m.vis{animation:mi .35s cubic-bezier(.16,1,.3,1) forwards}
+@keyframes mi{to{opacity:1;transform:none}}
+.m-u{align-self:flex-end;background:var(--primary);color:#fff;border-bottom-right-radius:3px}
+.m-b{align-self:flex-start;background:var(--card);border:1px solid var(--border);border-bottom-left-radius:3px}
+.m-t{font-size:8px;color:hsl(0 0% 100%/.35);margin-top:2px;text-align:right}
+.m-b .m-t{text-align:left;color:var(--muted-fg)}
+
+/* Typing indicator */
+.typing{align-self:flex-start;display:flex;gap:3px;padding:8px 12px;background:var(--card);border:1px solid var(--border);border-radius:12px;border-bottom-left-radius:3px;opacity:0;transform:translateY(6px)}
+.typing.vis{animation:mi .3s cubic-bezier(.16,1,.3,1) forwards}
+.typing span{width:5px;height:5px;border-radius:50%;background:var(--muted-fg);animation:blink 1.4s infinite}
+.typing span:nth-child(2){animation-delay:.2s}
+.typing span:nth-child(3){animation-delay:.4s}
+@keyframes blink{0%,60%,100%{opacity:.3}30%{opacity:1}}
+
+.ch-in{padding:6px 10px;border-top:1px solid var(--border);display:flex;align-items:center;gap:6px;flex-shrink:0}
+.ch-f{flex:1;height:28px;background:var(--muted);border:1px solid var(--border);border-radius:14px;padding:0 10px;font-size:10px;color:hsl(0 0% 100%/.5);display:flex;align-items:center;overflow:hidden;white-space:nowrap;position:relative}
+.ch-f .cursor-blink{display:inline-block;width:1px;height:12px;background:var(--primary);margin-left:1px;animation:cblink 1s steps(1) infinite}
+@keyframes cblink{0%,50%{opacity:1}51%,100%{opacity:0}}
+.ch-s{width:26px;height:26px;background:var(--primary);border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:transform .15s}
+.ch-s.pulse{animation:sendPulse .3s ease}
+@keyframes sendPulse{0%{transform:scale(1)}50%{transform:scale(.85)}100%{transform:scale(1)}}
+.ch-s svg{width:12px;height:12px;color:#fff}
+.ph-home{padding:5px 0 7px;display:flex;justify-content:center}
+.ph-bar{width:100px;height:4px;background:hsl(0 0% 100%/.2);border-radius:3px}
+
+/* Fade transition */
+.fade-in{animation:fi .3s ease forwards}
+@keyframes fi{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+/* ── Mobile: only show phone ── */
+@media (max-width:900px){
+  .scene{width:100%;max-width:300px;height:540px;padding:15px;display:flex;align-items:center;justify-content:center}
+  .browser{display:none}
+  .glow{display:none}
+  .phone{position:relative;right:auto;bottom:auto;margin:0 auto;box-shadow:0 0 0 1px hsl(0 0% 100%/.05),0 3px 10px hsl(0 0% 0%/.35)}
+}
+</style>
+</head>
+<body>
+
+<div class="scene">
+  <div class="glow glow-1"></div>
+  <div class="glow glow-2"></div>
+
+  <div class="browser" id="browser">
+    <div class="chrome">
+      <div class="dots"><div class="dot dot-r"></div><div class="dot dot-y"></div><div class="dot dot-g"></div></div>
+      <div class="url">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2a4 4 0 014 4c0 1.5-.8 2.8-2 3.5V11a1 1 0 01-1 1H7a1 1 0 01-1-1V9.5A4 4 0 018 2z"/><path d="M7 13h2"/></svg>
+        app.startclaw.ai
+      </div>
+    </div>
+
+    <div class="dash">
+      <!-- ═══ LIST VIEW ═══ -->
+      <div class="view active" id="listView">
+        <div class="list-header">
+          <div style="display:flex;align-items:center">
+            <span class="list-title">Your bots</span>
+            <span class="count">4</span>
+          </div>
+          <button class="deploy-btn">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="3" x2="8" y2="13"/><line x1="3" y1="8" x2="13" y2="8"/></svg>
+            Deploy
+          </button>
+        </div>
+        <div class="grid" id="grid"></div>
+      </div>
+
+      <!-- ═══ DETAIL VIEW ═══ -->
+      <div class="view" id="detailView">
+        <button class="detail-back" onclick="showList()">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="10 3 4 8 10 13"/></svg>
+          Back to bots
+        </button>
+
+        <!-- Status bar -->
+        <div class="sbar">
+          <div class="sbar-l">
+            <div class="pdot"></div>
+            <div class="sbar-txt">
+              <strong id="detailStatus">Running</strong>
+              <span>Ready in Telegram</span>
+            </div>
+          </div>
+          <button class="tg-btn">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 7l8-5v12l-8-5z"/></svg>
+            Open in Telegram
+          </button>
+        </div>
+
+        <!-- Tabs -->
+        <div class="tabs" id="detailTabs">
+          <button class="tab on" data-tab="overview">Overview</button>
+          <button class="tab" data-tab="sessions">Sessions</button>
+          <button class="tab" data-tab="tasks">Tasks</button>
+          <button class="tab" data-tab="skills">Skills</button>
+          <button class="tab" data-tab="settings">Settings</button>
+        </div>
+
+        <!-- Overview -->
+        <div class="tab-body on" id="tb-overview">
+          <div class="stats" id="statCards"></div>
+
+          <div class="usage-panel">
+            <div class="usage-top">
+              <div class="donut">
+                <svg width="80" height="80" viewBox="0 0 80 80">
+                  <circle cx="40" cy="40" r="34" class="donut-bg"/>
+                  <circle cx="40" cy="40" r="34" class="donut-fg" id="donutFg" stroke-dasharray="213.6" stroke-dashoffset="213.6"/>
+                </svg>
+                <div class="donut-txt">
+                  <span class="donut-pct" id="donutPct">0%</span>
+                  <span class="donut-sub">used</span>
+                </div>
+              </div>
+              <div>
+                <div><span class="cost-big" id="costBig">$0.00</span><span class="cost-lim">/ $15</span></div>
+                <div class="cost-lbl">Current billing period</div>
+              </div>
+            </div>
+
+            <div class="pills" id="pills"></div>
+
+            <!-- Area chart -->
+            <div class="chart">
+              <svg viewBox="0 0 400 80" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="ag" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="hsl(217 91% 60%)" stop-opacity=".2"/>
+                    <stop offset="100%" stop-color="hsl(217 91% 60%)" stop-opacity="0"/>
+                  </linearGradient>
+                </defs>
+                <path d="M0,70 C30,65 60,55 100,48 C140,41 170,30 200,25 C230,20 260,22 300,18 C340,14 370,8 400,5 L400,80 L0,80Z" fill="url(#ag)"/>
+                <path d="M0,70 C30,65 60,55 100,48 C140,41 170,30 200,25 C230,20 260,22 300,18 C340,14 370,8 400,5" fill="none" stroke="hsl(217 91% 60%)" stroke-width="2"/>
+              </svg>
+            </div>
+          </div>
+
+          <!-- Capabilities -->
+          <div>
+            <div class="cap-title">Capabilities</div>
+            <div class="cap-grid">
+              <div class="cap"><div class="cap-ic"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="10" r="7"/><path d="M2 10h16M10 3c2 2.3 3 4.8 3 7s-1 4.7-3 7c-2-2.3-3-4.8-3-7s1-4.7 3-7z"/></svg></div><div class="cap-nm">Web Browsing</div><div class="cap-ds">Search & extract any website</div></div>
+              <div class="cap"><div class="cap-ic"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="14" height="14" rx="3"/><circle cx="7.5" cy="7.5" r="1.5"/><path d="M3 14l4-4 3 3 3-4 4 5"/></svg></div><div class="cap-nm">Image Generation</div><div class="cap-ds">Create images from text</div></div>
+              <div class="cap"><div class="cap-ic"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 4h12v12H4z" rx="1"/><path d="M4 8h12M8 8v8"/></svg></div><div class="cap-nm">Documents</div><div class="cap-ds">Read PDFs & spreadsheets</div></div>
+              <div class="cap"><div class="cap-ic"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="5" width="14" height="10" rx="2"/><path d="M3 7l7 4 7-4"/></svg></div><div class="cap-nm">App Integrations</div><div class="cap-ds">Gmail, Slack, Google Drive</div></div>
+              <div class="cap"><div class="cap-ic"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l3 2"/></svg></div><div class="cap-nm">Scheduled Tasks</div><div class="cap-ds">Reminders & recurring jobs</div></div>
+              <div class="cap"><div class="cap-ic"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 3c1 2 3 3 5 3-.5 4-2 7-5 9-3-2-4.5-5-5-9 2 0 4-1 5-3z"/></svg></div><div class="cap-nm">Long-term Memory</div><div class="cap-ds">Remembers your preferences</div></div>
+            </div>
+          </div>
+
+          <!-- Tips -->
+          <div>
+            <div class="tips-title">Try saying</div>
+            <div class="tips">
+              <span class="tip">Search the web for latest AI news</span>
+              <span class="tip">Generate an image of a sunset</span>
+              <span class="tip">What does this document say?</span>
+              <span class="tip">Connect my Gmail</span>
+              <span class="tip">Remind me every day at 9am</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sessions tab -->
+        <div class="tab-body" id="tb-sessions">
+          <div class="sess">
+            <div class="sess-row"><div class="sess-av"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="6" r="3"/><path d="M3 14c0-2.5 2.2-4.5 5-4.5s5 2 5 4.5"/></svg></div><div><div class="sess-nm">Alex</div><div class="sess-msg">Find SaaS companies in Berlin that raised Series A</div></div><div class="sess-meta"><div class="sess-time">2m ago</div><div class="sess-cnt">8 messages</div></div></div>
+            <div class="sess-row"><div class="sess-av"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="6" r="3"/><path d="M3 14c0-2.5 2.2-4.5 5-4.5s5 2 5 4.5"/></svg></div><div><div class="sess-nm">Maria</div><div class="sess-msg">Summarize this PDF about Q1 revenue</div></div><div class="sess-meta"><div class="sess-time">1h ago</div><div class="sess-cnt">4 messages</div></div></div>
+            <div class="sess-row"><div class="sess-av"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="6" r="3"/><path d="M3 14c0-2.5 2.2-4.5 5-4.5s5 2 5 4.5"/></svg></div><div><div class="sess-nm">David</div><div class="sess-msg">Create a presentation about our product roadmap</div></div><div class="sess-meta"><div class="sess-time">3h ago</div><div class="sess-cnt">12 messages</div></div></div>
+            <div class="sess-row"><div class="sess-av"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="6" r="3"/><path d="M3 14c0-2.5 2.2-4.5 5-4.5s5 2 5 4.5"/></svg></div><div><div class="sess-nm">Sofia</div><div class="sess-msg">What's the weather in Barcelona this weekend?</div></div><div class="sess-meta"><div class="sess-time">5h ago</div><div class="sess-cnt">3 messages</div></div></div>
+          </div>
+        </div>
+
+        <!-- Tasks tab -->
+        <div class="tab-body" id="tb-tasks">
+          <div class="task-list">
+            <div class="task-row">
+              <div class="task-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 5v3l2 1"/></svg></div>
+              <div class="task-info">
+                <div class="task-nm">Daily metrics report</div>
+                <div class="task-meta">Every day at 9:00 AM · 12 runs</div>
+              </div>
+              <div class="switch on"><div class="switch-knob"></div></div>
+            </div>
+            <div class="task-row">
+              <div class="task-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 5v3l2 1"/></svg></div>
+              <div class="task-info">
+                <div class="task-nm">Weekly competitor scan</div>
+                <div class="task-meta">Mondays at 8:00 AM · 4 runs</div>
+              </div>
+              <div class="switch on"><div class="switch-knob"></div></div>
+            </div>
+            <div class="task-row">
+              <div class="task-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 5v3l2 1"/></svg></div>
+              <div class="task-info">
+                <div class="task-nm">Twitter trending hashtags</div>
+                <div class="task-meta">Every 4 hours · 38 runs</div>
+              </div>
+              <div class="switch"><div class="switch-knob"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Skills tab -->
+        <div class="tab-body" id="tb-skills">
+          <!-- Installed Skills card -->
+          <div class="installed-card">
+            <div class="installed-title">Installed Skills</div>
+            <form class="install-form" onsubmit="event.preventDefault()">
+              <input type="text" class="set-input-real" placeholder="GitHub URL or zip URL">
+              <button type="submit" class="btn-primary install-btn">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="8" y1="3" x2="8" y2="13"/><line x1="3" y1="8" x2="13" y2="8"/></svg>
+                Install
+              </button>
+            </form>
+            <div class="installed-list">
+              <div class="installed-row">
+                <div class="ins-info">
+                  <div class="ins-name-row"><span class="ins-name">web-search</span><span class="ins-ver">v1.2.0</span></div>
+                  <p class="ins-desc">Search Google, Bing, and DuckDuckGo with structured results</p>
+                </div>
+                <button class="ins-del"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 5h10M6 5V3h4v2M5 5l1 9h4l1-9"/></svg></button>
+              </div>
+              <div class="installed-row">
+                <div class="ins-info">
+                  <div class="ins-name-row"><span class="ins-name">pdf-reader</span><span class="ins-ver">v0.8.1</span></div>
+                  <p class="ins-desc">Extract text and tables from PDF documents</p>
+                </div>
+                <button class="ins-del"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 5h10M6 5V3h4v2M5 5l1 9h4l1-9"/></svg></button>
+              </div>
+              <div class="installed-row">
+                <div class="ins-info">
+                  <div class="ins-name-row"><span class="ins-name">image-gen</span><span class="ins-ver">v2.0.0</span></div>
+                  <p class="ins-desc">Generate images from text using Imagen 4</p>
+                </div>
+                <button class="ins-del"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 5h10M6 5V3h4v2M5 5l1 9h4l1-9"/></svg></button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Marketplace -->
+          <div class="market">
+            <div class="market-header">
+              <h3 class="market-title">Skill Marketplace <span class="market-count">42 skills</span></h3>
+            </div>
+
+            <div class="market-search">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="5"/><line x1="14" y1="14" x2="11" y2="11"/></svg>
+              <input type="text" class="set-input-real" placeholder="Search skills...">
+            </div>
+
+            <div class="cat-pills" id="catPills">
+              <span class="cat-pill on">All</span>
+              <span class="cat-pill">Productivity</span>
+              <span class="cat-pill">Data</span>
+              <span class="cat-pill">Communication</span>
+              <span class="cat-pill">Dev Tools</span>
+              <span class="cat-pill">Media</span>
+            </div>
+
+            <div class="market-grid" id="marketGrid">
+              <button class="mk-card" data-name="gmail-integration"><div class="mk-name">gmail-integration</div><p class="mk-desc">Read, send, and search Gmail messages</p><div class="mk-author">by composio</div></button>
+              <button class="mk-card installed" disabled><div class="mk-name">web-search</div><p class="mk-desc">Search Google, Bing, and DuckDuckGo</p><div class="mk-foot"><span class="mk-author">by startclaw</span><span class="mk-badge">Installed</span></div></button>
+              <button class="mk-card" data-name="notion-sync"><div class="mk-name">notion-sync</div><p class="mk-desc">Read and write Notion pages and databases</p><div class="mk-author">by community</div></button>
+              <button class="mk-card" data-name="slack-bot"><div class="mk-name">slack-bot</div><p class="mk-desc">Post messages and manage Slack channels</p><div class="mk-author">by composio</div></button>
+              <button class="mk-card installed" disabled><div class="mk-name">pdf-reader</div><p class="mk-desc">Extract text and tables from PDF docs</p><div class="mk-foot"><span class="mk-author">by startclaw</span><span class="mk-badge">Installed</span></div></button>
+              <button class="mk-card" data-name="code-runner"><div class="mk-name">code-runner</div><p class="mk-desc">Execute Python and JavaScript in sandbox</p><div class="mk-author">by community</div></button>
+              <button class="mk-card" data-name="calendar-sync"><div class="mk-name">calendar-sync</div><p class="mk-desc">Manage Google Calendar events and reminders</p><div class="mk-author">by composio</div></button>
+              <button class="mk-card" data-name="sql-query"><div class="mk-name">sql-query</div><p class="mk-desc">Connect to Postgres, MySQL, SQLite databases</p><div class="mk-author">by community</div></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Settings tab -->
+        <div class="tab-body" id="tb-settings">
+          <div class="settings-form">
+            <!-- Bot Name -->
+            <div class="field">
+              <label class="field-lbl">Bot Name</label>
+              <input type="text" id="setBotName" class="set-input-real" value="Sales Assistant" placeholder="My AI Bot">
+            </div>
+
+            <!-- Bot Instructions -->
+            <div class="field">
+              <label class="field-lbl">Bot Instructions <span class="field-opt">(optional)</span></label>
+              <p class="field-help">Tell your bot what it should do and how it should behave</p>
+              <div class="set-select-wrap" style="margin-bottom:8px">
+                <select class="set-input-real">
+                  <option>Choose a template…</option>
+                  <option>Sales Assistant — Lead qualification & CRM</option>
+                  <option>Customer Support — FAQ & ticket triage</option>
+                  <option>Research Agent — Web search & summarization</option>
+                  <option>Content Writer — Blog & social media</option>
+                </select>
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="4 6 8 10 12 6"/></svg>
+              </div>
+              <textarea id="sysPrompt" class="set-input-real set-textarea-real" rows="4">You are a helpful AI assistant focused on sales and lead generation. Be concise, professional, and actionable.</textarea>
+              <div class="char-count"><span id="sysCount">128</span> / 4000</div>
+            </div>
+
+            <!-- Personality -->
+            <div class="field">
+              <label class="field-lbl">Personality <span class="field-opt">(optional)</span></label>
+              <p class="field-help">Define your bot's tone, style, and boundaries</p>
+              <textarea id="soulMd" class="set-input-real set-textarea-real" rows="3" placeholder="- Friendly and concise&#10;- Never discuss competitors&#10;- Use emojis sparingly"></textarea>
+              <div class="char-count"><span id="soulCount">0</span> / 4000</div>
+            </div>
+
+            <!-- Business Context -->
+            <div class="field">
+              <label class="field-lbl">Business Context <span class="field-opt">(optional)</span></label>
+              <p class="field-help">Give your bot context about you or your business</p>
+              <textarea id="userMd" class="set-input-real set-textarea-real" rows="3" placeholder="- Company: Acme Corp&#10;- Industry: E-commerce&#10;- Support hours: 9am-5pm EST"></textarea>
+              <div class="char-count"><span id="userCount">0</span> / 4000</div>
+            </div>
+
+            <!-- Platform Credentials -->
+            <div class="field-section">
+              <div class="section-title">Platform Credentials</div>
+              <p class="field-help">Leave empty to keep current. Changing tokens will restart your bot.</p>
+            </div>
+
+            <div class="field">
+              <label class="field-lbl">Bot Token <span class="field-opt">(current: ••••••••)</span></label>
+              <input type="password" class="set-input-real" placeholder="Enter new token…">
+            </div>
+
+            <div class="field">
+              <label class="field-lbl">Your Telegram User ID <span class="field-opt">(optional)</span></label>
+              <p class="field-help">Used for admin notifications. Get it from @userinfobot on Telegram.</p>
+              <input type="text" class="set-input-real" placeholder="123456789">
+            </div>
+
+            <!-- Save -->
+            <div class="form-actions">
+              <button class="btn-primary">Save Changes</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Phone -->
+  <div class="phone" id="phone">
+    <div class="ph-island"></div>
+    <div class="ph-screen">
+      <div class="ps"><span class="ps-t">9:41</span><div class="ps-i"><svg viewBox="0 0 16 16" fill="currentColor"><rect x="1" y="10" width="2.5" height="4" rx=".5"/><rect x="4.5" y="7" width="2.5" height="7" rx=".5"/><rect x="8" y="4" width="2.5" height="10" rx=".5"/><rect x="11.5" y="1" width="2.5" height="13" rx=".5"/></svg><svg viewBox="0 0 20 12" fill="currentColor"><rect x="0" y="1" width="16" height="10" rx="2" stroke="currentColor" stroke-width="1" fill="none"/><rect x="17" y="3.5" width="2" height="5" rx="1"/><rect x="2" y="3" width="10" height="6" rx="1" fill="#4ade80"/></svg></div></div>
+      <div class="tgh">
+        <div class="tgh-back"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="12 4 6 10 12 16"/></svg></div>
+        <div class="tgh-av"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 4l4 4M12 4l-4 4M4 16l4-4M12 16l-4-4"/><circle cx="8" cy="10" r="2"/><path d="M14 10H10"/></svg></div>
+        <div><div class="tgh-nm" id="phoneBot">Sales Assistant</div><div class="tgh-on">online</div></div>
+      </div>
+      <div class="chat" id="chat"></div>
+      <div class="ch-in"><div class="ch-f" id="inputField"><span id="inputText"></span><span class="cursor-blink"></span></div><div class="ch-s" id="sendBtn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 8h12M10 4l4 4-4 4"/></svg></div></div>
+      <div class="ph-home"><div class="ph-bar"></div></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* ─── Bot data ─── */
+const bots = [
+  { name:'Sales Assistant', model:'Claude 3.5 Sonnet', status:'Running', date:'Mar 15, 2026', cost:4.82, limit:15, msgs:47, inTok:124500, outTok:18200 },
+  { name:'Research Agent', model:'GPT-4o', status:'Running', date:'Mar 22, 2026', cost:1.20, limit:15, msgs:12, inTok:43200, outTok:8100 },
+  { name:'Support Bot', model:'Claude 3.5 Haiku', status:'Running', date:'Apr 1, 2026', cost:12.40, limit:15, msgs:203, inTok:890000, outTok:142000 },
+  { name:'Content Writer', model:'Gemini 2.5 Pro', status:'Deploying', date:'Apr 6, 2026', cost:0, limit:15, msgs:0, inTok:0, outTok:0 },
+];
+
+/* ─── Conversation scenarios (compact, feature-focused) ─── */
+const convos = [
+  { prompt:'Search for top AI startups in 2026', msgs:[
+    {u:true, t:'Search for top AI startups in 2026'},
+    {u:false, t:'Found 8 results. Top 3:\n<b>1.</b> Cognition — $2B, AI coding\n<b>2.</b> Perplexity — $9B, search\n<b>3.</b> Mistral — $6B, open LLMs'},
+  ]},
+  { prompt:'Generate a logo for my SaaS app', msgs:[
+    {u:true, t:'Generate a logo for my SaaS app'},
+    {u:false, t:'Here\'s your logo — minimal geometric mark in blue gradient. Exported as PNG + SVG.\n\n<i>[image attached]</i>'},
+  ]},
+  { prompt:'Remind me daily at 9am to check metrics', msgs:[
+    {u:true, t:'Remind me daily at 9am to check metrics'},
+    {u:false, t:'Scheduled! I\'ll message you every day at 9:00 AM with a reminder to check your metrics.'},
+  ]},
+  { prompt:'Summarize this quarterly report PDF', msgs:[
+    {u:true, t:'Summarize this quarterly report PDF'},
+    {u:false, t:'<b>Q1 Summary:</b> Revenue up 34% YoY ($2.1M). Churn dropped to 4.2%. Top growth: Enterprise +52%.'},
+  ]},
+  { prompt:'Connect my Gmail and check new leads', msgs:[
+    {u:true, t:'Connect my Gmail and check new leads'},
+    {u:false, t:'Connected! Found 3 new leads today:\n• Sarah K. — Demo request\n• Mike R. — Pricing inquiry\n• Lisa T. — Partnership'},
+  ]},
+  { prompt:'What\'s bitcoin price right now?', msgs:[
+    {u:true, t:'What\'s bitcoin price right now?'},
+    {u:false, t:'<b>BTC $98,432</b> (+2.3% 24h)\nETH $3,841 (+1.8%)\nMarket cap: $3.47T'},
+  ]},
+];
+
+const tgSvg = '<svg viewBox="0 0 16 16" fill="currentColor" style="width:12px;height:12px"><path d="M14.05 2.58L1.65 7.2c-.85.34-.84.82-.15 1.03l3.18 1 7.36-4.65c.35-.21.67-.1.4.14L6.35 10.32l-.25 3.55c.36 0 .52-.17.72-.36l1.73-1.68 3.6 2.65c.66.37 1.14.18 1.3-.62l2.36-11.1c.24-.95-.36-1.38-1.02-1.1l.26-.08z"/></svg>';
+const dollarSvg = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="width:11px;height:11px"><line x1="8" y1="2" x2="8" y2="14"/><path d="M5 5c0-1.66 1.34-3 3-3s3 1.34 3 3c0 1.3-.85 2.4-2 2.82V14M5 6.5h6"/></svg>';
+
+function fmtTok(n){ return n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?(n/1e3).toFixed(1)+'K':String(n) }
+
+/* ─── Render list ─── */
+function renderGrid(){
+  const g = document.getElementById('grid');
+  g.innerHTML = '';
+  bots.forEach((bot, i) => {
+    const pct = bot.limit ? Math.round(bot.cost/bot.limit*100) : 0;
+    const warn = pct >= 80;
+    const c = document.createElement('div');
+    c.className = 'card';
+    c.innerHTML = `
+      <div class="card-top">
+        <span class="bot-name">${bot.name}</span>
+        <span class="b ${bot.status==='Running'?'b-run':'b-dep'}">${bot.status}</span>
+      </div>
+      <div class="card-mid">
+        <span class="pb">${tgSvg} Telegram</span>
+        <span class="model">${bot.model}</span>
+      </div>
+      <div class="card-bot">
+        <span>${bot.date}</span>
+        <span class="usg ${warn?'usg-w':''}">${dollarSvg} $${bot.cost.toFixed(2)} / $${bot.limit} (${pct}%)</span>
+      </div>`;
+    c.onclick = () => showDetail(i);
+    g.appendChild(c);
+  });
+}
+
+/* ─── Show detail ─── */
+function showDetail(idx){
+  const bot = bots[idx];
+  document.getElementById('listView').classList.remove('active');
+  const dv = document.getElementById('detailView');
+  dv.classList.add('active','fade-in');
+
+  const pct = bot.limit ? Math.round(bot.cost/bot.limit*100) : 0;
+  document.getElementById('detailStatus').textContent = bot.name + ' is ' + bot.status.toLowerCase();
+
+  document.getElementById('statCards').innerHTML = [
+    {icon:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 12c0-1 1-2 3-2h.5L8 14l2.5-4H11c2 0 3 1 3 2"/><circle cx="8" cy="5" r="3"/></svg>',v:bot.msgs,l:'Messages'},
+    {icon:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 12l3-4 3 2 4-6"/><path d="M10 4h4v4"/></svg>',v:'$'+bot.cost.toFixed(2),l:'Usage'},
+    {icon:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2l2 3h3l-2.5 2.5 1 3.5L8 9l-3.5 2 1-3.5L3 5h3z"/></svg>',v:fmtTok(bot.inTok),l:'Input'},
+    {icon:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2l2 3h3l-2.5 2.5 1 3.5L8 9l-3.5 2 1-3.5L3 5h3z"/></svg>',v:fmtTok(bot.outTok),l:'Output'},
+  ].map(s=>`<div class="stat"><div class="stat-row">${s.icon}<div><div class="stat-val">${s.v}</div><div class="stat-lbl">${s.l}</div></div></div></div>`).join('');
+
+  const circ = 213.6;
+  document.getElementById('donutFg').style.strokeDashoffset = circ - (Math.min(pct,100)/100)*circ;
+  document.getElementById('donutPct').textContent = pct+'%';
+  document.getElementById('costBig').textContent = '$'+bot.cost.toFixed(2);
+
+  document.getElementById('pills').innerHTML = [
+    {l:'Input',v:fmtTok(bot.inTok)},{l:'Output',v:fmtTok(bot.outTok)},{l:'Messages',v:String(bot.msgs)}
+  ].map(p=>`<div class="pill"><div class="pill-val">${p.v}</div><div class="pill-lbl">${p.l}</div></div>`).join('');
+
+  document.getElementById('phoneBot').textContent = bot.name;
+
+  // Settings — reflect selected bot
+  document.getElementById('setBotName').value = bot.name;
+
+  document.querySelectorAll('#detailTabs .tab').forEach((t,i)=>t.classList.toggle('on',i===0));
+  document.querySelectorAll('.tab-body').forEach((t,i)=>t.classList.toggle('on',i===0));
+  document.querySelector('.dash').scrollTop = 0;
+}
+
+/* Toggle switches */
+document.addEventListener('click', e => {
+  const sw = e.target.closest('.switch');
+  if (sw) sw.classList.toggle('on');
+});
+
+/* Marketplace category pills */
+document.getElementById('catPills').addEventListener('click', e => {
+  const pill = e.target.closest('.cat-pill');
+  if (!pill) return;
+  document.querySelectorAll('#catPills .cat-pill').forEach(p => p.classList.remove('on'));
+  pill.classList.add('on');
+});
+
+/* Marketplace card selection */
+document.getElementById('marketGrid').addEventListener('click', e => {
+  const card = e.target.closest('.mk-card');
+  if (!card || card.classList.contains('installed')) return;
+  card.classList.toggle('selected');
+});
+
+/* Live character counts for textareas */
+function bindCount(textareaId, countId) {
+  const ta = document.getElementById(textareaId);
+  const cnt = document.getElementById(countId);
+  if (!ta || !cnt) return;
+  const update = () => { cnt.textContent = ta.value.length; };
+  ta.addEventListener('input', update);
+  update();
+}
+bindCount('sysPrompt', 'sysCount');
+bindCount('soulMd', 'soulCount');
+bindCount('userMd', 'userCount');
+
+function showList(){
+  document.getElementById('detailView').classList.remove('active','fade-in');
+  document.getElementById('listView').classList.add('active');
+  animateCards();
+}
+
+/* ─── Tabs ─── */
+document.getElementById('detailTabs').addEventListener('click', e => {
+  const tab = e.target.closest('.tab');
+  if (!tab) return;
+  document.querySelectorAll('#detailTabs .tab').forEach(t=>t.classList.remove('on'));
+  tab.classList.add('on');
+  const id = tab.dataset.tab;
+  document.querySelectorAll('.tab-body').forEach(tb=>{
+    tb.classList.toggle('on', tb.id === 'tb-'+id);
+  });
+});
+
+/* ─── Card animation ─── */
+function animateCards(){
+  document.querySelectorAll('.card').forEach((c,i)=>{
+    c.classList.remove('vis');
+    setTimeout(()=>c.classList.add('vis'), 500 + i*100);
+  });
+}
+
+/* ─── Phone conversation loop ─── */
+let convoIdx = 0;
+let convoTimer = null;
+
+function typeText(el, text, speed, cb) {
+  let i = 0;
+  el.textContent = '';
+  function tick() {
+    if (i < text.length) {
+      el.textContent += text[i++];
+      convoTimer = setTimeout(tick, speed);
+    } else if (cb) cb();
+  }
+  tick();
+}
+
+function addMsg(cls, html) {
+  const chat = document.getElementById('chat');
+  const d = document.createElement('div');
+  d.className = cls;
+  d.innerHTML = html;
+  chat.appendChild(d);
+  chat.scrollTop = chat.scrollHeight;
+  requestAnimationFrame(() => d.classList.add('vis'));
+  return d;
+}
+
+function addTyping() {
+  const chat = document.getElementById('chat');
+  const d = document.createElement('div');
+  d.className = 'typing';
+  d.innerHTML = '<span></span><span></span><span></span>';
+  chat.appendChild(d);
+  chat.scrollTop = chat.scrollHeight;
+  requestAnimationFrame(() => d.classList.add('vis'));
+  return d;
+}
+
+function playConvo() {
+  const c = convos[convoIdx % convos.length];
+  convoIdx++;
+  const inputEl = document.getElementById('inputText');
+  const sendBtn = document.getElementById('sendBtn');
+  const chat = document.getElementById('chat');
+
+  // Phase 1: type in input field (slower for legibility)
+  typeText(inputEl, c.prompt, 55, () => {
+    // Phase 2: send immediately
+    sendBtn.classList.add('pulse');
+    setTimeout(() => sendBtn.classList.remove('pulse'), 250);
+    inputEl.textContent = '';
+    addMsg('m m-u', c.msgs[0].t);
+
+    // Phase 3: bot reply immediately
+    addMsg('m m-b', c.msgs[1].t.replace(/\n/g,'<br>'));
+
+    // Phase 4: start next scenario right away
+    convoTimer = setTimeout(playConvo, 400);
+  });
+}
+
+function stopConvo() {
+  if (convoTimer) { clearTimeout(convoTimer); convoTimer = null; }
+}
+
+/* ─── Init ─── */
+function runAll(){
+  stopConvo();
+  renderGrid();
+  showList();
+
+  const br = document.getElementById('browser');
+  br.style.animation='none'; void br.offsetHeight; br.style.animation='';
+  const ph = document.getElementById('phone');
+  ph.style.animation='none'; void ph.offsetHeight; ph.style.animation='';
+
+  animateCards();
+
+  // Start conversation loop after phone appears
+  document.getElementById('chat').innerHTML = '';
+  document.getElementById('inputText').textContent = '';
+  convoIdx = 0;
+  setTimeout(playConvo, 1200);
+}
+
+runAll();
+</script>
+
+</body>
+</html>

@@ -44,7 +44,7 @@ export async function collectProductHunt(): Promise<TrendItem[]> {
     const token = await getToken();
 
     const query = `{
-      posts(order: VOTES, first: 15) {
+      posts(order: VOTES, first: 20) {
         edges {
           node {
             id

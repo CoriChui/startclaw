@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
   ArrowRight,
   Loader2,
@@ -15,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/auth-context';
 import { useDeployments, useCreateCheckoutSession } from '@/lib/hooks/use-deployments';
 import { CONVERSION_LABELS, GA4_ID } from '@/lib/tracking';
+import { sharedBotApi } from '@/lib/api-client';
 
 const PRO_PRICE_ID = import.meta.env.VITE_STRIPE_PRO_PRICE_ID ?? '';
 
@@ -24,6 +26,17 @@ export default function ActivatePage() {
   const { data: deployments, isLoading: isDeploymentsLoading } = useDeployments();
   const checkoutMutation = useCreateCheckoutSession();
   const [isRedirecting, setIsRedirecting] = useState(false);
+
+  // Guard: if user already paid for a shared subscription, don't show them the paywall again.
+  // This prevents the "I already paid, why am I being charged again?" bug where users who
+  // returned to /activate (via back button, old tab, bookmark) were prompted to pay a second time.
+  const { data: sharedBotUsage, isLoading: isSharedBotUsageLoading } = useQuery({
+    queryKey: ['shared-bot-usage'],
+    queryFn: () => sharedBotApi.getUsage(),
+    enabled: isAuthenticated,
+  });
+  const hasActiveSharedSubscription =
+    sharedBotUsage?.subscription != null && sharedBotUsage.subscription.status === 'active';
 
   useEffect(() => {
     if (!isAuthLoading && !isAuthenticated) {
@@ -38,19 +51,26 @@ export default function ActivatePage() {
     }
   }, [isDeploymentsLoading, activeBots.length, navigate]);
 
+  // Already paid → dashboard will show the pairing screen instead
+  useEffect(() => {
+    if (!isSharedBotUsageLoading && hasActiveSharedSubscription) {
+      navigate('/dashboard', { replace: true });
+    }
+  }, [isSharedBotUsageLoading, hasActiveSharedSubscription, navigate]);
+
   async function handleActivate() {
     setIsRedirecting(true);
     gtag('event', 'pool_activate_click', { send_to: GA4_ID });
     fbq('track', 'InitiateCheckout', {
       currency: 'USD',
-      value: 15.0,
+      value: 5.0,
       content_name: 'Shared Bot',
       content_type: 'product',
       num_items: 1,
     });
     gtag('event', 'conversion', {
       send_to: CONVERSION_LABELS.BEGIN_CHECKOUT,
-      value: 15.0,
+      value: 5.0,
       currency: 'USD',
     });
     try {
@@ -64,7 +84,12 @@ export default function ActivatePage() {
     }
   }
 
-  if (isAuthLoading || isDeploymentsLoading) {
+  if (
+    isAuthLoading ||
+    isDeploymentsLoading ||
+    isSharedBotUsageLoading ||
+    hasActiveSharedSubscription
+  ) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-background">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />

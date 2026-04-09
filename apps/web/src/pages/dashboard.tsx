@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { GA4_ID } from '@/lib/tracking';
@@ -24,8 +24,11 @@ export default function BotsPage() {
     queryFn: () => sharedBotApi.getMyLink(),
   });
 
-  // Track whether we came back from a successful checkout
-  const [checkoutReturned, setCheckoutReturned] = useState(false);
+  // Check shared bot subscription status — source of truth for whether user has paid
+  const { data: sharedBotUsage, isLoading: isSharedBotUsageLoading } = useQuery({
+    queryKey: ['shared-bot-usage'],
+    queryFn: () => sharedBotApi.getUsage(),
+  });
 
   useEffect(() => {
     const checkout = searchParams.get('checkout');
@@ -33,7 +36,8 @@ export default function BotsPage() {
     if (checkout === 'success' || checkout === 'topup_success') {
       if (checkout === 'success') {
         void queryClient.invalidateQueries({ queryKey: DEPLOYMENTS_KEY });
-        setCheckoutReturned(true);
+        void queryClient.invalidateQueries({ queryKey: ['shared-bot-usage'] });
+        void queryClient.invalidateQueries({ queryKey: ['shared-bot-link'] });
       }
 
       searchParams.delete('checkout');
@@ -49,9 +53,13 @@ export default function BotsPage() {
     }
   }, [searchParams, setSearchParams, queryClient]);
 
-  const isLoading = isDeploymentsLoading || isSharedBotLoading;
+  const isLoading = isDeploymentsLoading || isSharedBotLoading || isSharedBotUsageLoading;
   const hasNoBots = !isLoading && (!deployments || deployments.length === 0);
   const hasPairing = sharedBotStatus?.paired === true;
+  // Source of truth: does the user have a paid shared-bot subscription?
+  // Persisted in DB, so survives refresh/navigation (unlike the old `checkoutReturned` flag).
+  const hasActiveSharedSubscription =
+    sharedBotUsage?.subscription != null && sharedBotUsage.subscription.status === 'active';
 
   const dashboardViewFired = useRef(false);
   useEffect(() => {
@@ -61,9 +69,10 @@ export default function BotsPage() {
     }
   }, []);
 
-  // New users with no bots and no pairing → activate page (wait for both queries)
+  // Redirect to /activate only if the user has NOT paid yet.
+  // If they have an active subscription, they should see the pairing screen (below), not the paywall.
   const showActivation =
-    hasNoBots && !isSharedBotLoading && !hasPairing && !isAdmin && !checkoutReturned;
+    hasNoBots && !isLoading && !hasPairing && !hasActiveSharedSubscription && !isAdmin;
 
   useEffect(() => {
     if (showActivation) {
@@ -71,8 +80,9 @@ export default function BotsPage() {
     }
   }, [showActivation, navigate]);
 
-  // After checkout success, show shared bot pairing screen
-  if (checkoutReturned && hasNoBots && !hasPairing) {
+  // User paid but hasn't completed Telegram pairing yet → pairing screen.
+  // Persists across refresh/navigation because we check the subscription in DB, not a React flag.
+  if (hasActiveSharedSubscription && hasNoBots && !hasPairing) {
     return (
       <>
         <DashboardHeader title="Bots" />

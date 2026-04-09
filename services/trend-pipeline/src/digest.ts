@@ -8,7 +8,9 @@ export function buildDigest(hours = 24): { text: string; itemCount: number } | n
   const hf = getRecentItemsBySource('huggingface', hours, 5);
   const hn = getRecentItemsBySource('hackernews', hours, 5);
   const reddit = getRecentItemsBySource('reddit', hours, 5);
-  const ph = getRecentItemsBySource('producthunt', hours, 3);
+  // Pick 5 random products from the top 20 to keep digest fresh across runs
+  const phPool = getRecentItemsBySource('producthunt', hours, 20);
+  const ph = pickRandom(phPool, 5);
   const items = [...github, ...arxiv, ...hf, ...hn, ...reddit, ...ph];
   if (items.length === 0) return null;
 
@@ -179,6 +181,17 @@ export function buildDigest(hours = 24): { text: string; itemCount: number } | n
 
 function truncate(s: string, max: number): string {
   return s.length <= max ? s : s.slice(0, max - 1) + '…';
+}
+
+/** Fisher-Yates sample of `n` distinct items from `arr` (returns up to n items). */
+function pickRandom<T>(arr: T[], n: number): T[] {
+  if (arr.length <= n) return arr;
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy.slice(0, n);
 }
 
 function formatNumber(n: number): string {

@@ -100,6 +100,33 @@ export class BillingService {
       throw new NotFoundException('User not found');
     }
 
+    // Idempotency guard: prevent users with an active shared subscription from being charged again.
+    // Fixes the bug where users who paid but didn't complete Telegram pairing could be bounced
+    // back to /activate and create a second checkout session.
+    if (type === 'shared') {
+      const existingSharedSub = await this.prisma.subscription.findFirst({
+        where: {
+          userId,
+          deploymentId: null,
+          status: { in: ['active', 'trialing'] },
+        },
+      });
+      if (existingSharedSub) {
+        this.logger.warn(
+          `User ${userId} tried to create a second shared checkout but already has active subscription ${existingSharedSub.stripeSubscriptionId}`,
+        );
+        throw new BadRequestException({
+          errors: [
+            {
+              code: ErrorCodes.BILLING.SUBSCRIPTION_ALREADY_ACTIVE,
+              message:
+                'You already have an active shared bot subscription. Open your dashboard to complete Telegram pairing.',
+            },
+          ],
+        });
+      }
+    }
+
     const customerId = await this.resolveStripeCustomer(user);
 
     const metadata: Record<string, string> = { userId };

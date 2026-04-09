@@ -1,5 +1,4 @@
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN ?? '';
-const CHAT_ID = process.env.TELEGRAM_CHAT_ID ?? '';
 const GROUP_CHAT_ID = process.env.TELEGRAM_GROUP_CHAT_ID ?? '';
 const GROUP_THREAD_ID = process.env.TELEGRAM_GROUP_THREAD_ID ?? '';
 
@@ -10,18 +9,15 @@ interface Destination {
 }
 
 function getDestinations(): Destination[] {
-  const dests: Destination[] = [];
-  if (CHAT_ID) {
-    dests.push({ chatId: CHAT_ID, label: 'DM' });
-  }
-  if (GROUP_CHAT_ID) {
-    dests.push({
+  // Only post to the group topic — DM delivery removed
+  if (!GROUP_CHAT_ID) return [];
+  return [
+    {
       chatId: GROUP_CHAT_ID,
       threadId: GROUP_THREAD_ID ? Number(GROUP_THREAD_ID) : undefined,
       label: 'group',
-    });
-  }
-  return dests;
+    },
+  ];
 }
 
 /** Send a message to all configured Telegram destinations. */
