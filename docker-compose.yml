@@ -140,7 +140,7 @@ services:
     env_file: services/trend-pipeline/.env
     environment:
       - CRON_SCHEDULE=0 5,13 * * *
-      - IDEAS_CRON_SCHEDULE=0 2 * * *
+      - IDEAS_CRON_SCHEDULE=0 5 * * *
       - IDEAS_THREAD_ID=172
       - SEARXNG_URL=http://searxng:8080
       - DATA_DIR=/data
