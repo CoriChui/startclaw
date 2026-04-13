@@ -102,3 +102,7 @@ trends-build:
 # View trend pipeline logs
 trends-logs:
     docker logs trend-pipeline -f --tail 50
+
+# Run ideas pipeline once (scrape pain posts + score + digest)
+ideas:
+    cd services/trend-pipeline && npx tsx src/index.ts --ideas-once

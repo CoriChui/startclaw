@@ -7,9 +7,12 @@ import { collectReddit } from './collectors/reddit.js';
 import { collectProductHunt } from './collectors/producthunt.js';
 import { buildDigest } from './digest.js';
 import { sendTelegram } from './telegram.js';
+import { runIdeasPipeline } from './ideas-pipeline.js';
 
 const CRON_SCHEDULE = process.env.CRON_SCHEDULE || '0 */6 * * *';
+const IDEAS_CRON_SCHEDULE = process.env.IDEAS_CRON_SCHEDULE || '0 7 * * *'; // Daily at 7am
 const isOnce = process.argv.includes('--once');
+const isIdeasOnce = process.argv.includes('--ideas-once');
 
 async function runPipeline(): Promise<void> {
   const start = Date.now();
@@ -47,26 +50,46 @@ async function runPipeline(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  console.log('🔍 AI Trend Pipeline v0.1');
-  console.log(`   Schedule: ${isOnce ? 'one-shot' : CRON_SCHEDULE}`);
+  console.log('🔍 AI Trend Pipeline v0.2');
+  console.log(`   Trends schedule: ${isOnce ? 'one-shot' : CRON_SCHEDULE}`);
+  console.log(`   Ideas schedule:  ${isIdeasOnce ? 'one-shot' : IDEAS_CRON_SCHEDULE}`);
   console.log(
     `   Telegram: ${process.env.TELEGRAM_BOT_TOKEN ? 'configured' : 'not set (preview mode)'}`,
   );
+  console.log(
+    `   Pain scorer: ${process.env.ANTHROPIC_API_KEY ? 'configured' : 'not set (scoring disabled)'}`,
+  );
+  console.log(
+    `   Competitor check: ${process.env.GOOGLE_CSE_API_KEY ? 'configured' : 'not set (will skip)'}`,
+  );
 
+  // One-shot modes
   if (isOnce) {
     await runPipeline();
     process.exit(0);
   }
 
-  // Run once on startup
+  if (isIdeasOnce) {
+    await runIdeasPipeline();
+    process.exit(0);
+  }
+
+  // Run trends on startup
   await runPipeline();
 
-  // Then schedule
+  // Schedule trends
   cron.schedule(CRON_SCHEDULE, () => {
     void runPipeline();
   });
 
-  console.log(`[Scheduler] Cron active — next run per schedule: ${CRON_SCHEDULE}`);
+  // Schedule ideas pipeline
+  cron.schedule(IDEAS_CRON_SCHEDULE, () => {
+    void runIdeasPipeline();
+  });
+
+  console.log(`[Scheduler] Cron active:`);
+  console.log(`   Trends: ${CRON_SCHEDULE}`);
+  console.log(`   Ideas:  ${IDEAS_CRON_SCHEDULE}`);
 }
 
 void main().catch((e) => {

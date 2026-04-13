@@ -39,7 +39,53 @@ export function getDb(): Database.Database {
       CREATE INDEX IF NOT EXISTS idx_items_source ON items(source);
       CREATE INDEX IF NOT EXISTS idx_items_first_seen ON items(first_seen_at);
       CREATE INDEX IF NOT EXISTS idx_items_score ON items(score DESC);
+
+      CREATE TABLE IF NOT EXISTS ideas (
+        id TEXT PRIMARY KEY,
+        source TEXT NOT NULL,
+        source_url TEXT NOT NULL,
+        scraped_at TEXT NOT NULL DEFAULT (datetime('now')),
+        title TEXT NOT NULL,
+        body TEXT,
+        comments TEXT,
+        upvotes INTEGER DEFAULT 0,
+        pain_score REAL,
+        specificity REAL,
+        audience REAL,
+        wtp_signals REAL,
+        competitor_score REAL,
+        combined_score REAL,
+        product_idea TEXT,
+        target_user TEXT,
+        verdict TEXT,
+        status TEXT NOT NULL DEFAULT 'new',
+        digested_at TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_ideas_combined ON ideas(combined_score DESC);
+      CREATE INDEX IF NOT EXISTS idx_ideas_verdict ON ideas(verdict);
+      CREATE INDEX IF NOT EXISTS idx_ideas_status ON ideas(status);
+      CREATE INDEX IF NOT EXISTS idx_ideas_scraped ON ideas(scraped_at);
+      CREATE INDEX IF NOT EXISTS idx_ideas_digested ON ideas(digested_at);
+
+      CREATE TABLE IF NOT EXISTS learnings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        type TEXT NOT NULL,
+        description TEXT NOT NULL,
+        idea_id TEXT,
+        evidence TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        FOREIGN KEY (idea_id) REFERENCES ideas(id)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_learnings_type ON learnings(type);
     `);
+
+    // Migration: add digested_at to existing ideas tables that lack it
+    const cols = db.prepare(`PRAGMA table_info(ideas)`).all() as Array<{ name: string }>;
+    if (cols.length > 0 && !cols.some((c) => c.name === 'digested_at')) {
+      db.exec(`ALTER TABLE ideas ADD COLUMN digested_at TEXT`);
+    }
   }
   return db;
 }

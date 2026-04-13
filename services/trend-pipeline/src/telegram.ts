@@ -1,6 +1,7 @@
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN ?? '';
 const GROUP_CHAT_ID = process.env.TELEGRAM_GROUP_CHAT_ID ?? '';
 const GROUP_THREAD_ID = process.env.TELEGRAM_GROUP_THREAD_ID ?? '';
+const DM_CHAT_ID = process.env.TELEGRAM_CHAT_ID ?? '';
 
 interface Destination {
   chatId: string;
@@ -9,19 +10,27 @@ interface Destination {
 }
 
 function getDestinations(): Destination[] {
-  // Only post to the group topic — DM delivery removed
-  if (!GROUP_CHAT_ID) return [];
-  return [
-    {
+  const dests: Destination[] = [];
+
+  if (GROUP_CHAT_ID) {
+    dests.push({
       chatId: GROUP_CHAT_ID,
       threadId: GROUP_THREAD_ID ? Number(GROUP_THREAD_ID) : undefined,
       label: 'group',
-    },
-  ];
+    });
+  }
+
+  // Fallback to DM if no group configured
+  if (dests.length === 0 && DM_CHAT_ID) {
+    dests.push({ chatId: DM_CHAT_ID, label: 'dm' });
+  }
+
+  return dests;
 }
 
-/** Send a message to all configured Telegram destinations. */
-export async function sendTelegram(text: string): Promise<boolean> {
+/** Send a message to all configured Telegram destinations.
+ *  Pass threadId to override the default thread (e.g. ideas pipeline → separate topic). */
+export async function sendTelegram(text: string, threadId?: number): Promise<boolean> {
   if (!BOT_TOKEN) {
     console.warn('[Telegram] BOT_TOKEN not set — skipping');
     console.log('\n--- DIGEST PREVIEW ---\n');
@@ -48,8 +57,9 @@ export async function sendTelegram(text: string): Promise<boolean> {
           parse_mode: 'HTML',
           disable_web_page_preview: true,
         };
-        if (dest.threadId) {
-          body.message_thread_id = dest.threadId;
+        const effectiveThreadId = threadId ?? dest.threadId;
+        if (effectiveThreadId) {
+          body.message_thread_id = effectiveThreadId;
         }
 
         const res = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {

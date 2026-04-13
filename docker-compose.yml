@@ -140,14 +140,19 @@ services:
     env_file: services/trend-pipeline/.env
     environment:
       - CRON_SCHEDULE=0 5,13 * * *
+      - IDEAS_CRON_SCHEDULE=0 2 * * *
+      - IDEAS_THREAD_ID=172
+      - SEARXNG_URL=http://searxng:8080
       - DATA_DIR=/data
     volumes:
       - trend-pipeline-data:/data
+    networks:
+      - zeroclaw-internal
     deploy:
       resources:
         limits:
-          memory: 128M
-          cpus: '0.25'
+          memory: 256M
+          cpus: '0.5'
     profiles:
       - production
       - trends
