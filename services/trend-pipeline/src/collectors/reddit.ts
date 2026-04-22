@@ -1,4 +1,5 @@
 import { upsertItem, type TrendItem } from '../db.js';
+import { BRIGHT_DATA_AVAILABLE, fetchViaBrightData } from './bright-data.js';
 
 const SUBREDDITS = [
   { name: 'LocalLLaMA', minScore: 50 },
@@ -28,9 +29,20 @@ export async function collectReddit(): Promise<TrendItem[]> {
 
   for (const sub of SUBREDDITS) {
     try {
-      const res = await fetch(`https://www.reddit.com/r/${sub.name}/hot.json?limit=15`, {
+      const url = `https://www.reddit.com/r/${sub.name}/hot.json?limit=15`;
+      let res = await fetch(url, {
         headers: { 'User-Agent': 'trend-pipeline/0.1 (by /u/startclaw)' },
       });
+
+      // Datacenter IPs get 403'd from Reddit's public API — retry via Bright Data.
+      if (
+        !res.ok &&
+        BRIGHT_DATA_AVAILABLE &&
+        (res.status === 403 || res.status === 429 || res.status >= 500)
+      ) {
+        const bd = await fetchViaBrightData(url);
+        if (bd) res = new Response(bd.body, { status: 200 });
+      }
 
       if (!res.ok) {
         console.warn(`[Reddit] r/${sub.name} returned ${res.status}`);

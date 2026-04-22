@@ -1,4 +1,5 @@
 import { insertPainPost, type PainPost } from '../ideas-db.js';
+import { BRIGHT_DATA_AVAILABLE, fetchViaBrightData } from './bright-data.js';
 
 const REDDIT_CLIENT_ID = process.env.REDDIT_CLIENT_ID ?? '';
 const REDDIT_CLIENT_SECRET = process.env.REDDIT_CLIENT_SECRET ?? '';
@@ -91,7 +92,7 @@ interface RedditSearchResult {
   };
 }
 
-/** Fetch from Reddit — uses OAuth API if token available, falls back to public JSON. */
+/** Fetch from Reddit — OAuth if available, else public JSON with Bright Data fallback. */
 async function redditFetch(path: string): Promise<Response> {
   const token = await getAccessToken();
 
@@ -105,10 +106,18 @@ async function redditFetch(path: string): Promise<Response> {
     });
   }
 
-  // Fallback: public JSON API, heavily rate-limited
-  return fetch(`https://www.reddit.com${path}`, {
-    headers: { 'User-Agent': USER_AGENT },
-  });
+  // Public JSON API — heavily rate-limited and typically 403s from datacenter IPs
+  const url = `https://www.reddit.com${path}`;
+  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } });
+  if (res.ok) return res;
+
+  // Blocked by anti-bot → retry via Bright Data Web Unlocker (raw format preserves JSON)
+  if (BRIGHT_DATA_AVAILABLE && (res.status === 403 || res.status === 429 || res.status >= 500)) {
+    const bd = await fetchViaBrightData(url);
+    if (bd) return new Response(bd.body, { status: 200 });
+  }
+
+  return res;
 }
 
 /** Fetch top comments for a Reddit post. */
@@ -192,7 +201,12 @@ export async function collectPainReddit(): Promise<PainPost[]> {
   console.log('[Pain-Reddit] Collecting pain-point posts...');
 
   const useOAuth = !!(REDDIT_CLIENT_ID && REDDIT_CLIENT_SECRET);
-  console.log(`[Pain-Reddit] Auth: ${useOAuth ? 'OAuth (60 req/min)' : 'public API (slow)'}`);
+  const auth = useOAuth
+    ? 'OAuth (60 req/min)'
+    : BRIGHT_DATA_AVAILABLE
+      ? 'public API + Bright Data fallback'
+      : 'public API (usually blocked from datacenter IPs)';
+  console.log(`[Pain-Reddit] Auth: ${auth}`);
 
   // With OAuth we can go much faster
   const searchDelay = useOAuth ? 500 : 2000;

@@ -144,6 +144,7 @@ services:
       - IDEAS_THREAD_ID=172
       - SEARXNG_URL=http://searxng:8080
       - DATA_DIR=/data
+      - BRIGHT_DATA_API_KEY=${BRIGHT_DATA_API_KEY:-}
     volumes:
       - trend-pipeline-data:/data
     networks:
