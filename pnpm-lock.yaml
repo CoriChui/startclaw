@@ -214,8 +214,8 @@ importers:
         specifier: ^6.4.1
         version: 6.19.2(prisma@6.19.2(typescript@5.7.3))(typescript@5.7.3)
       '@vibefollow/sdk':
-        specifier: ^1.0.2
-        version: 1.0.2
+        specifier: ^1.0.3
+        version: 1.0.3
       bcrypt:
         specifier: ^6.0.0
         version: 6.0.0
@@ -2621,8 +2621,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@vibefollow/sdk@1.0.2':
-    resolution: {integrity: sha512-3fVcEyCkrezx29u+Lt0Sx9lXyITnoKpxAP3XtCuo/zJloqJzizhli5a0iYKz0fxBYvKAcZk9y0ajdnWN1WJV0Q==}
+  '@vibefollow/sdk@1.0.3':
+    resolution: {integrity: sha512-og/xcsXMPOigDCADagr1LWnQTDsSL7dRB2SFEWtt7cz8PdZbU/rEoO20AjFc8xlVzsVTvSSI/IetFJS/PMEH1g==}
     engines: {node: '>=20'}
 
   '@vitejs/plugin-react@4.7.0':
@@ -8589,7 +8589,7 @@ snapshots:
   '@unrs/resolver-binding-win32-x64-msvc@1.11.1':
     optional: true
 
-  '@vibefollow/sdk@1.0.2': {}
+  '@vibefollow/sdk@1.0.3': {}
 
   '@vitejs/plugin-react@4.7.0(vite@6.4.1(@types/node@22.19.11)(jiti@1.21.7)(terser@5.46.0)(tsx@4.21.0)(yaml@2.8.2))':
     dependencies:
