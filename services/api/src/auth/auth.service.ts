@@ -18,6 +18,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { UsersService } from '../users/users.service.js';
 import { AdminBotService } from '../modules/admin-bot/admin-bot.service.js';
 import { MetaConversionsService } from '../modules/meta/meta-conversions.service.js';
+import { VibefollowService } from '../modules/vibefollow/vibefollow.service.js';
 import type { MetaContextDto } from '../modules/meta/dto/meta-context.dto.js';
 import { EmailService } from '../modules/email/email.service.js';
 
@@ -60,6 +61,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly adminBotService: AdminBotService,
     private readonly metaConversionsService: MetaConversionsService,
+    private readonly vibefollowService: VibefollowService,
     private readonly emailService: EmailService,
   ) {
     this.googleClient = new OAuth2Client(
@@ -283,6 +285,14 @@ export class AuthService {
           ...meta,
         })
         .catch(() => null);
+      // Fire user_signed_up into Vibefollow alongside Meta. Service is
+      // no-op when VIBEFOLLOW_API_KEY isn't set, and any send error is
+      // logged + swallowed inside the service so this never blocks signup.
+      void this.vibefollowService.sendSignedUp(user.id, {
+        email: user.email,
+        name: user.name ?? undefined,
+        source: meta?.utm_source ?? undefined,
+      });
     } else if (meta) {
       void this.metaConversionsService
         .sendLeadEvent({

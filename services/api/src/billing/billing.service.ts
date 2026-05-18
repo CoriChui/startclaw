@@ -10,6 +10,7 @@ import { ActivityService } from '../modules/deployments/activity.service.js';
 import { AdminBotService } from '../modules/admin-bot/admin-bot.service.js';
 import { MetaConversionsService } from '../modules/meta/meta-conversions.service.js';
 import type { MetaContextDto } from '../modules/meta/dto/meta-context.dto.js';
+import { VibefollowService } from '../modules/vibefollow/vibefollow.service.js';
 import { GA4Service } from '../modules/ga4/ga4.service.js';
 import { GoogleAdsService } from '../modules/google-ads/google-ads.service.js';
 import { BotPoolService } from '../modules/bot-pool/bot-pool.service.js';
@@ -28,6 +29,7 @@ export class BillingService {
     private readonly activityService: ActivityService,
     private readonly adminBotService: AdminBotService,
     private readonly metaConversions: MetaConversionsService,
+    private readonly vibefollow: VibefollowService,
     private readonly ga4Service: GA4Service,
     private readonly googleAdsService: GoogleAdsService,
     private readonly botPoolService: BotPoolService,
@@ -371,6 +373,14 @@ export class BillingService {
                 sessionId: session.metadata?.gaSessionId,
               });
 
+              // Vibefollow — subscription_changed feeds the autopilot
+              // upgrade / downgrade triggers and unlocks plan-aware
+              // copy in the next lifecycle drafts.
+              void this.vibefollow.sendSubscriptionChanged(subscriber.id, subscriber.email, {
+                to: session.metadata?.planName ?? 'unknown',
+                mrr: session.amount_total ?? 0,
+              });
+
               // Google Ads — server-side click conversion upload
               void this.googleAdsService.uploadClickConversion({
                 gclid: session.metadata?.gclid,
@@ -438,6 +448,24 @@ export class BillingService {
         });
         if (existing) {
           await this.upsertSubscription(subscription);
+          // Fire subscription_changed into Vibefollow on every Stripe
+          // mutation — covers upgrades, downgrades, cancellations,
+          // pauses, plan switches. Vibefollow's autopilot reads this
+          // to retarget lifecycle copy at the new plan tier.
+          const subscriber = await this.prisma.user.findUnique({
+            where: { id: existing.userId },
+          });
+          if (subscriber) {
+            void this.vibefollow.sendSubscriptionChanged(subscriber.id, subscriber.email, {
+              // Map the Stripe price ID back to its human label (Pro /
+              // Enterprise / etc) so Vibefollow's audience builders read
+              // a recognisable tier rather than `price_…`.
+              to:
+                subscription.status === 'canceled'
+                  ? 'canceled'
+                  : this.getPlanName(existing.stripePriceId),
+            });
+          }
         } else {
           this.logger.log(
             `Skipping ${event.type} for ${subscription.id} — not yet created via checkout`,

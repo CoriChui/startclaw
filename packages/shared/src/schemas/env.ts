@@ -72,6 +72,12 @@ export const ApiEnvSchema = z.object({
   META_ACCESS_TOKEN: z.string().optional(),
   META_TEST_EVENT_CODE: z.string().optional(),
 
+  // Vibefollow lifecycle email integration (optional)
+  // Without these the SDK service no-ops; with them, signup + subscription
+  // events feed the Vibefollow autopilot at https://app.vibefollow.com.
+  VIBEFOLLOW_API_KEY: z.string().optional(),
+  VIBEFOLLOW_BASE_URL: z.string().default('https://api.vibefollow.com'),
+
   // GA4 Measurement Protocol (optional — server-side events)
   GA4_MEASUREMENT_ID: z.string().optional(),
   GA4_API_SECRET: z.string().optional(),

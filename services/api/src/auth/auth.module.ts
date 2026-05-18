@@ -6,6 +6,7 @@ import type { AppConfig } from '../config/configuration.js';
 import { UsersModule } from '../users/users.module.js';
 import { AdminBotModule } from '../modules/admin-bot/admin-bot.module.js';
 import { MetaConversionsModule } from '../modules/meta/meta-conversions.module.js';
+import { VibefollowModule } from '../modules/vibefollow/vibefollow.module.js';
 import { EmailModule } from '../modules/email/email.module.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
@@ -26,6 +27,7 @@ import { JwtStrategy } from './strategies/jwt.strategy.js';
     UsersModule,
     AdminBotModule,
     MetaConversionsModule,
+    VibefollowModule,
     EmailModule,
   ],
   controllers: [AuthController],

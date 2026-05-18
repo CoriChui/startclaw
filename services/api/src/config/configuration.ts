@@ -78,6 +78,10 @@ export interface AppConfig {
     accessToken: string;
     testEventCode: string;
   };
+  vibefollow: {
+    apiKey: string;
+    baseUrl: string;
+  };
   ga4: {
     measurementId: string;
     apiSecret: string;
@@ -164,6 +168,10 @@ export const configuration = (): AppConfig => {
       pixelId: env.META_PIXEL_ID ?? '',
       accessToken: env.META_ACCESS_TOKEN ?? '',
       testEventCode: env.META_TEST_EVENT_CODE ?? '',
+    },
+    vibefollow: {
+      apiKey: env.VIBEFOLLOW_API_KEY ?? '',
+      baseUrl: env.VIBEFOLLOW_BASE_URL,
     },
     ga4: {
       measurementId: env.GA4_MEASUREMENT_ID ?? '',
