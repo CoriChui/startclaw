@@ -274,6 +274,17 @@ export class AuthService {
 
     const { firstName, lastName } = splitName(user.name);
 
+    // Identify the user with Vibefollow on EVERY auth touch (new or
+    // returning, with or without meta). Identify is idempotent — it
+    // upserts the tracked_user row so any subsequent product event
+    // (deployment_created, subscription_changed, etc.) lands attached
+    // to a known user. The signedUp / Lead events below are the actual
+    // lifecycle moments.
+    void this.vibefollowService.identify(user.id, {
+      email: user.email,
+      name: user.name ?? undefined,
+    });
+
     if (isNewUser) {
       void this.adminBotService.notifyNewUser(user.email, user.name);
       void this.metaConversionsService
