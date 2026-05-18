@@ -456,15 +456,23 @@ export class BillingService {
             where: { id: existing.userId },
           });
           if (subscriber) {
+            // subscription_changed for every Stripe mutation; on cancel
+            // we ALSO fire the dedicated subscription_cancelled so
+            // Vibefollow's churn/win-back sequence can trigger on the
+            // narrower event without re-parsing to=='canceled'.
+            const isCancel =
+              event.type === 'customer.subscription.deleted' || subscription.status === 'canceled';
             void this.vibefollow.sendSubscriptionChanged(subscriber.id, subscriber.email, {
-              // Map the Stripe price ID back to its human label (Pro /
-              // Enterprise / etc) so Vibefollow's audience builders read
-              // a recognisable tier rather than `price_…`.
-              to:
-                subscription.status === 'canceled'
-                  ? 'canceled'
-                  : this.getPlanName(existing.stripePriceId),
+              to: isCancel ? 'canceled' : this.getPlanName(existing.stripePriceId),
             });
+            if (isCancel) {
+              void this.vibefollow.sendSubscriptionCancelled(subscriber.id, subscriber.email, {
+                reason: subscription.cancellation_details?.reason ?? 'voluntary',
+                effectiveAt: subscription.canceled_at
+                  ? new Date(subscription.canceled_at * 1000).toISOString()
+                  : undefined,
+              });
+            }
           }
         } else {
           this.logger.log(
@@ -514,6 +522,20 @@ export class BillingService {
           typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id;
         if (customerId) {
           this.logger.warn(`Payment failed for customer ${customerId}, invoice ${invoice.id}`);
+          // Fire payment_failed into Vibefollow so the dunning sequence
+          // can pick the user up before Stripe automatically retries +
+          // eventually cancels the subscription.
+          const sub = await this.prisma.subscription.findFirst({
+            where: { stripeSubscriptionId: this.extractSubscriptionIdFromInvoice(invoice) ?? '' },
+          });
+          if (sub) {
+            const failedUser = await this.prisma.user.findUnique({ where: { id: sub.userId } });
+            if (failedUser) {
+              void this.vibefollow.sendPaymentFailed(failedUser.id, failedUser.email, {
+                reason: invoice.last_finalization_error?.message ?? 'card_declined',
+              });
+            }
+          }
         }
         break;
       }

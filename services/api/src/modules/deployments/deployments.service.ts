@@ -17,6 +17,7 @@ import { GatewayService } from './gateway.service.js';
 import { ActivityService } from './activity.service.js';
 import { TelegramService } from './telegram.service.js';
 import { ZeroClawConfigService } from './zeroclaw-config.service.js';
+import { VibefollowService } from '../vibefollow/vibefollow.service.js';
 import type { SkillInfo } from '@startclaw/shared';
 import type { SessionTurn } from '@prisma/client';
 import type { CreateDeploymentDto } from './dto/create-deployment.dto.js';
@@ -36,6 +37,7 @@ export class DeploymentsService {
     private readonly activityService: ActivityService,
     private readonly telegramService: TelegramService,
     private readonly zeroClawConfigService: ZeroClawConfigService,
+    private readonly vibefollow: VibefollowService,
   ) {}
 
   private networkName(deploymentId: string): string {
@@ -223,13 +225,28 @@ export class DeploymentsService {
     }
 
     // Container created — stay in DEPLOYING; health cron will flip to RUNNING once bot initializes
-    return this.prisma.deployment.update({
+    const updated = await this.prisma.deployment.update({
       where: { id: deployment.id },
       data: {
         containerId,
         volumePath,
       },
     });
+
+    // Fire feature_used so Vibefollow knows this founder reached an
+    // activation moment (first paid bot deployed). Used by the autopilot
+    // to skip the "you haven't deployed yet" reminder sequence and instead
+    // route them into the "what's next" follow-up.
+    const owner = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (owner) {
+      const deployCount = await this.prisma.deployment.count({ where: { userId } });
+      void this.vibefollow.sendFeatureUsed(owner.id, owner.email, {
+        feature: 'deployment_created',
+        count: deployCount,
+      });
+    }
+
+    return updated;
   }
 
   /** Update deployment configuration and optionally restart the container. */

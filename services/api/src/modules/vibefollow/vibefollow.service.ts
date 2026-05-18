@@ -45,6 +45,24 @@ export interface SubscriptionChangedTraits {
   mrr?: number;
 }
 
+export interface SubscriptionCancelledTraits {
+  /** Optional reason — e.g. 'voluntary', 'payment_failed', 'tier_changed'. */
+  reason?: string;
+  /** ISO-8601 timestamp the cancellation takes effect. Defaults to now() on the Vibefollow side. */
+  effectiveAt?: string;
+}
+
+export interface PaymentFailedTraits {
+  reason?: string;
+}
+
+export interface FeatureUsedTraits {
+  /** Short feature key — e.g. 'deployment_created', 'chat_started'. */
+  feature: string;
+  /** Optional running count of how many times this user has used the feature. */
+  count?: number;
+}
+
 @Injectable()
 export class VibefollowService {
   private readonly logger = new Logger(VibefollowService.name);
@@ -122,6 +140,84 @@ export class VibefollowService {
     } catch (error) {
       this.logger.warn(
         `vibefollow.sendSubscriptionChanged failed for user=${userId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
+  /**
+   * Fire subscription_cancelled. Distinct from subscription_changed to=canceled
+   * so Vibefollow's churn / win-back sequences can trigger off this event
+   * specifically without ambiguity vs an upgrade->downgrade transition.
+   */
+  async sendSubscriptionCancelled(
+    userId: string,
+    email: string,
+    traits: SubscriptionCancelledTraits = {},
+  ): Promise<void> {
+    if (!this.client) return;
+    try {
+      await this.client.users.identify(userId, { email });
+      await this.client.users.subscriptionCancelled(userId, {
+        reason: traits.reason,
+        effectiveAt: traits.effectiveAt,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `vibefollow.sendSubscriptionCancelled failed for user=${userId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
+  /**
+   * Fire payment_failed. Maps onto Stripe's invoice.payment_failed webhook
+   * and feeds Vibefollow's dunning sequence (recover-the-card emails).
+   */
+  async sendPaymentFailed(
+    userId: string,
+    email: string,
+    traits: PaymentFailedTraits = {},
+  ): Promise<void> {
+    if (!this.client) return;
+    try {
+      await this.client.users.identify(userId, { email });
+      await this.client.users.paymentFailed(userId, {
+        reason: traits.reason,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `vibefollow.sendPaymentFailed failed for user=${userId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
+  /**
+   * Fire feature_used. Used for activation moments — first deployment, first
+   * chat session, first integration. Vibefollow uses these to retarget
+   * lifecycle drafts to "you haven't tried X yet" segments.
+   */
+  async sendFeatureUsed(
+    userId: string,
+    email: string | undefined,
+    traits: FeatureUsedTraits,
+  ): Promise<void> {
+    if (!this.client) return;
+    try {
+      if (email) {
+        await this.client.users.identify(userId, { email });
+      }
+      await this.client.users.featureUsed(userId, {
+        feature: traits.feature,
+        count: traits.count,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `vibefollow.sendFeatureUsed failed for user=${userId} feature=${traits.feature}: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );

@@ -12,9 +12,10 @@ import { ZeroClawConfigService } from './zeroclaw-config.service.js';
 import { AdminBotModule } from '../admin-bot/admin-bot.module.js';
 import { SkillsModule } from '../skills/skills.module.js';
 import { BillingModule } from '../../billing/billing.module.js';
+import { VibefollowModule } from '../vibefollow/vibefollow.module.js';
 
 @Module({
-  imports: [AdminBotModule, SkillsModule, forwardRef(() => BillingModule)],
+  imports: [AdminBotModule, SkillsModule, forwardRef(() => BillingModule), VibefollowModule],
   controllers: [DeploymentsController, ScreenshotsController, WebhooksController],
   providers: [
     DeploymentsService,
