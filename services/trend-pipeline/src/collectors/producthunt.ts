@@ -1,13 +1,14 @@
 import { upsertItem, type TrendItem } from '../db.js';
 
 const PH_API = 'https://api.producthunt.com/v2/api/graphql';
-const PH_API_KEY = process.env.PH_API_KEY || 'REDACTED';
-const PH_API_SECRET = process.env.PH_API_SECRET || 'REDACTED';
+const PH_API_KEY = process.env.PH_API_KEY ?? '';
+const PH_API_SECRET = process.env.PH_API_SECRET ?? '';
 
 let accessToken: string | null = null;
 
 async function getToken(): Promise<string> {
   if (accessToken) return accessToken;
+  if (!PH_API_KEY || !PH_API_SECRET) throw new Error('PH_API_KEY and PH_API_SECRET must be set');
 
   const res = await fetch('https://api.producthunt.com/v2/oauth/token', {
     method: 'POST',

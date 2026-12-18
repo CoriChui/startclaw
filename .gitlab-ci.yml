@@ -290,12 +290,12 @@ deploy-trend-pipeline:
     # Create env file for trend pipeline on the server
     - |
       cat > /opt/startclaw/services/trend-pipeline/.env << 'ENVEOF'
-      TELEGRAM_BOT_TOKEN=REDACTED
-      TELEGRAM_GROUP_CHAT_ID=-1001234567890
-      TELEGRAM_GROUP_THREAD_ID=REDACTED
+      TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      TELEGRAM_GROUP_CHAT_ID=${TELEGRAM_GROUP_CHAT_ID}
+      TELEGRAM_GROUP_THREAD_ID=${TELEGRAM_GROUP_THREAD_ID}
       GITHUB_TOKEN=${GITHUB_TOKEN:-}
-      PH_API_KEY=REDACTED
-      PH_API_SECRET=REDACTED
+      PH_API_KEY=${PH_API_KEY}
+      PH_API_SECRET=${PH_API_SECRET}
       ENVEOF
     - docker compose -f /opt/startclaw/docker-compose.yml --profile production build trend-pipeline
     - docker compose -f /opt/startclaw/docker-compose.yml --profile production up -d --force-recreate trend-pipeline
